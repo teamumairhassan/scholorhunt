@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}ScholarHunt{% endblock %}</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo-header.png') }}" alt="ScholarHunt - Discover. Apply. Achieve."></a>
+    <form class="search" action="{{ url_for('home') }}"><input name="q" placeholder="Search opportunities" aria-label="Search" value="{{ q or '' }}"><button aria-label="Search"><span class="txt">Search</span><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button></form>
+    <a class="admin-btn" href="{{ url_for('dashboard') }}">Admin</a>
+  </div>
+  <nav id="nav">
+  <button class="menu-toggle" type="button" id="menuBtn" aria-expanded="false" aria-controls="navRow"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg> MENU</button>
+  <div class="wrap nav-row" id="navRow">
+    <a href="{{ url_for('home') }}" class="{{ 'on' if active=='latest' }}">Latest Articles</a>
+    {% for slug, name in CATEGORIES.items() %}<a href="{{ url_for('category', slug=slug) }}" class="{{ 'on' if active==slug }}">{{ name }}</a>{% endfor %}
+    <a class="nav-admin" href="{{ url_for('dashboard') }}">Admin</a>
+  </div></nav>
+</header>
+<main class="wrap">
+  {% for m in get_flashed_messages() %}<p class="flash">{{ m }}</p>{% endfor %}
+  {% block body %}{% endblock %}
+</main>
+<section class="disclaimer"><div class="wrap">
+  <h3>Disclaimer</h3>
+  <p>ScholarHunt shares publicly available scholarships for information and educational use. We are not affiliated with any institution unless stated. Accuracy and availability are not guaranteed. For issues or copyright concerns, please <a href="{{ url_for('page', slug='contact-us') }}">contact us</a>.</p>
+</div></section>
+<footer>
+  <div class="links">
+    <a class="home" href="{{ url_for('home') }}">Home</a>
+    {% for slug, name in [('privacy-policy','Privacy Policy'),('about-us','About Us'),('contact-us','Contact Us'),('cookie-policy','Cookie Policy'),('disclaimer','Disclaimer')] %}<a href="{{ url_for('page', slug=slug) }}">{{ name }}</a>{% endfor %}
+    <a href="{{ url_for('subscribe') }}">Subscribe</a>
+    <a href="{{ url_for('page', slug='terms-and-conditions') }}">Terms and Conditions</a>
+  </div>
+  <p>Copyright © {{ year }} ScholarHunt</p>
+</footer>
+{% if not request.path.startswith('/admin') %}<a class="float-sub" href="{{ url_for('subscribe') }}">Subscribe</a>{% endif %}
+<script>
+(function(){var b=document.getElementById('menuBtn'),n=document.getElementById('nav');if(!b)return;
+b.addEventListener('click',function(){var o=n.classList.toggle('open');b.setAttribute('aria-expanded',o)});})();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

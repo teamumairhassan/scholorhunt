@@ -1,0 +1,431 @@
+"""Run:  python tests/test_app.py   (uses a temporary SQLite file and a fake Zernio).
+Against Postgres:  TEST_DATABASE_URL=postgresql://user@host/db python tests/test_app.py   (tables are wiped first)."""
+import io, json, os, sys, tempfile, threading
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CALLS = []
+
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def reply(self, code, data):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+
+    def do_GET(self):
+        key = self.headers["Authorization"].split()[1]
+        if key == "bad":
+            return self.reply(401, {"error": "Invalid API key"})
+        self.reply(200, {"accounts": [{"_id": f"{key}-{p}", "platform": p, "username": "u"}
+                                      for p in ("facebook", "twitter", "youtube")]})
+
+    def do_PUT(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.reply(200, {})
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        base = f"http://127.0.0.1:{self.server.server_port}"
+        if self.path.endswith("/presign"):
+            return self.reply(200, {"uploadUrl": base + "/up", "publicUrl": "https://cdn.test/a.jpg"})
+        if self.path.endswith("/retry"):
+            CALLS.append(("retry", self.path))
+            return self.reply(200, {"post": {"_id": "z2"}, "platformResults": [{"platform": "facebook", "status": "published"}]})
+        key = self.headers["Authorization"].split()[1]
+        CALLS.append(("create", key, json.loads(body), self.headers["Idempotency-Key"]))
+        if key == "k2":
+            return self.reply(207, {"post": {"_id": "z2", "status": "partial"},
+                                    "platformResults": [{"platform": "facebook", "status": "failed", "error": "boom"}]})
+        self.reply(201, {"post": {"_id": "z1", "platforms": [{"platform": "facebook", "status": "published"}]}})
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+os.environ["ZERNIO_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
+os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
+os.environ["SCHOLARHUNT_DATA"] = tempfile.mkdtemp()
+os.environ["CRON_SECRET"] = "cron-test-secret"
+if os.environ.get("TEST_DATABASE_URL"):
+    import psycopg
+    os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as pg:
+        for t in ("posts", "api_keys", "deliveries", "subscribers", "settings", "media", "login_attempts"):
+            pg.execute(f"DROP TABLE IF EXISTS {t}")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import app as A
+import richtext
+from PIL import Image
+
+c = A.app.test_client()
+
+
+def token():
+    c.get("/subscribe")
+    with c.session_transaction() as s:
+        return s["csrf"]
+
+
+def png():
+    b = io.BytesIO()
+    Image.new("RGB", (954, 510), "navy").save(b, "PNG")
+    b.seek(0)
+    return (b, "a.png")
+
+
+def new_post(title, action, social="<h2>Head</h2><ul><li>One</li><li>Two</li></ul>"):
+    r = c.post("/admin/new", data={"csrf": token(), "title": title, "category": "phd-scholarships", "action": action,
+                                   "content_html": '<h2 style="color:#ff0000;font-size:30px">Hi</h2><script>bad()</script><ul><li>x</li></ul>',
+                                   "social_html": social, "fancy": "1", "thumb": png(), "social_image": png()})
+    assert r.status_code == 200, r.get_data(as_text=True)
+
+
+def one(sql, *args):
+    con = A.connect()
+    try:
+        return con.execute(sql, args).fetchone()
+    finally:
+        con.close()
+
+
+assert c.get("/admin").status_code == 302
+assert c.post("/admin/login", data={"username": "admin", "password": "admin999"}).status_code == 400  # no CSRF
+c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "nope"})
+assert c.get("/admin").status_code == 302
+c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "admin999"})
+assert c.get("/admin").status_code == 200
+for url in ["/", "/category/conferences", "/category/internships", "/post/sample-0", "/page/about-us", "/subscribe", "/admin/new", "/admin/settings", "/?partial=1"]:
+    assert c.get(url).status_code == 200, url
+
+for key in ("k1", "k2", "bad"):
+    c.post("/admin/settings", data={"csrf": token(), "what": "add_key", "api_key": key, "label": key})
+assert one("SELECT COUNT(*) n FROM api_keys")["n"] == 2
+
+# images live in the database and are served with long cache headers
+thumb = one("SELECT thumb FROM posts WHERE slug='sample-0'")["thumb"]
+r = c.get("/media/" + thumb)
+assert r.status_code == 200 and r.mimetype == "image/jpeg" and "immutable" in r.headers["Cache-Control"]
+assert Image.open(io.BytesIO(r.data)).size == (954, 510)
+assert c.get("/media/nope.jpg").status_code == 404
+assert "Sample: Doctoral" in c.get("/?q=doctoral").get_data(as_text=True)  # search ignores case
+
+new_post("Now Post", "now", "<h2>Head</h2><ul><li><p>One</p></li><li>Two</li></ul><p>" + "word " * 100 + "</p>")
+creates = [x for x in CALLS if x[0] == "create"]
+assert sorted(x[1] for x in creates) == ["k1", "k2"]
+payload = creates[0][2]
+assert payload["publishNow"] and {p["platform"] for p in payload["platforms"]} == {"facebook", "twitter"}
+assert "• One\n• Two" in payload["content"], payload["content"]
+tw = [p for p in payload["platforms"] if p["platform"] == "twitter"][0]
+assert sum(map(A.zernio._units, tw["customContent"])) <= 280
+html = one("SELECT content_html h FROM posts WHERE title='Now Post'")["h"]
+assert "color: #ff0000" in html and "font-size: 30px" in html and "bad()" not in html
+
+np_ = one("SELECT thumb, social_image FROM posts WHERE title='Now Post'")
+assert one("SELECT COUNT(*) n FROM media WHERE name IN (?,?)", np_["thumb"], np_["social_image"])["n"] == 2
+pid = one("SELECT id FROM posts WHERE title='Now Post'")["id"]
+c.post(f"/admin/post/{pid}/retry", data={"csrf": token()})
+assert [x[0] for x in CALLS].count("create") == 2 and [x[0] for x in CALLS].count("retry") == 1  # no duplicates
+
+# queue: 8 slots per Berlin day by default (00:00, 03:00 ...), never on the day it was added, FIFO
+assert A.slot_minutes(8) == [0, 180, 360, 540, 720, 900, 1080, 1260] and A.slot_minutes(12)[:3] == [0, 120, 240]
+for t in ("Q1", "Q2", "Q3", "R1", "R2"):
+    new_post(t, "queue")
+today = datetime.now(A.BERLIN).replace(hour=0, minute=0, second=0, microsecond=0)
+at = lambda days, h, m=0: (today + timedelta(days=days)).replace(hour=h, minute=m)
+title = lambda i: one("SELECT title FROM posts WHERE id=?", i)["title"] if i else None
+assert A.run_due_queue(at(0, 23)) is None            # added today: not before tomorrow
+assert title(A.run_due_queue(at(1, 0))) == "Q1"       # slot 1 at 00:00
+assert A.run_due_queue(at(1, 0, 5)) is None           # same slot, nothing more
+assert A.run_due_queue(at(1, 2, 59)) is None
+assert title(A.run_due_queue(at(1, 3))) == "Q2"       # slot 2 at 03:00
+assert title(A.run_due_queue(at(1, 23))) == "Q3"      # a missed slot is caught up
+assert A.run_due_queue(at(1, 23, 59)) is None
+assert title(A.run_due_queue(at(3, 5))) == "R1"       # new day starts again from slot 1
+assert A.run_due_queue(at(3, 5, 10)) is None          # catching up keeps half a slot between posts
+assert title(A.run_due_queue(at(3, 6, 31))) == "R2"
+r = c.post("/admin/queue-settings", data={"csrf": token(), "per_day": "0"}, follow_redirects=True)
+assert "whole number from 1 to 48" in r.get_data(as_text=True) and A.queue_per_day(A.connect()) == 8
+r = c.post("/admin/queue-settings", data={"csrf": token(), "per_day": "12"}, follow_redirects=True)
+assert "12 posts per day" in r.get_data(as_text=True) and "02:00" in r.get_data(as_text=True)
+assert one("SELECT value FROM settings WHERE key='queue_per_day'")["value"] == "12"
+
+# ---------------------------------------------------------------- Gemini connector (MCP + OAuth)
+import base64, hashlib, re as _re
+from urllib.parse import urlparse, parse_qs
+
+assert c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401  # needs a key
+r = c.post("/admin/connector", data={"csrf": token(), "what": "new_key"})
+KEY = _re.search(r"shc_[A-Za-z0-9_\-]+", r.get_data(as_text=True)).group(0)
+H = {"Authorization": "Bearer " + KEY}
+assert c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def rpc(method, params=None, headers=H, id=1):
+    r = c.post("/mcp", json={"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}}, headers=headers)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    return r.get_json()
+
+
+def tool(name, args=None, headers=H):
+    res = rpc("tools/call", {"name": name, "arguments": args or {}}, headers)["result"]
+    return json.loads(res["content"][0]["text"]), res["isError"]
+
+
+init = rpc("initialize", {"protocolVersion": "2025-03-26"})["result"]
+assert init["serverInfo"]["name"] == "scholarhunt" and "tools" in init["capabilities"]
+assert c.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=H).status_code == 202
+names = {t["name"] for t in rpc("tools/list")["result"]["tools"]}
+assert {"create_post", "check_duplicate", "list_posts", "set_posts_per_day", "get_queue", "delete_post"} <= names
+
+tool("set_posts_per_day", {"count": 8})
+ov, err = tool("site_overview")
+assert not err and ov["posts_per_day"] == 8 and ov["daily_times"].startswith("00:00, 03:00, 06:00")
+
+CARD = {"heading": "Chevening Scholarships 2027/2028",
+        "facts": [{"label": "Degree level", "value": "Master's Degree"}, {"label": "Host country", "value": "United Kingdom"},
+                  {"label": "Open to all nationalities", "value": "No. Only citizens of eligible countries can apply"},
+                  {"label": "Application fee", "value": "None"}], "deadline": "5 November 2026"}
+out, err = tool("create_post", {"title": "Chevening Scholarships 2027/2028", "category": "BS MS Scholarships",
+                                "content_html": "<h2>About</h2><p>Fully funded.</p><script>bad()</script>",
+                                "official_url": "https://www.chevening.org/scholarships/", "apply_url": "https://application.chevening.org/",
+                                "card": CARD})
+assert not err and out["created"] and out["action"] == "queue", out
+cid = out["id"]
+row = one("SELECT * FROM posts WHERE id=?", cid)
+assert row["status"] == "queued" and row["category"] == "bs-ms-scholarships" and "bad()" not in row["content_html"]
+assert row["official_url"].startswith("https://www.chevening") and "chevening" in row["social_html"].lower()
+assert Image.open(io.BytesIO(c.get(f"/media/{row['thumb']}").data)).size == (1200, 640)
+assert Image.open(io.BytesIO(c.get(f"/media/{row['social_image']}").data)).size == (1080, 1080)
+
+dup, err = tool("create_post", {"title": "Chevening Scholarship 2027/2028 for Master's", "category": "bs-ms-scholarships",
+                                "content_html": "<p>again</p>", "card": CARD})
+assert err and "already exists" in dup["error"] and one("SELECT COUNT(*) n FROM posts WHERE title LIKE 'Chevening%'")["n"] == 1
+chk, _ = tool("check_duplicate", {"title": "Something else entirely", "apply_url": "https://application.chevening.org"})
+assert chk["already_posted"] and chk["similar_posts"][0]["id"] == cid  # same apply link, even with a different title
+chk, _ = tool("check_duplicate", {"title": "Chevening Scholarships 2026/2027"})
+assert not chk["already_posted"]  # a new year is a new post
+lst, _ = tool("list_posts", {"query": "cheven", "status": "queued"})
+assert lst["total_matching"] == 1 and lst["posts"][0]["id"] == cid
+assert tool("create_post", {"title": "No image post", "category": "conferences", "content_html": "Plain text paragraph.\n\nSecond one."})[0]["created"]
+assert tool("create_post", {"title": "Bad", "category": "nonsense", "content_html": "<p>x</p>"})[1]
+assert tool("create_post", {"title": "Bad link", "category": "conferences", "content_html": "<p>x</p>", "apply_url": "javascript:x"})[1]
+
+q, _ = tool("get_queue")
+assert q["queued_total"] >= 2 and q["queue"][-1]["position"] == q["queued_total"]
+assert tool("move_queue_item", {"id": cid, "to": "bottom"})[0]["moved"]
+assert tool("get_queue")[0]["queue"][-1]["id"] == cid
+pd, _ = tool("set_posts_per_day", {"count": 12})
+assert pd["posts_per_day"] == 12 and pd["daily_times_berlin"].startswith("00:00, 02:00, 04:00")
+assert tool("set_posts_per_day", {"count": 99})[1]
+tool("set_posts_per_day", {"count": 8})
+
+up, err = tool("update_post", {"id": cid, "title": "Chevening 2027 Master's", "official_url": "https://example.org/x"})
+assert not err and one("SELECT title, official_url FROM posts WHERE id=?", cid)["official_url"] == "https://example.org/x"
+assert tool("get_post", {"id": cid})[0]["content_html"].startswith("<h2>")
+d, err = tool("delete_post", {"id": cid})
+assert err and "confirm" in d["error"] and one("SELECT COUNT(*) n FROM posts WHERE id=?", cid)["n"] == 1
+assert tool("delete_post", {"id": cid, "confirm": True})[0]["deleted"] and one("SELECT COUNT(*) n FROM posts WHERE id=?", cid)["n"] == 0
+n_calls = [x[0] for x in CALLS].count("create")
+pub, err = tool("create_post", {"title": "Publish me now", "category": "internships", "content_html": "<p>x</p>", "action": "now", "card": {"heading": "Publish me now"}})
+assert not err and one("SELECT status FROM posts WHERE id=?", pub["id"])["status"] == "published"
+assert [x[0] for x in CALLS].count("create") == n_calls + 2  # sent to both Zernio keys
+
+# plain JSON API with the same key
+assert c.get("/api/tools").status_code == 401 and len(c.get("/api/tools", headers=H).get_json()["tools"]) == len(names)
+assert c.post("/api/tools/list_posts", json={"limit": 2}, headers=H).get_json()["returned"] == 2
+
+# AI image prompt needs a Gemini key: a clear message, nothing created
+nk, err = tool("create_post", {"title": "AI picture", "category": "conferences", "content_html": "<p>x</p>", "image_prompt": "a campus"})
+assert err and "Gemini API key" in nk["error"] and one("SELECT COUNT(*) n FROM posts WHERE title='AI picture'")["n"] == 0
+# pictures by link must be public
+assert tool("create_post", {"title": "Local pic", "category": "conferences", "content_html": "<p>x</p>", "image_url": "http://127.0.0.1/a.png"})[1]
+
+# ---- image library: upload many pictures, Gemini takes the next pair, used ones get a tick
+def lib_upload(name, size, kind="auto"):
+    b = io.BytesIO()
+    Image.new("RGB", size, "teal").save(b, "PNG")
+    b.seek(0)
+    return c.post("/admin/library/upload", data={"file": (b, "blob.png"), "filename": name, "kind": kind},
+                  headers={"X-CSRF": token()}, content_type="multipart/form-data").get_json()
+
+
+WIDE, SQ = (1200, 640), (1080, 1080)
+assert c.post("/admin/library/upload", data={"file": (io.BytesIO(b"x"), "a.png"), "filename": "a.png"},
+              content_type="multipart/form-data").status_code == 400  # needs the CSRF header
+for name, size, kind, label in (("Chevening thumbnail.png", WIDE, "thumb", "Chevening"), ("Chevening social.png", SQ, "social", "Chevening"),
+                                ("DAAD_thumb.png", WIDE, "thumb", "DAAD"), ("DAAD_social_media.png", SQ, "social", "DAAD"),
+                                ("Fulbright.png", WIDE, "thumb", "Fulbright"), ("Fulbright (1).png", SQ, "social", "Fulbright"),
+                                ("Lonely thumbnail.png", WIDE, "thumb", "Lonely")):
+    r = lib_upload(name, size)
+    assert r["ok"] and r["kind"] == kind and r["label"] == label, (name, r)
+assert lib_upload("Chevening thumbnail.png", WIDE).get("skipped")          # same file twice: skipped
+assert c.post("/admin/library/upload", data={"file": (io.BytesIO(b"not a picture"), "n.txt"), "filename": "notes.txt"},
+              headers={"X-CSRF": token()}, content_type="multipart/form-data").get_json()["ok"] is False  # not a picture
+assert lib_upload("Forced.png", WIDE, "social")["kind"] == "social"         # batch choice beats the shape
+c.post("/admin/library/%d/delete" % one("SELECT id FROM library WHERE filename='Forced.png'")["id"], data={"csrf": token()})
+assert A.library.parse_filename("Chevening social media (2).JPG") == ("Chevening", "social")
+lib_media = one("SELECT media, preview FROM library WHERE filename='DAAD_thumb.png'")
+assert Image.open(io.BytesIO(c.get("/media/" + lib_media["media"]).data)).size == WIDE        # public address
+assert max(Image.open(io.BytesIO(c.get("/media/" + lib_media["preview"]).data)).size) <= 360  # small preview
+for url in ("/admin/library", "/admin/library?show=unused", "/admin/library?show=used"):
+    assert c.get(url).status_code == 200, url
+assert A.library.counts(A.connect()) == {"pairs_ready": 3, "unused": 7, "used": 0, "total": 7}
+
+nx, err = tool("next_library_pairs", {"count": 2})
+assert not err and nx["pairs_ready_in_total"] == 3 and [p["scholarship"] for p in nx["pairs"]] == ["Chevening", "DAAD"]
+assert [x["filename"] for x in nx["pictures_without_partner"]] == ["Lonely thumbnail.png"]
+assert nx["pairs"][0]["thumb_url"].startswith("http://localhost/media/")
+assert tool("site_overview")[0]["image_library"]["pairs_ready"] == 3
+p1 = nx["pairs"][0]
+mk = lambda title, **kw: tool("create_post", {"title": title, "category": "bs-ms-scholarships", "content_html": "<p>Body</p>", **kw})
+assert mk("Lib bad kind", thumb_image_id=p1["social_image_id"], social_image_id=p1["thumb_image_id"])[1]   # kinds swapped
+assert mk("Lib one only", thumb_image_id=p1["thumb_image_id"])[1]
+assert mk("Lib both", thumb_image_id=p1["thumb_image_id"], social_image_id=p1["social_image_id"], card={"heading": "x"})[1]
+assert one("SELECT COUNT(*) n FROM posts WHERE title LIKE 'Lib %'")["n"] == 0 and A.library.counts(A.connect())["used"] == 0
+res, err = mk("Chevening Library Scholarship", thumb_image_id=p1["thumb_image_id"], social_image_id=p1["social_image_id"])
+assert not err and res["library_pairs_left"] == 2 and sorted(res["library_pictures_used"]) == sorted([p1["thumb_image_id"], p1["social_image_id"]])
+post = one("SELECT thumb, social_image FROM posts WHERE id=?", res["id"])
+assert post["thumb"] != one("SELECT media FROM library WHERE id=?", p1["thumb_image_id"])["media"]  # the post owns a copy
+assert Image.open(io.BytesIO(c.get("/media/" + post["thumb"]).data)).size == WIDE
+assert one("SELECT used_post_id FROM library WHERE id=?", p1["thumb_image_id"])["used_post_id"] == res["id"]
+again, err = mk("Chevening again", thumb_image_id=p1["thumb_image_id"], social_image_id=p1["social_image_id"])
+assert err and "already used" in again["error"]
+assert [p["scholarship"] for p in tool("next_library_pairs", {"count": 5})[0]["pairs"]] == ["DAAD", "Fulbright"]  # next ones, no repeat
+li = tool("list_library_images")[0]
+assert li["matching"] == 5 and all(not x["used"] for x in li["images"])
+used = tool("list_library_images", {"status": "used"})[0]
+assert used["matching"] == 2 and used["images"][0]["used_in_post"]["title"] == "Chevening Library Scholarship"
+assert "✓ Used" in c.get("/admin/library").get_data(as_text=True)
+# a post's own pictures survive when the library picture is removed, and the library survives when the post is deleted
+c.post("/admin/library/clear-used", data={"csrf": token()})
+assert A.library.counts(A.connect())["total"] == 5 and one("SELECT COUNT(*) n FROM media WHERE name=?", post["thumb"])["n"] == 1
+c.post(f"/admin/post/{res['id']}/delete", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM media WHERE name=?", post["thumb"])["n"] == 0
+# use the next pair on an existing post
+daad = tool("next_library_pairs", {"count": 1})[0]["pairs"][0]
+up, err = tool("update_post", {"id": pub["id"], "thumb_image_id": daad["thumb_image_id"], "social_image_id": daad["social_image_id"]})
+assert not err and A.library.counts(A.connect())["used"] == 2
+# admin buttons: un-tick, switch kind, rename a scholarship, delete
+tid = daad["thumb_image_id"]
+c.post(f"/admin/library/{tid}/unused", data={"csrf": token()})
+assert one("SELECT used_at FROM library WHERE id=?", tid)["used_at"] is None
+c.post(f"/admin/library/{tid}/kind", data={"csrf": token()})
+assert one("SELECT kind FROM library WHERE id=?", tid)["kind"] == "social"
+c.post(f"/admin/library/{tid}/kind", data={"csrf": token()})
+c.post(f"/admin/library/{tid}/rename", data={"csrf": token(), "label": "DAAD Germany"})
+assert {r["label"] for r in A.connect().execute("SELECT label FROM library WHERE id IN (?,?)", (tid, daad["social_image_id"])).fetchall()} == {"DAAD Germany"}
+assert c.post(f"/admin/library/{tid}/delete", data={"csrf": token()}).status_code == 302
+assert one("SELECT COUNT(*) n FROM media WHERE name=?", lib_media["media"])["n"] == 0
+# an older database without the table gets it on start-up
+con = A.connect()
+con.execute("DROP TABLE library")
+con.commit()
+A.migrate(con)
+assert con.execute("SELECT COUNT(*) n FROM library").fetchone()["n"] == 0
+con.close()
+
+# OAuth: discovery -> register -> authorize (PKCE) -> token -> use -> refresh -> sign everything out
+assert c.get("/.well-known/oauth-protected-resource").get_json()["authorization_servers"]
+meta = c.get("/.well-known/oauth-authorization-server").get_json()
+assert meta["code_challenge_methods_supported"] == ["S256"] and meta["token_endpoint"].endswith("/oauth/token")
+www = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).headers["WWW-Authenticate"]
+assert "resource_metadata" in www
+reg = c.post("/oauth/register", json={"redirect_uris": ["https://gemini.google.com/cb"], "client_name": "Gemini"})
+assert reg.status_code == 201
+client_id = reg.get_json()["client_id"]
+assert c.post("/oauth/register", json={"redirect_uris": ["ftp://x"]}).status_code == 400
+verifier = "v" * 50
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+P = {"client_id": client_id, "redirect_uri": "https://gemini.google.com/cb", "state": "st1", "code_challenge": challenge,
+     "code_challenge_method": "S256", "response_type": "code"}
+oc = app_client = A.app.test_client()  # a browser that is not logged in as admin
+page = oc.get("/oauth/authorize", query_string=P)
+assert page.status_code == 200 and "Admin password" in page.get_data(as_text=True)
+with oc.session_transaction() as s:
+    s["csrf"] = "tok"
+bad = oc.post("/oauth/authorize", data={**P, "csrf": "tok", "password": "wrong"})
+assert bad.status_code == 403
+bad2 = oc.get("/oauth/authorize", query_string={**P, "redirect_uri": "https://evil.example/cb"})
+assert bad2.status_code == 400
+ok = oc.post("/oauth/authorize", data={**P, "csrf": "tok", "password": "admin999"})
+assert ok.status_code == 302 and ok.headers["Location"].startswith("https://gemini.google.com/cb?")
+qs = parse_qs(urlparse(ok.headers["Location"]).query)
+assert qs["state"] == ["st1"]
+tk = oc.post("/oauth/token", data={"grant_type": "authorization_code", "code": qs["code"][0], "client_id": client_id,
+                                    "redirect_uri": P["redirect_uri"], "code_verifier": "w" * 50})
+assert tk.status_code == 400  # wrong PKCE verifier
+tk = oc.post("/oauth/token", data={"grant_type": "authorization_code", "code": qs["code"][0], "client_id": client_id,
+                                    "redirect_uri": P["redirect_uri"], "code_verifier": verifier})
+assert tk.status_code == 200, tk.get_data(as_text=True)
+tokens = tk.get_json()
+OH = {"Authorization": "Bearer " + tokens["access_token"]}
+assert tool("site_overview", headers=OH)[1] is False
+assert oc.post("/oauth/token", data={"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}).status_code == 200
+assert oc.post("/oauth/token", data={"grant_type": "refresh_token", "refresh_token": tokens["access_token"]}).status_code == 400
+c.post("/admin/connector", data={"csrf": token(), "what": "revoke"})
+assert c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=OH).status_code == 401
+assert c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=H).status_code == 401
+assert c.get("/admin/connector").status_code == 200
+
+# Gemini compatibility checks: discovery fallback, revoke endpoint, strict Google redirect hosts, /mcp/ slash
+oidc = c.get("/.well-known/openid-configuration").get_json()
+assert oidc["authorization_endpoint"].endswith("/oauth/authorize") and oidc["revocation_endpoint"].endswith("/oauth/revoke")
+assert c.post("/oauth/revoke", data={"token": "x"}).status_code == 200
+assert c.post("/mcp/", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401  # reaches the endpoint (needs auth)
+SP = {**P, "client_id": "scholarhunt-gemini"}
+for ok_uri in ("https://oauth-redirect.googleusercontent.com/r/abc", "https://gemini.google.com/cb"):
+    assert oc.get("/oauth/authorize", query_string={**SP, "redirect_uri": ok_uri}).status_code == 200, ok_uri
+for bad_uri in ("https://evilgoogle.com/cb", "https://evilgoogleusercontent.com/cb", "https://google.com.evil.example/cb"):
+    assert oc.get("/oauth/authorize", query_string={**SP, "redirect_uri": bad_uri}).status_code == 400, bad_uri
+
+# card renderer copes with long text
+long_card = {"heading": "A very long scholarship name " * 4, "facts": [{"label": f"Label {i}", "value": "word " * 40} for i in range(7)],
+             "deadline": "Rolling"}
+for size in ((1200, 640), (1080, 1080)):
+    assert Image.open(io.BytesIO(__import__("connector").render_card(long_card, size, "www.scholarhunt.com"))).size == size
+
+# deleting a post removes its images too; no stray rows are left behind
+c.post(f"/admin/post/{pid}/delete", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM media WHERE name IN (?,?)", np_["thumb"], np_["social_image"])["n"] == 0
+assert one("SELECT COUNT(*) n FROM posts WHERE id=?", pid)["n"] == 0
+
+# the daily cron endpoint only answers to Vercel's secret
+assert c.get("/api/cron/queue").status_code == 401
+assert c.get("/api/cron/queue", headers={"Authorization": "Bearer wrong"}).status_code == 401
+assert c.get("/api/cron/queue", headers={"Authorization": "Bearer cron-test-secret"}).status_code == 200
+
+assert richtext.to_plain("<ol start='3'><li>a</li><li>b</li></ol>") == "3. a\n4. b"
+assert richtext.to_plain("<h2>Ab</h2>") == "𝗔𝗯" and richtext.to_plain("<h2>Ab</h2>", False) == "Ab"
+assert "javascript" not in richtext.sanitize('<a href="javascript:x()">a</a><img src=x onerror=y>')
+c.post("/admin/remove-samples", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM posts WHERE slug LIKE 'sample-%'")["n"] == 0
+assert one("SELECT COUNT(*) n FROM media WHERE name LIKE 'sample-%'")["n"] == 0
+
+# a post titled like a sample must survive "remove samples"
+new_post("Sample A real one", "queue")
+c.post("/admin/remove-samples", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM posts WHERE title='Sample A real one'")["n"] == 1
+
+# editing: a new picture replaces the old one in the database
+row = one("SELECT id, thumb, social_image FROM posts WHERE title='Sample A real one'")
+r = c.post(f"/admin/edit/{row['id']}", data={"csrf": token(), "title": "Sample A real one", "category": "phd-scholarships",
+          "content_html": "<p>x</p>", "social_html": "<p>x</p>", "thumb": png()})
+assert r.status_code == 200, r.get_data(as_text=True)
+after = one("SELECT thumb, social_image FROM posts WHERE id=?", row["id"])
+assert after["thumb"] != row["thumb"] and after["social_image"] == row["social_image"]
+assert one("SELECT COUNT(*) n FROM media WHERE name=?", row["thumb"])["n"] == 0
+assert one("SELECT COUNT(*) n FROM media WHERE name=?", row["social_image"])["n"] == 1
+
+# too many wrong passwords locks the form, even with the right one (stored in the database, not in memory)
+for _ in range(8):
+    c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "bad"})
+c.post("/admin/logout", data={"csrf": token()})
+c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "admin999"})
+assert c.get("/admin").status_code == 302
+server.shutdown()
+
+print("ALL TESTS PASSED")

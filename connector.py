@@ -1,0 +1,1012 @@
+"""Gemini connector for ScholarHunt (MCP server + plain JSON tool API).
+
+Lets an AI assistant such as Gemini work like the admin: read every post (to avoid repeats), write posts,
+make images, queue or publish them and change the number of posts per day.
+
+Endpoints
+  POST /mcp                      MCP (Streamable HTTP, JSON-RPC). Add this URL in Gemini > Connected apps.
+  GET  /api/tools                same tools as plain JSON, for scripts and the Gemini API
+  POST /api/tools/<name>
+  /oauth/*, /.well-known/*       sign-in flow the Gemini app uses (OAuth 2.1 with PKCE)
+  /admin/connector               admin page: create the key, revoke sessions, Gemini image key
+
+Sign-in: either the connector key (Authorization: Bearer shc_...) or an OAuth token made from it.
+Tokens are signed with the site secret, so nothing but the key hash is stored.
+"""
+import base64
+import difflib
+import hashlib
+import hmac
+import io
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import textwrap
+import time
+from html import escape
+from urllib.parse import urlencode, urlparse
+
+import requests
+from flask import abort, jsonify, make_response, redirect, render_template, request, session, url_for
+from PIL import Image, ImageDraw, ImageFont
+from werkzeug.security import check_password_hash
+
+import library as L
+
+A = None  # the app module, set by init()
+PROTOCOL = "2025-03-26"
+ACCESS_SECONDS = 3600 * 8
+REFRESH_SECONDS = 3600 * 24 * 90
+STATIC_CLIENT = "scholarhunt-gemini"  # for apps that ask for a client id and secret instead of registering
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts")
+
+
+class ToolError(Exception):
+    """A problem the AI should see and fix (bad input, duplicate, missing key ...)."""
+
+
+# ------------------------------------------------------------------ signed tokens
+
+def _b64(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _unb64(text):
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def _key():
+    return hmac.new(A.app.secret_key.encode(), b"scholarhunt-connector", hashlib.sha256).digest()
+
+
+def _generation(con):
+    return A.get_setting(con, "connector_gen") or "0"
+
+
+def sign(kind, ttl, **data):
+    payload = {"t": kind, "exp": int(time.time()) + ttl, "gen": _generation(A.db()), **data}
+    body = _b64(json.dumps(payload, separators=(",", ":")).encode())
+    return body + "." + _b64(hmac.new(_key(), body.encode(), hashlib.sha256).digest())
+
+
+def verify(token, kind):
+    try:
+        body, sig = token.split(".")
+        good = _b64(hmac.new(_key(), body.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, good):
+            return None
+        payload = json.loads(_unb64(body))
+    except Exception:
+        return None
+    if payload.get("t") != kind or payload.get("exp", 0) < time.time() or payload.get("gen") != _generation(A.db()):
+        return None
+    return payload
+
+
+def key_hash(raw):
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def authorized():
+    header = request.headers.get("Authorization", "")
+    if not header.lower().startswith("bearer "):
+        return False
+    token = header[7:].strip()
+    stored = A.get_setting(A.db(), "connector_key_hash")
+    if stored and hmac.compare_digest(key_hash(token), stored):
+        return True
+    return verify(token, "access") is not None
+
+
+def base_url():
+    return request.url_root.rstrip("/")
+
+
+def unauthorized():
+    resp = jsonify(error="unauthorized", message="Missing or invalid connector key or token.")
+    resp.status_code = 401
+    resp.headers["WWW-Authenticate"] = (f'Bearer realm="ScholarHunt", '
+                                        f'resource_metadata="{base_url()}/.well-known/oauth-protected-resource"')
+    return resp
+
+
+# ------------------------------------------------------------------ helpers for tools
+
+def label_to_slug(value):
+    v = (value or "").strip().lower()
+    for slug, name in A.CATEGORIES.items():
+        if v in (slug, name.lower(), slug.replace("-", " ")):
+            return slug
+    raise ToolError("Unknown category. Use one of: " + ", ".join(f"{s} ({n})" for s, n in A.CATEGORIES.items()))
+
+
+def as_html(text):
+    """Accept HTML or plain text (blank line = new paragraph)."""
+    text = (text or "").strip()
+    if "<" in text and ">" in text:
+        return text
+    return "".join(f"<p>{escape(p.strip()).replace(chr(10), '<br>')}</p>" for p in re.split(r"\n\s*\n", text) if p.strip())
+
+
+def clean_url(value, label):
+    value = (value or "").strip()
+    if value and not re.match(r"^https?://[^\s]+$", value, re.I):
+        raise ToolError(f"{label} must start with http:// or https://")
+    return value[:500]
+
+
+def post_url(slug):
+    return f"{base_url()}/post/{slug}"
+
+
+def brief(r):
+    return {"id": r["id"], "title": r["title"], "category": r["category"], "status": r["status"],
+            "created_at": r["created_at"], "published_at": r["published_at"], "url": post_url(r["slug"]),
+            "official_url": r["official_url"], "apply_url": r["apply_url"]}
+
+
+STOP = {"the", "of", "for", "in", "and", "to", "a", "an", "program", "programme", "programs", "scholarship",
+        "scholarships", "fully", "funded", "fellowship", "fellowships", "applications", "application", "open",
+        "apply", "now", "by", "at", "with", "on", "from", "is", "are"}
+
+
+def _tokens(title):
+    return {w for w in re.findall(r"[a-z0-9]+", title.lower()) if w not in STOP}
+
+
+def _norm_url(u):
+    if not u:
+        return ""
+    p = urlparse(u.strip().lower())
+    return (p.netloc.removeprefix("www.") + p.path.rstrip("/"))
+
+
+def find_similar(con, title="", official_url="", apply_url="", exclude_id=None):
+    """Existing posts that look like the same opportunity. 'duplicate' = almost certainly the same."""
+    mine, out = _tokens(title), []
+    urls = {_norm_url(official_url), _norm_url(apply_url)} - {""}
+    for r in con.execute("SELECT id, title, slug, status, category, official_url, apply_url, created_at, published_at "
+                         "FROM posts WHERE slug NOT LIKE 'sample-%'").fetchall():
+        if r["id"] == exclude_id:
+            continue
+        theirs = _tokens(r["title"])
+        jac = len(mine & theirs) / len(mine | theirs) if mine | theirs else 0
+        seq = difflib.SequenceMatcher(None, " ".join(sorted(mine)), " ".join(sorted(theirs))).ratio() if mine else 0
+        contain = len(mine & theirs) / min(len(mine), len(theirs)) if min(len(mine), len(theirs)) >= 3 else 0
+        score = max(jac, seq, contain * 0.9)
+        years_a, years_b = {t for t in mine if t.isdigit()}, {t for t in theirs if t.isdigit()}
+        other_round = bool(years_a and years_b and years_a != years_b)  # 2026/27 and 2027/28 are different rounds
+        same_url = bool(urls & ({_norm_url(r["official_url"]), _norm_url(r["apply_url"])} - {""}))
+        if same_url or score >= 0.55:
+            out.append({**brief(r), "similarity": round(score, 2), "same_link": same_url,
+                        "duplicate": (same_url or score >= 0.8) and not other_round})
+    return sorted(out, key=lambda x: (not x["duplicate"], -x["similarity"]))[:10]
+
+
+# ------------------------------------------------------------------ images
+
+def _private_host(host):
+    try:
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                return True
+    except OSError:
+        return True
+    return False
+
+
+def fetch_image(url):
+    for _ in range(4):
+        p = urlparse(url)
+        if p.scheme not in ("http", "https") or not p.hostname or _private_host(p.hostname):
+            raise ToolError("That image address cannot be used (it must be a public http(s) link).")
+        r = requests.get(url, timeout=15, stream=True, allow_redirects=False, headers={"User-Agent": "ScholarHuntBot/1.0"})
+        if r.is_redirect and r.headers.get("Location"):
+            url = requests.compat.urljoin(url, r.headers["Location"])
+            continue
+        if r.status_code != 200:
+            raise ToolError(f"The image address answered with status {r.status_code}.")
+        data = r.raw.read(6 * 1024 * 1024 + 1, decode_content=True)
+        if len(data) > 6 * 1024 * 1024:
+            raise ToolError("The image is larger than 6 MB.")
+        return data
+    raise ToolError("Too many redirects while fetching the image.")
+
+
+def gemini_image(prompt, con):
+    key = os.environ.get("GEMINI_API_KEY") or A.get_setting(con, "gemini_api_key")
+    if not key:
+        raise ToolError("AI image generation is not set up. Add a Gemini API key in Admin > Gemini connector, "
+                        "or send a 'card' (text card made by the site), an 'image_url' or 'image_base64' instead.")
+    model = os.environ.get("GEMINI_IMAGE_MODEL") or A.get_setting(con, "gemini_image_model") or "gemini-2.5-flash-image"
+    try:
+        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                          headers={"x-goog-api-key": key, "Content-Type": "application/json"}, timeout=55,
+                          json={"contents": [{"parts": [{"text": prompt}]}],
+                                "generationConfig": {"responseModalities": ["IMAGE"]}})
+    except requests.RequestException as e:
+        raise ToolError(f"Could not reach the Gemini image service: {e}")
+    if r.status_code != 200:
+        raise ToolError(f"The Gemini image service refused the request ({r.status_code}): {r.text[:300]}")
+    for cand in r.json().get("candidates", []):
+        for part in cand.get("content", {}).get("parts", []):
+            blob = part.get("inlineData") or part.get("inline_data")
+            if blob and blob.get("data"):
+                return base64.b64decode(blob["data"])
+    raise ToolError("The Gemini image service returned no picture. Try a different prompt or use a 'card'.")
+
+
+def _font(size, bold=False):
+    return ImageFont.truetype(os.path.join(FONT_DIR, "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"), size)
+
+
+def _wrap(draw, text, font, width):
+    lines, line = [], ""
+    for word in text.split():
+        trial = (line + " " + word).strip()
+        if draw.textlength(trial, font=font) <= width or not line:
+            line = trial
+        else:
+            lines.append(line)
+            line = word
+    return lines + ([line] if line else [])
+
+
+def render_card(spec, size, site_name):
+    """Branded text card: logo, heading, key facts, deadline. Always sharp and readable."""
+    W, H = size
+    heading = " ".join(str(spec.get("heading") or spec.get("title") or "").split()).upper()
+    facts = [(str(f.get("label", "")).strip(), str(f.get("value", "")).strip()) for f in spec.get("facts", [])
+             if isinstance(f, dict) and (f.get("label") or f.get("value"))][:7]
+    deadline = " ".join(str(spec.get("deadline") or "").split())
+    if deadline and not deadline.lower().startswith("application deadline"):
+        deadline = "Application Deadline: " + deadline
+    img = Image.new("RGB", size, "white")
+    d = ImageDraw.Draw(img)
+    pad = int(W * 0.07)
+    inner = W - 2 * pad
+    try:
+        logo = Image.open(os.path.join(A.ROOT, "public", "static", "logo-full.png")).convert("RGBA")
+        lh = int(H * (0.2 if W > H else 0.14))
+        logo = logo.resize((int(logo.width * lh / logo.height), lh))
+        img.paste(logo, ((W - logo.width) // 2, int(H * 0.035)), logo)
+        top = int(H * 0.035) + lh + int(H * 0.02)
+    except Exception:
+        top = int(H * 0.06)
+    bottom = H - int(H * 0.07)
+    foot_font = _font(max(14, int(H * 0.032)))
+    d.text((W / 2, H - int(H * 0.035)), site_name, font=foot_font, fill="#222", anchor="mm")
+
+    for scale in [x / 100 for x in range(100, 40, -4)]:  # shrink text until everything fits
+        hf = _font(int(H * 0.085 * scale), True)
+        ff, fb = _font(int(H * 0.052 * scale)), _font(int(H * 0.052 * scale), True)
+        df = _font(int(H * 0.048 * scale), True)
+        h_lines = _wrap(d, heading, hf, inner)
+        blocks = []
+        for label, value in facts:
+            first = f"{label}: " if label else ""
+            lead = d.textlength(first, font=fb)
+            words, lines, cur, cur_w, avail = value.split(), [], "", 0, inner - lead - 40
+            for w in words:
+                t = (cur + " " + w).strip()
+                if d.textlength(t, font=ff) <= avail or not cur:
+                    cur = t
+                else:
+                    lines.append(cur)
+                    cur, avail = w, inner - 40
+            lines.append(cur)
+            blocks.append((first, lines))
+        hh = int(hf.size * 1.25)
+        fh = int(ff.size * 1.35)
+        total = len(h_lines) * hh + int(H * 0.03)
+        total += sum(len(b[1]) * fh + int(fh * 0.25) for b in blocks)
+        total += (int(df.size * 1.5) + int(H * 0.03)) if deadline else 0
+        if total <= bottom - top:
+            break
+    y = top + max(0, (bottom - top - total) // 3)
+    for line in h_lines:
+        d.text((W / 2, y), line, font=hf, fill="#1a1a6e", anchor="ma")
+        y += hh
+    y += int(H * 0.03)
+    for first, lines in blocks:
+        x = pad
+        d.ellipse((x, y + fh * 0.34, x + fh * 0.3, y + fh * 0.64), fill="#111")
+        x += 40 if W > H else 36
+        lead = d.textlength(first, font=fb)
+        for i, text in enumerate(lines):
+            if i == 0:
+                d.text((x, y), first, font=fb, fill="#111")
+                d.text((x + lead, y), text, font=ff, fill="#222")
+            else:
+                d.text((x, y), text, font=ff, fill="#222")
+            y += fh
+        y += int(fh * 0.25)
+    if deadline:
+        y += int(H * 0.03)
+        for line in _wrap(d, deadline, df, inner):
+            d.text((W / 2, y), line, font=df, fill="#c8102e", anchor="ma")
+            y += int(df.size * 1.4)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
+def site_name(con):
+    host = urlparse(A.get_setting(con, "public_url") or "").netloc
+    return ("www." + host.removeprefix("www.")) if host else "ScholarHunt"
+
+
+def make_images(con, args, title=""):
+    """Returns (site_image_name, social_image_name) from card / image_prompt / image_url / image_base64."""
+    def store(data):
+        try:
+            return A.store_image(con, io.BytesIO(data))
+        except ValueError as e:
+            raise ToolError(str(e))
+
+    if args.get("image_base64"):
+        raw = args["image_base64"].split(",", 1)[-1]
+        try:
+            data = base64.b64decode(raw, validate=False)
+        except Exception:
+            raise ToolError("image_base64 is not valid base64.")
+        if len(data) > 4 * 1024 * 1024:
+            raise ToolError("image_base64 is larger than 4 MB. Use image_url, card or image_prompt instead.")
+        name = store(data)
+        return name, store(data)
+    if args.get("image_url"):
+        data = fetch_image(args["image_url"])
+        return store(data), store(data)
+    if args.get("image_prompt"):
+        data = gemini_image(args["image_prompt"], con)
+        return store(data), store(data)
+    card = args.get("card")
+    if card is not None or args.get("_auto_card"):
+        card = card if isinstance(card, dict) else {}
+        card = {"heading": card.get("heading") or title, **card}
+        name = site_name(con)
+        return store(render_card(card, (1200, 640), name)), store(render_card(card, (1080, 1080), name))
+    return None, None
+
+
+IMAGE_PROPS = {
+    "card": {"type": "object", "description": "BEST OPTION. The site draws a sharp branded picture (logo, heading, facts, deadline) "
+             "for the website and for social media. Example: {\"heading\":\"CHEVENING SCHOLARSHIPS 2027/2028\","
+             "\"facts\":[{\"label\":\"Degree level\",\"value\":\"Master's Degree\"},{\"label\":\"Host country\",\"value\":\"United Kingdom\"},"
+             "{\"label\":\"Application fee\",\"value\":\"None\"}],\"deadline\":\"5 November 2026\"}",
+             "properties": {"heading": {"type": "string"}, "facts": {"type": "array", "items": {"type": "object", "properties": {
+                 "label": {"type": "string"}, "value": {"type": "string"}}, "required": ["label", "value"]}},
+                 "deadline": {"type": "string"}}},
+    "image_prompt": {"type": "string", "description": "Alternative: describe a picture and the site asks Gemini to paint it (needs the Gemini API key in Admin). Text inside AI pictures is often misspelled; prefer 'card' when words matter."},
+    "image_url": {"type": "string", "description": "Alternative: a public link to an existing picture (JPG/PNG/WEBP)."},
+    "image_base64": {"type": "string", "description": "Alternative: the picture itself as base64 (max about 3 MB)."},
+    "thumb_image_id": {"type": "integer", "description": "BEST when the user uploaded pictures: id of an unused THUMBNAIL from next_library_pairs / "
+                       "list_library_images. Give it together with social_image_id; both get ticked as used. Do not combine with card / image_*."},
+    "social_image_id": {"type": "integer", "description": "Id of the unused SOCIAL MEDIA picture that belongs to the same scholarship (see thumb_image_id)."},
+}
+
+
+def library_images(con, a):
+    """(thumb_name, social_name, library_ids) when the call names library pictures, else None. Reserves them."""
+    t, sc = a.get("thumb_image_id"), a.get("social_image_id")
+    if t is None and sc is None:
+        return None
+    if any(a.get(k) for k in ("card", "image_prompt", "image_url", "image_base64")):
+        raise ToolError("Use either thumb_image_id + social_image_id (library pictures) or card / image_*, not both.")
+    if t is None or sc is None:
+        raise ToolError("Give both thumb_image_id and social_image_id (see next_library_pairs).")
+    try:
+        return L.take(con, t, sc)
+    except L.LibraryError as e:
+        raise ToolError(str(e))
+
+
+def lib_json(r):
+    return {"id": r["id"], "kind": "thumbnail" if r["kind"] == L.THUMB else "social", "label": r["label"],
+            "filename": r["filename"], "url": f"{base_url()}/media/{r['media']}", "used": bool(r["used_at"])}
+
+
+# ------------------------------------------------------------------ tools
+
+def t_overview(a):
+    con = A.db()
+    counts = {r["category"]: r["n"] for r in con.execute(
+        "SELECT category, COUNT(*) n FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' GROUP BY category")}
+    per_day = A.queue_per_day(con)
+    recent = con.execute("SELECT * FROM posts WHERE slug NOT LIKE 'sample-%' ORDER BY id DESC LIMIT 15").fetchall()
+    return {
+        "site": base_url(), "timezone": "Europe/Berlin",
+        "categories": [{"slug": s, "name": n, "published_posts": counts.get(s, 0)} for s, n in A.CATEGORIES.items()],
+        "published_total": sum(counts.values()),
+        "queued_total": con.execute("SELECT COUNT(*) n FROM posts WHERE status='queued'").fetchone()["n"],
+        "posts_per_day": per_day, "daily_times": A.slot_label(per_day),
+        "latest_15_posts": [brief(r) for r in recent],
+        "image_library": L.counts(con),
+        "how_to_work": [
+            "0. The user keeps ready-made pictures in the image library. If image_library.pairs_ready > 0, call next_library_pairs, "
+            "write each post about the scholarship named in the pair's label, and pass its thumb_image_id and social_image_id to create_post "
+            "(they are ticked as used, so the next call offers the next pair).",
+            "1. Before writing about an opportunity call check_duplicate (or list_posts with query).",
+            "2. Write the article as clean HTML: <h2> headings, <p>, <ul><li>. Cover who can apply, benefits, eligibility, "
+            "documents, how to apply and the deadline. Do not invent facts; use only what the official source says.",
+            "3. Without library pictures call create_post with a 'card' (best), the two links (official_url, apply_url) and action 'queue'. "
+            "Use action 'now' only when the user asks to publish immediately.",
+            "4. Queued posts are published automatically, posts_per_day a day, oldest first, never on the day they were added.",
+        ],
+    }
+
+
+def t_list(a):
+    con = A.db()
+    where, args = ["slug NOT LIKE 'sample-%'"], []
+    status = (a.get("status") or "all").lower()
+    if status in ("queued", "published"):
+        where.append("status=?")
+        args.append(status)
+    if a.get("category"):
+        where.append("category=?")
+        args.append(label_to_slug(a["category"]))
+    if a.get("query"):
+        where.append("LOWER(title) LIKE ?")
+        args.append("%" + a["query"].lower() + "%")
+    limit = max(1, min(int(a.get("limit") or 30), 100))
+    offset = max(0, int(a.get("offset") or 0))
+    sql = f"SELECT * FROM posts WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ? OFFSET ?"
+    rows = con.execute(sql, (*args, limit, offset)).fetchall()
+    total = con.execute(f"SELECT COUNT(*) n FROM posts WHERE {' AND '.join(where)}", args).fetchone()["n"]
+    return {"total_matching": total, "returned": len(rows), "offset": offset, "posts": [brief(r) for r in rows]}
+
+
+def t_check(a):
+    title = (a.get("title") or "").strip()
+    if not title and not a.get("official_url") and not a.get("apply_url"):
+        raise ToolError("Give a title and/or an official_url / apply_url.")
+    found = find_similar(A.db(), title, a.get("official_url", ""), a.get("apply_url", ""))
+    return {"already_posted": any(x["duplicate"] for x in found), "similar_posts": found,
+            "advice": "Do not create this post again unless it is a new year or round of the program (then put the year in the title)."
+            if found else "No similar post found. It is safe to create."}
+
+
+def _get(a):
+    con = A.db()
+    if a.get("id") is not None:
+        r = con.execute("SELECT * FROM posts WHERE id=?", (int(a["id"]),)).fetchone()
+    elif a.get("slug"):
+        r = con.execute("SELECT * FROM posts WHERE slug=?", (a["slug"],)).fetchone()
+    else:
+        raise ToolError("Give the post id.")
+    if not r:
+        raise ToolError("No post with that id.")
+    return r
+
+
+def t_get(a):
+    r = _get(a)
+    con = A.db()
+    out = brief(r)
+    out.update(content_html=r["content_html"], social_html=r["social_html"], fancy=bool(r["fancy"]),
+               image_url=f"{base_url()}/media/{r['thumb']}", shares=r["share_count"])
+    out["social_deliveries"] = [{"key": d["label"] or "removed key", "status": d["status"], "detail": d["detail"]} for d in con.execute(
+        "SELECT d.*, k.label FROM deliveries d LEFT JOIN api_keys k ON k.id=d.key_id WHERE d.post_id=?", (r["id"],)).fetchall()]
+    return out
+
+
+def _social_default(title, content_html):
+    text = A.richtext.to_plain(content_html, False)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    short = text[:600].rsplit(" ", 1)[0] + ("..." if len(text) > 600 else "")
+    return f"<p><strong>{escape(title)}</strong></p><p>" + escape(short).replace("\n", "<br>") + "</p>"
+
+
+def t_create(a):
+    con = A.db()
+    title = " ".join((a.get("title") or "").split())[:200]
+    if not title:
+        raise ToolError("title is required.")
+    category = label_to_slug(a.get("category"))
+    content = A.richtext.sanitize(as_html(a.get("content_html") or a.get("content")))
+    if not A.richtext.to_plain(content):
+        raise ToolError("content_html is required (the article text).")
+    social = A.richtext.sanitize(as_html(a["social_text"])) if a.get("social_text") else A.richtext.sanitize(_social_default(title, content))
+    official, apply_ = clean_url(a.get("official_url"), "official_url"), clean_url(a.get("apply_url"), "apply_url")
+    action = (a.get("action") or "queue").lower()
+    if action not in ("queue", "now"):
+        raise ToolError("action must be 'queue' or 'now'.")
+    dupes = find_similar(con, title, official, apply_)
+    if any(x["duplicate"] for x in dupes) and not a.get("allow_duplicate"):
+        raise ToolError("This looks like a post that already exists: " + json.dumps(dupes[:3]) +
+                        " . Nothing was created. If it really is a new round, change the title (add the year) or set allow_duplicate=true.")
+    args = dict(a)
+    lib = library_images(con, a)
+    args["_auto_card"] = not lib and not any(args.get(k) for k in ("card", "image_prompt", "image_url", "image_base64"))
+    if lib:
+        thumb, social_image, lib_ids = lib
+    else:
+        thumb, social_image = make_images(con, args, title)
+    data = {"title": title, "category": category, "content_html": content, "social_html": social,
+            "fancy": 0 if a.get("fancy") is False else 1, "thumb": thumb, "social_image": social_image,
+            "official_url": official, "apply_url": apply_}
+    new_id = A.insert_post(con, data)  # commits the post together with the reserved library pictures
+    result = {"created": True, "id": new_id, "action": action}
+    if lib:
+        L.attach(con, lib_ids, new_id)
+        con.commit()
+        result["library_pictures_used"] = lib_ids
+        result["library_pairs_left"] = L.counts(con)["pairs_ready"]
+    if action == "now":
+        result["publishing"] = A.publish(con, new_id)
+    else:
+        row = con.execute("SELECT * FROM posts WHERE id=?", (new_id,)).fetchone()
+        result["expected_publish"] = A.queue_schedule(con, [row])[0][1] if row else None
+        result["note"] = "Added to the queue." + (" A simple text card was made from the title because no image was sent." if args["_auto_card"] else "")
+    row = con.execute("SELECT slug FROM posts WHERE id=?", (new_id,)).fetchone()
+    result["url"] = post_url(row["slug"])
+    result["image_url"] = f"{base_url()}/media/{thumb}"
+    result["similar_posts_for_info"] = [x for x in dupes if not x["duplicate"]][:3]
+    return result
+
+
+def t_update(a):
+    con = A.db()
+    r = _get(a)
+    sets = {}
+    if a.get("title"):
+        sets["title"] = " ".join(a["title"].split())[:200]
+    if a.get("category"):
+        sets["category"] = label_to_slug(a["category"])
+    if a.get("content_html") or a.get("content"):
+        sets["content_html"] = A.richtext.sanitize(as_html(a.get("content_html") or a.get("content")))
+        if not A.richtext.to_plain(sets["content_html"]):
+            raise ToolError("The new content is empty.")
+    if a.get("social_text"):
+        sets["social_html"] = A.richtext.sanitize(as_html(a["social_text"]))
+    for f in ("official_url", "apply_url"):
+        if f in a and a[f] is not None:
+            sets[f] = clean_url(a[f], f)
+    if "fancy" in a and a["fancy"] is not None:
+        sets["fancy"] = 1 if a["fancy"] else 0
+    lib = library_images(con, a)
+    if lib:
+        sets["thumb"], sets["social_image"], lib_ids = lib
+    else:
+        thumb, social_image = make_images(con, a, sets.get("title", r["title"]))
+        if thumb:
+            sets["thumb"], sets["social_image"] = thumb, social_image
+    if not sets:
+        raise ToolError("Nothing to change. Send at least one field to update.")
+    con.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), r["id"]))
+    A.drop_media(con, (r["thumb"], r["social_image"]), keep=(sets.get("thumb", r["thumb"]), sets.get("social_image", r["social_image"])))
+    if lib:
+        L.attach(con, lib_ids, r["id"])
+    con.commit()
+    return {"updated": True, "id": r["id"], "changed": sorted(sets), "note": "Posts already sent to social media are not changed."}
+
+
+def t_delete(a):
+    r = _get(a)
+    if a.get("confirm") is not True:
+        raise ToolError(f"Deleting '{r['title']}' cannot be undone. Ask the user, then call again with confirm=true.")
+    con = A.db()
+    con.execute("DELETE FROM posts WHERE id=?", (r["id"],))
+    con.execute("DELETE FROM deliveries WHERE post_id=?", (r["id"],))
+    A.drop_media(con, (r["thumb"], r["social_image"]))
+    con.commit()
+    return {"deleted": True, "id": r["id"], "title": r["title"], "note": "Anything already on social media stays there."}
+
+
+def t_publish(a):
+    r = _get(a)
+    if r["status"] != "queued":
+        raise ToolError("Only queued posts can be published now. This post is already " + r["status"] + ".")
+    return {"id": r["id"], "result": A.publish(A.db(), r["id"]), "url": post_url(r["slug"])}
+
+
+def t_retry(a):
+    r = _get(a)
+    if r["status"] != "published":
+        raise ToolError("Only published posts can be retried on social media.")
+    return {"id": r["id"], "result": A.post_to_social(A.db(), r["id"])}
+
+
+def t_queue(a):
+    con = A.db()
+    rows = con.execute("SELECT * FROM posts WHERE status='queued' ORDER BY position, id").fetchall()
+    n = A.queue_per_day(con)
+    limit = max(1, min(int(a.get("limit") or 50), 200))
+    sched = A.queue_schedule(con, rows)
+    return {"posts_per_day": n, "daily_times_berlin": A.slot_label(n), "queued_total": len(rows),
+            "queue": [{**brief(r), "position": i + 1, "expected_publish": when} for i, (r, when) in enumerate(sched[:limit])]}
+
+
+def t_move(a):
+    con = A.db()
+    r = _get(a)
+    if r["status"] != "queued":
+        raise ToolError("Only queued posts can be moved.")
+    where = (a.get("to") or "").lower()
+    if where == "top":
+        pos = con.execute("SELECT COALESCE(MIN(position),1)-1 n FROM posts").fetchone()["n"]
+        con.execute("UPDATE posts SET position=? WHERE id=?", (pos, r["id"]))
+    elif where == "bottom":
+        pos = con.execute("SELECT COALESCE(MAX(position),0)+1 n FROM posts").fetchone()["n"]
+        con.execute("UPDATE posts SET position=? WHERE id=?", (pos, r["id"]))
+    elif where in ("up", "down"):
+        op, order = ("<", "DESC") if where == "up" else (">", "ASC")
+        other = con.execute(f"SELECT id, position FROM posts WHERE status='queued' AND position {op} ? ORDER BY position {order} LIMIT 1",
+                            (r["position"],)).fetchone()
+        if other:
+            con.execute("UPDATE posts SET position=? WHERE id=?", (other["position"], r["id"]))
+            con.execute("UPDATE posts SET position=? WHERE id=?", (r["position"], other["id"]))
+    else:
+        raise ToolError("'to' must be top, bottom, up or down.")
+    con.commit()
+    return {"moved": True, "id": r["id"], "to": where}
+
+
+def t_per_day(a):
+    try:
+        n = int(a.get("count"))
+    except (TypeError, ValueError):
+        raise ToolError("count must be a whole number.")
+    if not 1 <= n <= A.MAX_PER_DAY:
+        raise ToolError(f"count must be between 1 and {A.MAX_PER_DAY}.")
+    con = A.db()
+    A.set_setting(con, "queue_per_day", str(n))
+    con.commit()
+    return {"posts_per_day": n, "daily_times_berlin": A.slot_label(n)}
+
+
+def t_lib_list(a):
+    con = A.db()
+    status = (a.get("status") or "unused").lower()
+    kind = (a.get("kind") or "").lower()
+    query = (a.get("query") or "").strip().lower()
+    rows = L.all_rows(con)
+    shown = [r for r in rows
+             if (status == "all" or (status == "used") == bool(r["used_at"]))
+             and (not kind or r["kind"] == (L.THUMB if kind.startswith("thumb") else L.SOCIAL))
+             and (not query or query in r["label"].lower() or query in r["filename"].lower())]
+    limit = max(1, min(int(a.get("limit") or 50), 200))
+    offset = max(0, int(a.get("offset") or 0))
+    posts = {p["id"]: p for p in con.execute("SELECT id, slug, title FROM posts").fetchall()}
+    out = []
+    for r in shown[offset:offset + limit]:
+        item = lib_json(r)
+        if r["used_post_id"] in posts:
+            item["used_in_post"] = {"id": r["used_post_id"], "title": posts[r["used_post_id"]]["title"]}
+        out.append(item)
+    return {**L.counts(con), "matching": len(shown), "returned": len(out), "images": out}
+
+
+def t_lib_next(a):
+    con = A.db()
+    count = max(1, min(int(a.get("count") or 5), 25))
+    pairs, left = L.next_pairs(con, count)
+    total = L.counts(con)
+    return {"pairs_ready_in_total": total["pairs_ready"], "returned": len(pairs),
+            "pairs": [{"scholarship": t["label"], "thumb_image_id": t["id"], "social_image_id": s["id"],
+                       "thumb_url": f"{base_url()}/media/{t['media']}", "social_url": f"{base_url()}/media/{s['media']}",
+                       "thumb_filename": t["filename"], "social_filename": s["filename"]} for t, s in pairs],
+            "pictures_without_partner": [lib_json(r) for r in left[:20]],
+            "how_to_use": "Write each post about the scholarship named in 'scholarship' (check_duplicate first), then call create_post "
+                          "with that pair's thumb_image_id and social_image_id. Used pictures are ticked and never offered again. "
+                          "If a picture's name does not match a real scholarship you can research, skip that pair."
+            if pairs else "No unused thumbnail + social pair is left. Tell the user to upload more pictures in Admin > Image library "
+                          "(name them after the scholarship, one thumbnail and one social picture each)."}
+
+
+def obj(props, required=()):
+    return {"type": "object", "properties": props, "required": list(required)}
+
+
+ID = {"id": {"type": "integer", "description": "Post id (from list_posts or get_queue)."}}
+TOOLS = [
+    ("site_overview", "Start here. Shows the categories, how many posts exist, the queue settings, the 15 newest posts and how to work.",
+     obj({}), t_overview),
+    ("list_posts", "List posts (newest first) so you know what is already on the site. Use query to search titles.",
+     obj({"status": {"type": "string", "enum": ["all", "queued", "published"]}, "category": {"type": "string"},
+          "query": {"type": "string", "description": "Words that appear in the title."},
+          "limit": {"type": "integer"}, "offset": {"type": "integer"}}), t_list),
+    ("check_duplicate", "ALWAYS call this before creating a post. Finds posts about the same opportunity by title or by the official/apply link.",
+     obj({"title": {"type": "string"}, "official_url": {"type": "string"}, "apply_url": {"type": "string"}}), t_check),
+    ("next_library_pairs", "Shows the next unused picture pairs (thumbnail + social picture) the user uploaded to the image library, "
+     "named after their scholarship. Use these pictures for new posts: write the post about the scholarship named, then pass the two ids to create_post.",
+     obj({"count": {"type": "integer", "description": "How many pairs to show (default 5, max 25)."}}), t_lib_next),
+    ("list_library_images", "List pictures in the image library with their public address and whether they are already used (ticked). "
+     "Default shows unused pictures only.",
+     obj({"status": {"type": "string", "enum": ["unused", "used", "all"]}, "kind": {"type": "string", "enum": ["thumbnail", "social"]},
+          "query": {"type": "string", "description": "Part of the scholarship name or file name."},
+          "limit": {"type": "integer"}, "offset": {"type": "integer"}}), t_lib_list),
+    ("get_post", "Read one post in full (article HTML, social text, links, delivery status).", obj(ID, ["id"]), t_get),
+    ("create_post", "Create a post. Refuses likely duplicates. Default action 'queue' (published automatically later). "
+     "content_html: clean HTML article (h2/p/ul/li). social_text: short text for social media (plain or HTML; made from the article if left out). "
+     "Add official_url and apply_url for the two buttons at the end of the article.",
+     obj({"title": {"type": "string"}, "category": {"type": "string", "description": "Category slug or name, see site_overview."},
+          "content_html": {"type": "string"}, "social_text": {"type": "string"},
+          "official_url": {"type": "string"}, "apply_url": {"type": "string"},
+          "action": {"type": "string", "enum": ["queue", "now"], "description": "'queue' (default) or 'now' = publish immediately on the site and social media."},
+          "fancy": {"type": "boolean", "description": "Bold headings in social text (default true)."},
+          "allow_duplicate": {"type": "boolean", "description": "Only when the user confirms it is a different round of the same program."},
+          **IMAGE_PROPS}, ["title", "category", "content_html"]), t_create),
+    ("update_post", "Change a post. Send only the fields to change. Sending card / image_prompt / image_url / image_base64 replaces the pictures.",
+     obj({**ID, "title": {"type": "string"}, "category": {"type": "string"}, "content_html": {"type": "string"},
+          "social_text": {"type": "string"}, "official_url": {"type": "string"}, "apply_url": {"type": "string"},
+          "fancy": {"type": "boolean"}, **IMAGE_PROPS}, ["id"]), t_update),
+    ("delete_post", "Delete a post for good. Ask the user first, then call with confirm=true.",
+     obj({**ID, "confirm": {"type": "boolean"}}, ["id"]), t_delete),
+    ("publish_post_now", "Publish a queued post immediately on the website and all connected social accounts.", obj(ID, ["id"]), t_publish),
+    ("retry_social", "Retry social media sending for a published post whose delivery failed.", obj(ID, ["id"]), t_retry),
+    ("get_queue", "Show the queue in order with the expected publish time of each post, and the posts-per-day setting.",
+     obj({"limit": {"type": "integer"}}), t_queue),
+    ("move_queue_item", "Move a queued post: to top, bottom, up or down.",
+     obj({**ID, "to": {"type": "string", "enum": ["top", "bottom", "up", "down"]}}, ["id", "to"]), t_move),
+    ("set_posts_per_day", "Set how many queued posts go out each day (1-48, default 8). They are spread evenly from 00:00 German time "
+     "(8 = every 3 hours, 12 = every 2 hours).", obj({"count": {"type": "integer"}}, ["count"]), t_per_day),
+]
+TOOL_MAP = {name: (desc, schema, fn) for name, desc, schema, fn in TOOLS}
+# the category help text needs the live category list, so it is filled in by init()
+
+
+def call_tool(name, args):
+    if name not in TOOL_MAP:
+        raise ToolError(f"Unknown tool '{name}'.")
+    try:
+        result = TOOL_MAP[name][2](args or {})
+        return result, False
+    except ToolError as e:
+        A.db().rollback()
+        return {"error": str(e)}, True
+    except (ValueError, TypeError) as e:
+        A.db().rollback()
+        return {"error": f"Invalid input: {e}"}, True
+
+
+# ------------------------------------------------------------------ MCP + JSON API
+
+INSTRUCTIONS = ("ScholarHunt is a scholarship website. You can read, write, queue and publish posts like the admin. "
+                "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Always call check_duplicate before create_post. Never invent deadlines or eligibility: "
+                "use the official source. Use action 'queue' unless the user asks to publish right now.")
+
+
+def rpc(msg):
+    mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+    if mid is None:  # notification: no answer
+        return None
+    ok = lambda result: {"jsonrpc": "2.0", "id": mid, "result": result}
+    if method == "initialize":
+        return ok({"protocolVersion": params.get("protocolVersion") or PROTOCOL, "capabilities": {"tools": {"listChanged": False}},
+                   "serverInfo": {"name": "scholarhunt", "version": "1.0"}, "instructions": INSTRUCTIONS})
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": [{"name": n, "description": d, "inputSchema": s} for n, (d, s, _) in TOOL_MAP.items()]})
+    if method == "tools/call":
+        result, is_error = call_tool(params.get("name"), params.get("arguments"))
+        return ok({"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False, indent=1, default=str)}], "isError": is_error})
+    if method in ("resources/list", "prompts/list"):
+        return ok({method.split("/")[0]: []})
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+
+
+# ------------------------------------------------------------------ OAuth (for the Gemini app)
+
+def _redirect_ok(uri):
+    p = urlparse(uri or "")
+    return (p.scheme == "https" and p.hostname) or (p.scheme == "http" and p.hostname in ("localhost", "127.0.0.1"))
+
+
+def _client_uris(client_id):
+    """Redirect addresses allowed for a client id, or None."""
+    if client_id == STATIC_CLIENT:
+        return "any-google"
+    c = verify(client_id or "", "client")
+    return c["uris"] if c else None
+
+
+def _static_ok(uri):
+    host = urlparse(uri).hostname or ""
+    google = host in ("google.com", "googleusercontent.com") or host.endswith((".google.com", ".googleusercontent.com"))
+    return _redirect_ok(uri) and (google or host in ("localhost", "127.0.0.1"))
+
+
+def oauth_error(error, desc, status=400):
+    resp = jsonify(error=error, error_description=desc)
+    resp.status_code = status
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def issue_tokens(extra=None):
+    return {"access_token": sign("access", ACCESS_SECONDS), "token_type": "Bearer", "expires_in": ACCESS_SECONDS,
+            "refresh_token": sign("refresh", REFRESH_SECONDS), "scope": "scholarhunt"}
+
+
+def _attempts_ok(con):
+    ip = request.remote_addr or "?"
+    con.execute("DELETE FROM login_attempts WHERE ts < ?", (int(time.time()) - 600,))
+    return con.execute("SELECT COUNT(*) AS n FROM login_attempts WHERE ip=?", (ip,)).fetchone()["n"] < 8
+
+
+# ------------------------------------------------------------------ registration of routes
+
+def init(app_module):
+    global A
+    A = app_module
+    app = A.app
+    # fill the live category list into the tool descriptions
+    cats = ", ".join(f"{s} ({n})" for s, n in A.CATEGORIES.items())
+    for name in ("create_post", "update_post"):
+        d, schema, fn = TOOL_MAP[name]
+        schema["properties"]["category"]["description"] = "One of: " + cats
+
+    @app.route("/mcp", methods=["POST", "GET", "DELETE"], endpoint="mcp", strict_slashes=False)
+    def mcp():
+        if not authorized():
+            return unauthorized()
+        if request.method != "POST":
+            resp = make_response("", 405)
+            resp.headers["Allow"] = "POST"
+            return resp
+        body = request.get_json(silent=True)
+        if body is None:
+            return jsonify({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}), 400
+        batch = body if isinstance(body, list) else [body]
+        replies = [r for r in (rpc(m) for m in batch if isinstance(m, dict)) if r is not None]
+        if not replies:
+            return "", 202
+        return jsonify(replies if isinstance(body, list) else replies[0])
+
+    @app.get("/api/tools", endpoint="api_tools")
+    def api_tools():
+        if not authorized():
+            return unauthorized()
+        return jsonify(tools=[{"name": n, "description": d, "parameters": s} for n, (d, s, _) in TOOL_MAP.items()])
+
+    @app.post("/api/tools/<name>", endpoint="api_tool")
+    def api_tool(name):
+        if not authorized():
+            return unauthorized()
+        if name not in TOOL_MAP:
+            abort(404)
+        result, is_error = call_tool(name, request.get_json(silent=True) or {})
+        return jsonify(result), (400 if is_error else 200)
+
+    # ---- OAuth discovery
+    @app.get("/.well-known/oauth-protected-resource", endpoint="oauth_resource")
+    @app.get("/.well-known/oauth-protected-resource/mcp", endpoint="oauth_resource_mcp")
+    def oauth_resource():
+        return jsonify(resource=base_url() + "/mcp", authorization_servers=[base_url()], bearer_methods_supported=["header"],
+                       scopes_supported=["scholarhunt"])
+
+    @app.get("/.well-known/oauth-authorization-server", endpoint="oauth_meta")
+    @app.get("/.well-known/oauth-authorization-server/mcp", endpoint="oauth_meta_mcp")
+    @app.get("/.well-known/openid-configuration", endpoint="oauth_meta_oidc")  # Gemini tries this second
+    def oauth_meta():
+        b = base_url()
+        return jsonify(issuer=b, authorization_endpoint=b + "/oauth/authorize", token_endpoint=b + "/oauth/token",
+                       registration_endpoint=b + "/oauth/register", revocation_endpoint=b + "/oauth/revoke", response_types_supported=["code"],
+                       grant_types_supported=["authorization_code", "refresh_token"], code_challenge_methods_supported=["S256"],
+                       token_endpoint_auth_methods_supported=["none", "client_secret_post"], scopes_supported=["scholarhunt"])
+
+    @app.post("/oauth/register", endpoint="oauth_register")
+    def oauth_register():
+        body = request.get_json(silent=True) or {}
+        uris = body.get("redirect_uris") or []
+        if not isinstance(uris, list) or not uris or len(uris) > 5 or not all(_redirect_ok(u) for u in uris):
+            return oauth_error("invalid_redirect_uri", "redirect_uris must be 1-5 https (or localhost) addresses.")
+        cid = sign("client", 3600 * 24 * 365 * 5, uris=uris)
+        resp = jsonify(client_id=cid, client_id_issued_at=int(time.time()), redirect_uris=uris,
+                       client_name=str(body.get("client_name") or "AI assistant")[:80], token_endpoint_auth_method="none",
+                       grant_types=["authorization_code", "refresh_token"], response_types=["code"])
+        resp.status_code = 201
+        return resp
+
+    @app.route("/oauth/authorize", methods=["GET", "POST"], endpoint="oauth_authorize")
+    def oauth_authorize():
+        src = request.form if request.method == "POST" else request.args
+        params = {k: src.get(k, "") for k in ("client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "response_type", "scope")}
+        uris = _client_uris(params["client_id"])
+        problem = None
+        if uris is None:
+            problem = "Unknown app (client_id). Add the connector again in Gemini."
+        elif uris == "any-google":
+            if not _static_ok(params["redirect_uri"]):
+                problem = "This redirect address is not allowed for the shared client."
+        elif params["redirect_uri"] not in uris:
+            problem = "The redirect address does not match the one the app registered."
+        if not problem and (params["response_type"] != "code" or params["code_challenge_method"] != "S256" or not params["code_challenge"]):
+            problem = "The app must use the authorization-code flow with PKCE (S256)."
+        if problem:
+            return render_template("connector_authorize.html", problem=problem, params=params), 400
+
+        def back(**q):
+            if params["state"]:
+                q["state"] = params["state"]
+            sep = "&" if "?" in params["redirect_uri"] else "?"
+            return redirect(params["redirect_uri"] + sep + urlencode(q), 302)
+
+        if request.method == "POST":
+            if request.form.get("deny"):
+                return back(error="access_denied")
+            con = A.db()
+            if not session.get("admin"):
+                if not _attempts_ok(con):
+                    return render_template("connector_authorize.html", params=params, error="Too many wrong attempts. Wait 10 minutes."), 429
+                if not check_password_hash(A.get_setting(con, "password"), request.form.get("password", "")):
+                    con.execute("INSERT INTO login_attempts VALUES(?,?)", (request.remote_addr or "?", int(time.time())))
+                    con.commit()
+                    return render_template("connector_authorize.html", params=params, error="Wrong admin password."), 403
+            code = sign("code", 300, cid=params["client_id"], ru=params["redirect_uri"], cc=params["code_challenge"])
+            return back(code=code)
+        return render_template("connector_authorize.html", params=params, is_admin=bool(session.get("admin")))
+
+    @app.post("/oauth/token", endpoint="oauth_token")
+    def oauth_token():
+        f = request.form
+        grant = f.get("grant_type")
+        if f.get("client_id") == STATIC_CLIENT and f.get("client_secret"):
+            stored = A.get_setting(A.db(), "connector_key_hash")
+            if not stored or not hmac.compare_digest(key_hash(f["client_secret"]), stored):
+                return oauth_error("invalid_client", "Wrong client secret.", 401)
+        if grant == "authorization_code":
+            c = verify(f.get("code", ""), "code")
+            if not c or c["cid"] != f.get("client_id") or c["ru"] != f.get("redirect_uri"):
+                return oauth_error("invalid_grant", "The code is wrong or has expired.")
+            challenge = _b64(hashlib.sha256((f.get("code_verifier") or "").encode()).digest())
+            if not hmac.compare_digest(challenge, c["cc"]):
+                return oauth_error("invalid_grant", "PKCE check failed.")
+        elif grant == "refresh_token":
+            if not verify(f.get("refresh_token", ""), "refresh"):
+                return oauth_error("invalid_grant", "The refresh token is wrong or has expired.")
+        else:
+            return oauth_error("unsupported_grant_type", "Use authorization_code or refresh_token.")
+        resp = jsonify(issue_tokens())
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.post("/oauth/revoke", endpoint="oauth_revoke")
+    def oauth_revoke():
+        # Gemini calls this when the user disconnects the app. Tokens are stateless, so a single token cannot be
+        # cancelled; RFC 7009 says to answer 200 anyway. "Sign out everything" in the admin page cuts all tokens.
+        resp = make_response("", 200)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    # ---- admin page
+    @app.route("/admin/connector", methods=["GET", "POST"], endpoint="connector_admin")
+    @A.admin_required
+    def connector_admin():
+        con = A.db()
+        new_key = None
+        if request.method == "POST":
+            what = request.form.get("what")
+            if what == "new_key":
+                new_key = "shc_" + secrets.token_urlsafe(32)
+                A.set_setting(con, "connector_key_hash", key_hash(new_key))
+                A.set_setting(con, "connector_gen", str(int(_generation(con)) + 1))  # old sessions stop working
+                con.commit()
+            elif what == "revoke":
+                A.set_setting(con, "connector_key_hash", "")
+                A.set_setting(con, "connector_gen", str(int(_generation(con)) + 1))
+                con.commit()
+                A.flash("Connector key removed and every connected assistant signed out.")
+            elif what == "gemini":
+                key = request.form.get("gemini_api_key", "").strip()
+                if key:
+                    A.set_setting(con, "gemini_api_key", key)
+                if request.form.get("clear_gemini_key"):
+                    A.set_setting(con, "gemini_api_key", "")
+                A.set_setting(con, "gemini_image_model", request.form.get("gemini_image_model", "").strip())
+                con.commit()
+                A.flash("Saved.")
+            if not new_key:
+                return redirect(url_for("connector_admin"))
+        return render_template("connector.html", new_key=new_key, mcp_url=base_url() + "/mcp",
+                               has_key=bool(A.get_setting(con, "connector_key_hash")),
+                               has_gemini=bool(os.environ.get("GEMINI_API_KEY") or A.get_setting(con, "gemini_api_key")),
+                               gemini_from_env=bool(os.environ.get("GEMINI_API_KEY")),
+                               model=A.get_setting(con, "gemini_image_model"), tools=[(n, d) for n, (d, _, _) in TOOL_MAP.items()])

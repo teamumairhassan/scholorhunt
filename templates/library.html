@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Image library - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Image library</h2>
+  <p class="hint">Upload your ready-made pictures once. Gemini takes them one by one for new posts, and every picture it uses gets a ✓ and is not offered again.
+    Name each file after its scholarship and say which kind it is, for example <code>chevening-thumbnail.jpg</code> and <code>chevening-social.jpg</code>
+    (or <code>daad thumb</code> / <code>daad social</code>). Pictures with the same scholarship name form a pair. If the file name does not say, wide pictures count as
+    thumbnails and square ones as social pictures.</p>
+  <form id="uploadForm" class="lib-upload" data-url="{{ url_for('library_upload') }}" data-csrf="{{ csrf_token() }}">
+    <input type="file" id="files" accept="image/*" multiple>
+    <label>These pictures are
+      <select id="kind"><option value="auto">Detect from file name</option><option value="thumb">All thumbnails</option><option value="social">All social media pictures</option></select>
+    </label>
+    <button class="btn gold" id="go" type="submit">Upload pictures</button>
+  </form>
+  <div id="progress" class="lib-progress" hidden>
+    <div class="bar"><i id="barfill"></i></div>
+    <p id="status" class="hint"></p>
+    <ul id="log" class="lib-log"></ul>
+  </div>
+</div>
+<div class="panel">
+  <p class="lib-stats"><b>{{ stats.pairs_ready }}</b> pair{{ '' if stats.pairs_ready == 1 else 's' }} ready · <b>{{ stats.unused }}</b> pictures unused · <b>{{ stats.used }}</b> used ✓ · {{ stats.total }} in total</p>
+  <div class="adminbar left">
+    <a class="mini {{ 'on' if show=='all' }}" href="{{ url_for('library_page') }}">All</a>
+    <a class="mini {{ 'on' if show=='unused' }}" href="{{ url_for('library_page', show='unused') }}">Not used yet</a>
+    <a class="mini {{ 'on' if show=='used' }}" href="{{ url_for('library_page', show='used') }}">Used ✓</a>
+    {% if stats.used %}<form method="post" action="{{ url_for('library_clear_used') }}" onsubmit="return confirm('Remove all used pictures from the library? The posts keep their own copies.')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Remove used pictures</button></form>{% endif %}
+  </div>
+  {% macro act(img, action, label, confirm='') %}
+  <form method="post" action="{{ url_for('library_action', image_id=img.id, action=action) }}" {% if confirm %}onsubmit="return confirm('{{ confirm }}')"{% endif %}>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="show" value="{{ show }}"><button class="mini">{{ label }}</button>
+  </form>
+  {% endmacro %}
+  {% for g in groups %}
+  <div class="lib-group {{ 'done' if g.done }}">
+    <div class="lib-head">
+      {% if g.next %}<span class="tag next">Next #{{ g.next }}</span>{% elif g.done %}<span class="tag ok">✓ Done</span>{% elif not g.ready %}<span class="tag warn">Needs a thumbnail + a social picture</span>{% endif %}
+      <form method="post" action="{{ url_for('library_action', image_id=g.images[0].id, action='rename') }}" class="lib-rename">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="show" value="{{ show }}">
+        <input name="label" value="{{ g.label }}" maxlength="120" aria-label="Scholarship name"><button class="mini">Rename</button>
+      </form>
+    </div>
+    <div class="lib-tiles">
+      {% for img in g.images %}
+      <div class="lib-tile {{ 'used' if img.used_at }}">
+        <a href="{{ url_for('media', name=img.media) }}" target="_blank" rel="noopener"><img src="{{ url_for('media', name=img.preview) }}" alt="{{ img.filename }}" loading="lazy"></a>
+        <div class="meta">
+          <span class="tag {{ 'thumb' if img.kind=='thumb' else 'social' }}">{{ kind_names[img.kind] }}</span>
+          {% if img.used_at %}<span class="tag ok">✓ Used{% if img.used_post_id in posts %}: <a href="{{ url_for('article', slug=posts[img.used_post_id].slug) }}">post</a>{% endif %}</span>{% endif %}
+          <small>{{ img.filename }} · {{ img.width }}×{{ img.height }}</small>
+        </div>
+        <div class="actions left">
+          <button type="button" class="mini copy" data-url="{{ media_base }}{{ img.media }}">Copy link</button>
+          {{ act(img, 'unused' if img.used_at else 'used', 'Mark unused' if img.used_at else 'Mark used') }}
+          {{ act(img, 'kind', 'Make ' ~ ('social' if img.kind=='thumb' else 'thumbnail')) }}
+          {{ act(img, 'delete', 'Delete', 'Delete this picture?') }}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% else %}<p class="empty">{{ 'Nothing here yet. Upload your first pictures above.' if show=='all' else 'Nothing to show in this view.' }}</p>{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='library.js') }}"></script>
+{% endblock %}

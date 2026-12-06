@@ -1,0 +1,16 @@
+# Runs the post queue every 15 minutes (Vercel's free plan only allows one cron run a day).
+# Needs two repository secrets: SITE_URL (https://your-site.vercel.app) and CRON_SECRET (same value as in Vercel).
+name: Run post queue
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the queue
+        run: |
+          curl --fail --silent --show-error --max-time 100 \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.SITE_URL }}/api/cron/queue"

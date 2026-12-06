@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title }} - ScholarHunt{% endblock %}
+{% block head %}
+<meta property="og:title" content="{{ post.title }}">
+<meta property="og:image" content="{{ url_for('media', name=post.thumb, _external=True) }}">
+{% endblock %}
+{% block body %}
+<div class="article-layout">
+  <article class="article">
+    {% if post.status != 'published' %}<p class="flash">Preview: this post is still in the queue. Only you can see it.</p>{% endif %}
+    <img class="hero" src="{{ url_for('media', name=post.thumb) }}" alt="">
+    <h1>{{ post.title }}</h1>
+    <time>{{ (post.published_at or post.created_at)|nicedate }}</time>
+    <div class="content">{{ post.content_html|safe }}</div>
+    {% if post.official_url or post.apply_url %}
+    <div class="cta">
+      {% if post.official_url %}<a href="{{ post.official_url }}" target="_blank" rel="noopener noreferrer">Official Website</a>{% endif %}
+      {% if post.apply_url %}<a href="{{ post.apply_url }}" target="_blank" rel="noopener noreferrer">Apply Now</a>{% endif %}
+    </div>
+    {% endif %}
+    {% set u = url_for('article', slug=post.slug, _external=True)|urlencode %}{% set t = post.title|urlencode %}
+    <div class="shares">
+      <span class="count"><b id="count">{{ post.share_count }}</b>Shares</span>
+      <a class="s lab fb" href="https://www.facebook.com/sharer/sharer.php?u={{ u }}"><svg viewBox="{{ ICONS['facebook'][0] }}" aria-hidden="true"><path d="{{ ICONS['facebook'][1] }}"/></svg><span>Share</span></a>
+      <a class="s lab wa" href="https://wa.me/?text={{ t }}%20{{ u }}"><svg viewBox="{{ ICONS['whatsapp'][0] }}" aria-hidden="true"><path d="{{ ICONS['whatsapp'][1] }}"/></svg><span>Share</span></a>
+      <a class="s lab tg" href="https://t.me/share/url?url={{ u }}&text={{ t }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 3.3 2.9 10.5c-.9.4-.9 1.1-.2 1.3l4.7 1.5 1.8 5.6c.2.6.4.8.8.8.4 0 .6-.2.9-.5l2.3-2.2 4.6 3.4c.8.5 1.5.2 1.7-.8l3-14.3c.3-1.2-.4-1.7-1.3-1.3zM8.7 13.2l9.9-6.2c.5-.3.9-.1.5.2l-8 7.2-.3 3.4z"/></svg><span>Share</span></a>
+      <a class="s lab ms" href="https://www.facebook.com/sharer/sharer.php?u={{ u }}" data-mobile="fb-messenger://share/?link={{ u }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.4 2 2 6.1 2 11.3c0 2.9 1.4 5.5 3.6 7.2V22l3.3-1.8c.9.3 1.9.4 3.1.4 5.6 0 10-4.1 10-9.3S17.600 2 12 2zM5.9 14.1l5.4-5.7 2.6 2.7 4.8-2.7-5.4 5.7-2.600-2.700z"/></svg><span>Share</span></a>
+      <a class="s ico in" href="https://www.linkedin.com/sharing/share-offsite/?url={{ u }}" aria-label="Share on LinkedIn"><svg viewBox="{{ ICONS['linkedin-in'][0] }}" aria-hidden="true"><path d="{{ ICONS['linkedin-in'][1] }}"/></svg></a>
+      <a class="s ico x" href="https://twitter.com/intent/tweet?url={{ u }}&text={{ t }}" aria-label="Share on X"><svg viewBox="{{ ICONS['x-twitter'][0] }}" aria-hidden="true"><path d="{{ ICONS['x-twitter'][1] }}"/></svg></a>
+      <button class="s ico more" type="button" id="native" aria-label="Copy link" title="Copy link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6" fill="currentColor"/><circle cx="6" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="19" r="2.6" fill="currentColor"/><path d="M8.3 10.800 15.700 6.200M8.300 13.200l7.400 4.600"/></svg></button>
+    </div>
+    {% if related %}
+    <section class="related" aria-labelledby="relTitle">
+      <h2 id="relTitle">Related</h2>
+      <div class="related-row">
+        {% for r in related %}
+        <article>
+          <a class="thumb" href="{{ url_for('article', slug=r.slug) }}"><img src="{{ url_for('media', name=r.thumb) }}" alt="" loading="lazy"></a>
+          <a class="rt" href="{{ url_for('article', slug=r.slug) }}">{{ r.title }}</a>
+          <time>{{ (r.published_at or r.created_at)|nicedate }}</time>
+          <span class="in-cat">In “{{ CATEGORIES.get(r.category, r.category) }}”</span>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+    {% include "_author.html" %}
+  </article>
+  <aside>
+    {% include "_social.html" %}
+    <h3>Recent Posts</h3>
+    <ul>{% for r in recent %}<li><a href="{{ url_for('article', slug=r.slug) }}">{{ r.title }}</a></li>{% endfor %}</ul>
+    <hr>
+    <h3>Subscribe via Email</h3>
+    <p>Enter your email address to be added to our list for new posts.</p>
+    <form method="post" action="{{ url_for('subscribe') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="email" name="email" placeholder="Email address" required>
+      <button class="btn">Subscribe</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function counted() {
+  fetch('{{ url_for("count_share", post_id=post.id) }}', {method: 'POST'});
+  const c = document.getElementById('count'); c.textContent = +c.textContent + 1;
+}
+document.querySelectorAll('.shares a').forEach(a => a.addEventListener('click', e => {
+  e.preventDefault(); counted();
+  if (a.dataset.mobile && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) { location.href = a.dataset.mobile; return; }
+  window.open(a.href, '_blank', 'noopener,width=640,height=560');
+}));
+document.getElementById('native').addEventListener('click', async e => {
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(location.href); b.classList.add('done'); b.title = 'Copied'; counted(); setTimeout(() => b.classList.remove('done'), 2000); }
+  catch (err) { prompt('Copy this link', location.href); }
+});
+</script>
+{% endblock %}
