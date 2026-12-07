@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}ScholarHunt{% endblock %}</title>
 <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<meta name="description" content="{% block description %}ScholarHunt shares free scholarships, fellowships, internships, summer schools and conferences, with official links and how to apply.{% endblock %}">
+<link rel="canonical" href="{{ request.base_url }}">
+<style>{{ inline_css }}</style>
 {% block head %}{% endblock %}
 </head>
 <body>
 <header class="top">
   <div class="wrap top-row">
-    <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo-header.png') }}" alt="ScholarHunt - Discover. Apply. Achieve."></a>
+    <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo-header.webp') }}" width="365" height="68" alt="ScholarHunt - Discover. Apply. Achieve."></a>
     <form class="search" action="{{ url_for('home') }}"><input name="q" placeholder="Search opportunities" aria-label="Search" value="{{ q or '' }}"><button aria-label="Search"><span class="txt">Search</span><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button></form>
     <a class="admin-btn" href="{{ url_for('dashboard') }}">Admin</a>
   </div>

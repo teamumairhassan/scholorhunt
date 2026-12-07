@@ -279,3 +279,6 @@ form.inline{display:inline-block;margin:.5rem .5rem 0 0}.row-actions{display:fle
 @keyframes subPop{from{opacity:0;transform:translateY(1.5rem) scale(.9)}to{opacity:1;transform:none}}
 @keyframes subTick{to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.sub-modal,.sub-card,.sub-tick{animation:none}.sub-tick{stroke-dashoffset:0}}
+
+/* links must not rely on colour alone */
+.content a,.legal a,.panel p a,.disclaimer a,.article p a{text-decoration:underline;text-underline-offset:.15em}

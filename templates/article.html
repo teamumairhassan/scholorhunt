@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ post.title }} - ScholarHunt{% endblock %}
+{% block description %}{{ post.content_html|excerpt }}{% endblock %}
 {% block head %}
+<meta property="og:description" content="{{ post.content_html|excerpt }}">
 <meta property="og:title" content="{{ post.title }}">
 <meta property="og:image" content="{{ url_for('media', name=post.thumb, _external=True) }}">
 {% endblock %}
@@ -8,7 +10,7 @@
 <div class="article-layout">
   <article class="article">
     {% if post.status != 'published' %}<p class="flash">Preview: this post is still in the queue. Only you can see it.</p>{% endif %}
-    <img class="hero" src="{{ url_for('media', name=post.thumb) }}" alt="">
+    <img class="hero" src="{{ url_for('media', name=post.thumb, w=960) }}" srcset="{{ url_for('media', name=post.thumb, w=480) }} 480w, {{ url_for('media', name=post.thumb, w=640) }} 640w, {{ url_for('media', name=post.thumb, w=960) }} 960w, {{ url_for('media', name=post.thumb) }} 1280w" sizes="(max-width:860px) 100vw, 780px" width="954" height="510" alt="" fetchpriority="high">
     <h1>{{ post.title }}</h1>
     <time>{{ (post.published_at or post.created_at)|nicedate }}</time>
     <div class="content">{{ post.content_html|safe }}</div>
@@ -35,7 +37,7 @@
       <div class="related-row">
         {% for r in related %}
         <article>
-          <a class="thumb" href="{{ url_for('article', slug=r.slug) }}"><img src="{{ url_for('media', name=r.thumb) }}" alt="" loading="lazy"></a>
+          <a class="thumb" href="{{ url_for('article', slug=r.slug) }}" tabindex="-1" aria-hidden="true"><img src="{{ url_for('media', name=r.thumb, w=480) }}" srcset="{{ url_for('media', name=r.thumb, w=320) }} 320w, {{ url_for('media', name=r.thumb, w=480) }} 480w, {{ url_for('media', name=r.thumb, w=640) }} 640w" sizes="(max-width:600px) 100vw, 260px" width="318" height="170" alt="" loading="lazy"></a>
           <a class="rt" href="{{ url_for('article', slug=r.slug) }}">{{ r.title }}</a>
           <time>{{ (r.published_at or r.created_at)|nicedate }}</time>
           <span class="in-cat">In “{{ CATEGORIES.get(r.category, r.category) }}”</span>
