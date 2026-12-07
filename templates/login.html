@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Admin sign in - ScholarHunt{% endblock %}
+{% block body %}
+<form class="panel login" method="post">
+  <img src="{{ url_for('static', filename='logo-full.png') }}" alt="ScholarHunt">
+  <h1>Admin sign in</h1>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>User name<input name="username" autocomplete="username" required></label>
+  <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+  <button class="btn">Sign in</button>
+</form>
+{% endblock %}

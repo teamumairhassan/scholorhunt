@@ -1,0 +1,41 @@
+# Runs the post queue every 15 minutes (Vercel's free plan only allows one cron run a day).
+# Needs two repository secrets: SITE_URL (https://your-site.vercel.app) and CRON_SECRET (same value as in Vercel).
+name: Run post queue
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the queue
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          # Clean the address: strip spaces/newlines and trailing slashes, add https:// if it is missing.
+          SITE_URL="$(printf '%s' "$SITE_URL" | tr -d '[:space:]')"
+          SITE_URL="${SITE_URL%%/}"
+          while [ "${SITE_URL%/}" != "$SITE_URL" ]; do SITE_URL="${SITE_URL%/}"; done
+          CRON_SECRET="$(printf '%s' "$CRON_SECRET" | tr -d '[:space:]')"
+          if [ -z "$SITE_URL" ]; then
+            echo "::error::The repository secret SITE_URL is empty or missing. Add it under Settings > Secrets and variables > Actions, e.g. https://your-site.vercel.app"
+            exit 1
+          fi
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::The repository secret CRON_SECRET is empty or missing. It must equal CRON_SECRET in Vercel."
+            exit 1
+          fi
+          case "$SITE_URL" in http://*|https://*) ;; *) SITE_URL="https://$SITE_URL" ;; esac
+          echo "Calling $SITE_URL/api/cron/queue"
+          code=$(curl --silent --show-error --max-time 100 --retry 2 --retry-delay 5 \
+            --output response.txt --write-out '%{http_code}' \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$SITE_URL/api/cron/queue") || { echo "::error::Could not reach $SITE_URL (see the curl message above)."; exit 1; }
+          echo "HTTP $code"; cat response.txt; echo
+          case "$code" in
+            200) ;;
+            401) echo "::error::The site refused the secret: CRON_SECRET in GitHub differs from CRON_SECRET in Vercel (or Vercel was not redeployed after adding it)."; exit 1 ;;
+            *) echo "::error::The site answered HTTP $code."; exit 1 ;;
+          esac

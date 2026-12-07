@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Gemini connector - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Gemini connector</h2>
+  <p class="hint">With this connector Gemini can read every post (so it never repeats one), write posts, make pictures, add them to the queue or publish them, and change the posts per day. Nothing has to be done in this admin panel.</p>
+  <label>Connector address (MCP server URL)<input readonly value="{{ mcp_url }}" onclick="this.select()"></label>
+  {% if new_key %}
+  <div class="keybox">
+    <h3>Your new connector key (copy it now, it is shown only once)</h3>
+    <input readonly value="{{ new_key }}" onclick="this.select()" style="font-family:monospace">
+    <p class="hint">Gemini app: you do not need this key, you sign in with your admin password. The key is for Gemini CLI and scripts:</p>
+    <pre>gemini mcp add --transport http --header "Authorization: Bearer {{ new_key }}" scholarhunt {{ mcp_url }}</pre>
+    <p class="hint">or in <code>~/.gemini/settings.json</code>:</p>
+    <pre>{
+  "mcpServers": {
+    "scholarhunt": {
+      "httpUrl": "{{ mcp_url }}",
+      "headers": { "Authorization": "Bearer {{ new_key }}" }
+    }
+  }
+}</pre>
+  </div>
+  {% endif %}
+  <form method="post" class="inline" onsubmit="return confirm('Create a new key? Every assistant that is connected now is signed out.')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="new_key">
+    <button class="btn">{{ 'Create a new key' if has_key else 'Create connector key' }}</button>
+  </form>
+  {% if has_key %}
+  <form method="post" class="inline" onsubmit="return confirm('Remove the key and sign out every connected assistant?')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="revoke">
+    <button class="mini">Sign out everything</button>
+  </form>
+  {% endif %}
+</div>
+<div class="panel">
+  <h2>Pictures made by Gemini (optional)</h2>
+  <p class="hint">Gemini can always send a "card": the site draws a sharp picture with your logo, heading, key facts and deadline, with no extra key. For free-form AI pictures paste a Gemini API key from Google AI Studio.</p>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="gemini">
+    <label>Gemini API key {% if has_gemini %}<small>{{ 'set in Vercel settings' if gemini_from_env else 'saved; paste a new one to replace it' }}</small>{% endif %}<input type="password" name="gemini_api_key" autocomplete="off" placeholder="{{ 'already saved' if has_gemini else 'AIza...' }}"></label>
+    <label>Image model <small>leave empty for the default (gemini-2.5-flash-image)</small><input name="gemini_image_model" value="{{ model }}" placeholder="gemini-2.5-flash-image"></label>
+    {% if has_gemini and not gemini_from_env %}<label class="check"><input type="checkbox" name="clear_gemini_key" value="1"> Remove the saved key</label>{% endif %}
+    <button class="btn">Save</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>What Gemini can do</h2>
+  <ul>{% for name, desc in tools %}<li><b>{{ name }}</b>: {{ desc }}</li>{% endfor %}</ul>
+</div>
+{% endblock %}

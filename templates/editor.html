@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit post' if post else 'New post' }} - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+{% macro toolbar() %}
+<div class="toolbar">
+  <select data-cmd="formatBlock" aria-label="Style"><option value="">Style</option><option value="p">Normal text</option><option value="h2">Heading</option><option value="h3">Subheading</option></select>
+  <select data-size aria-label="Text size"><option value="">Size</option>{% for s in [12,14,16,18,20,24,28,32,40] %}<option value="{{ s }}px">{{ s }}</option>{% endfor %}</select>
+  <button type="button" data-step="-2" title="Smaller">A−</button><button type="button" data-step="2" title="Bigger">A+</button>
+  <button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button><button type="button" data-cmd="underline"><u>U</u></button>
+  <label class="color">Colour<input type="color" data-color="foreColor" value="#0b2457"></label>
+  <label class="color">Highlight<input type="color" data-color="hiliteColor" value="#fff1b8"></label>
+  <button type="button" data-cmd="insertUnorderedList">• List</button><button type="button" data-cmd="insertOrderedList">1. List</button>
+  <button type="button" data-link>Link</button><button type="button" data-cmd="removeFormat">Clear style</button>
+  <button type="button" data-cmd="undo">Undo</button>
+</div>
+{% endmacro %}
+<form class="panel stack wide" id="postform" method="post" enctype="multipart/form-data">
+  <h2>{{ 'Edit post' if post else 'New post' }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="content_html"><input type="hidden" name="social_html">
+
+  <label>1. Website thumbnail{{ ' (leave empty to keep)' if post }}<input type="file" name="thumb" accept="image/*" {{ 'required' if not post }}></label>
+  <img class="pick" id="p_thumb" {% if post %}src="{{ url_for('media', name=post.thumb) }}"{% else %}hidden{% endif %} alt="">
+  <label>2. Social media post image{{ ' (leave empty to keep)' if post }}<input type="file" name="social_image" accept="image/*" {{ 'required' if not post }}></label>
+  <img class="pick" id="p_social_image" {% if post %}src="{{ url_for('media', name=post.social_image) }}"{% else %}hidden{% endif %} alt="">
+
+  <div class="field">3. Social media description <small>paste from ChatGPT</small>
+    <div class="box">
+    {{ toolbar() }}
+    <div class="editor content" id="ed_social" contenteditable="true" data-ph="Paste here">{{ (post.social_html if post else '')|safe }}</div>
+    </div>
+    <label class="check"><input type="checkbox" name="fancy" {{ 'checked' if not post or post.fancy }}> Show headings and bold words as bold on social media</label>
+    <p class="hint">Social networks accept plain text only. Colour and size are not sent. This is what will be posted:</p>
+    <pre id="preview"></pre><small id="count"></small>
+  </div>
+
+  <label>4. Title on website<input name="title" maxlength="200" required value="{{ post.title if post }}"></label>
+  <label>Category<select name="category" required><option value="">Choose…</option>
+    {% for slug, name in CATEGORIES.items() %}<option value="{{ slug }}" {{ 'selected' if post and post.category==slug }}>{{ name }}</option>{% endfor %}</select></label>
+
+  <div class="field">5. Content on the website <small>paste from ChatGPT</small>
+    <div class="box">
+    {{ toolbar() }}
+    <div class="editor content" id="ed_content" contenteditable="true" data-ph="Paste here">{{ (post.content_html if post else '')|safe }}</div>
+    </div>
+  </div>
+
+  <label>6. "Official Website" button link <small>optional, shown at the end of the article</small><input type="url" name="official_url" maxlength="500" placeholder="https://..." value="{{ post.official_url if post }}"></label>
+  <label>7. "Apply Now" button link <small>optional</small><input type="url" name="apply_url" maxlength="500" placeholder="https://..." value="{{ post.apply_url if post }}"></label>
+
+  <p class="warn" id="error" hidden></p>
+  <div class="submit">
+    {% if post %}<button class="btn" value="save">Save changes</button>
+    {% else %}<button class="btn gold" value="now">Post now</button><button class="btn" value="queue">Add to queue</button>{% endif %}
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='editor.js') }}"></script>
+{% endblock %}

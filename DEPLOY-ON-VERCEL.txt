@@ -1,0 +1,52 @@
+DEPLOY SCHOLARHUNT ON VERCEL
+============================
+
+You need: a free Vercel account, and a GitHub account (easiest) or the Vercel CLI.
+
+STEP 1  Put the code online
+  A) GitHub (recommended)
+     1. Unzip. Create a NEW GitHub repository.
+     2. Upload the CONTENTS of the "scholarhunt" folder so that app.py and vercel.json sit at the top
+        level of the repo (not inside another folder).
+  B) CLI instead of GitHub
+     npm i -g vercel
+     cd scholarhunt
+     vercel            (answer the questions; do not worry if the first deploy fails, see step 3)
+
+STEP 2  Create the project (GitHub route)
+     vercel.com -> Add New -> Project -> import your repo.
+     Framework shows as Flask. Leave the build settings alone.
+     Before pressing Deploy, open "Environment Variables" and add:
+        ADMIN_PASSWORD   a strong password of your choice (this becomes your admin login)
+        CRON_SECRET      any long random text, 20+ characters (protects the daily post job)
+     Then press Deploy. The first deploy will fail with "DATABASE_URL is not set". That is expected;
+     go on to step 3.
+
+STEP 3  Add the database (this is where your data lives)
+     In the project: Storage tab -> Create Database -> Neon (Postgres) -> connect it to this project
+     for ALL environments (Production, Preview, Development).
+     Vercel adds DATABASE_URL by itself. You do not paste it anywhere.
+
+STEP 4  Deploy again
+     Deployments tab -> latest deployment -> menu (...) -> Redeploy.
+     (CLI: vercel --prod)
+     Your site is now live at the address shown by Vercel (https://<project>.vercel.app).
+
+STEP 5  First login
+     Open <your address>/admin, user name: admin, password: your ADMIN_PASSWORD.
+     Zernio keys & settings -> add your Zernio API key, tick the accounts, press "Post now" once as a test.
+     Optional: Dashboard -> "Remove all sample posts" when you have your own.
+
+STEP 6  Make the queue run all day
+     Vercel's free plan runs its own cron (/api/cron/queue, 06:00 UTC) only once a day. With several posts
+     per day, add the GitHub workflow described in GEMINI-SETUP.txt, step 6 (it calls the queue every 15 minutes).
+
+CUSTOM DOMAIN (optional): Project -> Settings -> Domains.
+
+THINGS TO KNOW
+  * Photos are shrunk in the browser to 1600 px before upload (Vercel refuses uploads above 4.5 MB).
+  * Images are stored in the database. The free Neon database holds 0.5 GB, enough for roughly
+    a thousand posts at about 0.5 MB each. Check usage in Vercel -> Storage.
+  * Zernio API keys are stored in the database as plain text. Never share the database login.
+  * Logs are kept 1 hour on Hobby (Vercel -> Logs).
+  * Posting uses the Hobby function limit of 5 minutes per request; one post to many networks fits easily.

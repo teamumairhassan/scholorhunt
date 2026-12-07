@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Admin - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+{% if using_default %}<p class="warn">You are still using the password admin999. Change it in settings before the site goes online.</p>{% endif %}
+{% macro act(id, action, label, confirm='') %}
+<form method="post" action="{{ url_for('post_action', post_id=id, action=action) }}" {% if confirm %}onsubmit="return confirm('{{ confirm }}')"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">{{ label }}</button>
+</form>
+{% endmacro %}
+<div class="panel">
+  <h2>Queue ({{ queue|length }})</h2>
+  <form method="post" action="{{ url_for('queue_settings') }}" class="perday">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Posts per day <input type="number" name="per_day" min="1" max="{{ max_per_day }}" value="{{ per_day }}" required></label>
+    <button class="mini">Save</button>
+  </form>
+  <form method="post" action="{{ url_for('queue_test') }}" class="perday">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="mini">Test queue</button> <span class="hint">Checks the runner and what would go out next. Publishes nothing.</span>
+  </form>
+  {% if checks %}<ul class="checks">{% for level, title, detail in checks %}
+    <li class="{{ level }}"><b>{{ {'ok':'OK','warn':'Check','bad':'Problem'}[level] }}</b> {{ title }}{% if detail %}<small>{{ detail }}</small>{% endif %}</li>
+  {% endfor %}</ul>{% endif %}
+  <p class="hint">Posts go out one by one through the German day, oldest first, starting at 00:00: {{ slots }}. A post added today goes out tomorrow at the earliest. The queue runner must be running (see the README).</p>
+  {% for p, when in queue %}
+  <div class="row">
+    <img src="{{ url_for('media', name=p.thumb) }}" alt="">
+    <div class="info"><a href="{{ url_for('article', slug=p.slug) }}">{{ p.title }}</a><small>{{ when }} · {{ CATEGORIES[p.category] }}</small></div>
+    <div class="actions">{{ act(p.id,'up','↑') }}{{ act(p.id,'down','↓') }}<a class="mini" href="{{ url_for('editor', post_id=p.id) }}">Edit</a>{{ act(p.id,'now','Post now','Publish this now?') }}{{ act(p.id,'delete','Delete','Delete this post?') }}</div>
+  </div>
+  {% else %}<p class="empty">The queue is empty.</p>{% endfor %}
+</div>
+<div class="panel">
+  <h2>Published</h2>
+  {% if has_samples %}<form method="post" action="{{ url_for('remove_samples') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Remove all sample posts</button></form>{% endif %}
+  {% for p in done %}
+  <div class="row">
+    <img src="{{ url_for('media', name=p.thumb) }}" alt="">
+    <div class="info"><a href="{{ url_for('article', slug=p.slug) }}">{{ p.title }}</a><small>{{ p.published_at|nicedate }} · {{ CATEGORIES[p.category] }}</small>
+      {% for d in deliveries.get(p.id, []) %}<small class="d {{ d.status }}">{{ d.label or 'removed key' }}: {{ d.status }}{% if d.detail %} - {{ d.detail }}{% endif %}</small>{% endfor %}
+    </div>
+    <div class="actions"><a class="mini" href="{{ url_for('editor', post_id=p.id) }}">Edit</a>
+      {% set ds = deliveries.get(p.id, []) %}{% if not p.slug.startswith('sample-') and (not ds or ds|rejectattr('status','equalto','sent')|list) %}{{ act(p.id,'retry','Send to social','Send this post to social media now?') }}{% endif %}
+      {{ act(p.id,'delete','Delete','Delete this post from the website?') }}</div>
+  </div>
+  {% else %}<p class="empty">Nothing published yet.</p>{% endfor %}
+</div>
+{% endblock %}

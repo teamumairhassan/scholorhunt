@@ -1,0 +1,196 @@
+"""Text of the public pages (/page/<slug>). Written in plain English.
+{email} is replaced by the contact email from Admin > Settings."""
+
+UPDATED = "December 5, 2026"
+
+PAGES = {
+"about-us": ("About Us", """
+<h2>Our Mission</h2>
+<p>ScholarHunt helps students and researchers find scholarships, fellowships, summer schools and conferences in one place. We want to make the search for funding simple, clear and free for everyone.</p>
+
+<h2>Who We Are</h2>
+<p>ScholarHunt is a website that shares study and research opportunities from universities, governments and other organisations around the world. Our goal is to save you time, so you do not have to search many websites to find what you need.</p>
+
+<h2>What You Will Find Here</h2>
+<ul>
+<li><b>BS and MS Scholarships</b> for bachelor's and master's students.</li>
+<li><b>PhD Scholarships</b> for doctoral studies.</li>
+<li><b>PostDoc Fellowships</b> for researchers after their PhD.</li>
+<li><b>Summer Schools</b> and <b>Conferences</b> to learn, travel and meet new people.</li>
+</ul>
+
+<h2>How We Work</h2>
+<p>Every article tells you the main things in simple words: who can apply, what is offered, the deadline and how to apply. We take our information from official sources. Please always check the official website before you apply, because dates and rules can change.</p>
+
+<h2>Join Our Community</h2>
+<p>Follow us on social media and <a href="/subscribe">subscribe</a> to get new opportunities as soon as we post them.</p>
+
+<p>Have a question or a suggestion? <a href="/page/contact-us">Contact us</a>.</p>
+"""),
+
+"contact-us": ("Contact Us", """
+<p>Thank you for visiting ScholarHunt. We are happy to hear from you. You can write to us with a question, an idea, or to tell us about a mistake.</p>
+
+<h2>How to Reach Us</h2>
+{email_block}
+
+<h2>Report a Problem</h2>
+<p>Please write to us if you see any of these:</p>
+<ul>
+<li>A deadline or detail that is old or wrong.</li>
+<li>A link that does not work.</li>
+<li>Content that you think breaks your copyright or other rights.</li>
+</ul>
+<p>Please include the link to the page and tell us what is wrong. We will check it as soon as we can.</p>
+
+<h2>Stay Connected</h2>
+<ul>
+<li><b>Subscribe:</b> add your email on our <a href="/subscribe">subscribe page</a> to hear about new posts.</li>
+<li><b>Social media:</b> find our accounts at the top of the home page.</li>
+</ul>
+
+<h2>More Information</h2>
+<p>
+<a href="/page/about-us">About Us</a> &middot;
+<a href="/page/privacy-policy">Privacy Policy</a> &middot;
+<a href="/page/cookie-policy">Cookie Policy</a> &middot;
+<a href="/page/disclaimer">Disclaimer</a> &middot;
+<a href="/page/terms-and-conditions">Terms and Conditions</a>
+</p>
+"""),
+
+"privacy-policy": ("Privacy Policy", """
+<p class="hint">Last updated: """ + UPDATED + """</p>
+<p>Your privacy matters to us. This page explains in simple words what information ScholarHunt collects, why we collect it and what we do with it. By using this website, you agree to this policy.</p>
+
+<h2>1. Information We Collect</h2>
+<p><b>Your email address.</b> We only collect your email if you type it into our subscribe form.</p>
+<p><b>Basic technical data.</b> Like most websites, our hosting service may record things such as your IP address, browser type and the pages you open. This is used to keep the site running and safe.</p>
+<p>We do not ask for your phone number, your home address or any payment details.</p>
+
+<h2>2. How We Use It</h2>
+<ul>
+<li>To send you updates about new opportunities, if you subscribed.</li>
+<li>To keep the website working, safe and fast.</li>
+<li>To answer your messages.</li>
+<li>To follow the law when we have to.</li>
+</ul>
+
+<h2>3. Sharing Your Information</h2>
+<p>We do not sell or rent your personal information. We may share it only with:</p>
+<ul>
+<li><b>Service providers</b> who help us run the website, such as our hosting company. They may only use it to give us their service.</li>
+<li><b>Authorities</b>, if the law requires it.</li>
+</ul>
+
+<h2>4. Social Media and Other Websites</h2>
+<p>Our pages have share buttons and links to social media and to official scholarship websites. These sites are not ours. They have their own privacy policies and may collect data about you when you use them. We are not responsible for what they do.</p>
+
+<h2>5. Cookies</h2>
+<p>Please read our <a href="/page/cookie-policy">Cookie Policy</a> to learn how we use cookies.</p>
+
+<h2>6. Keeping Your Data Safe</h2>
+<p>We take reasonable steps to protect your information. No website can be 100% safe, so we cannot promise complete security.</p>
+
+<h2>7. Your Choices</h2>
+<p>You can ask us to show you, correct or delete the information we hold about you. You can also unsubscribe at any time. To do this, contact us{email_inline}.</p>
+
+<h2>8. Children</h2>
+<p>ScholarHunt is not meant for children under 13. We do not knowingly collect information from them. If you think a child gave us their information, please tell us and we will delete it.</p>
+
+<h2>9. Changes to This Policy</h2>
+<p>We may update this policy from time to time. When we do, we will change the date at the top of this page.</p>
+
+<h2>10. Contact</h2>
+<p>Questions about this policy? Visit our <a href="/page/contact-us">Contact Us</a> page.</p>
+"""),
+
+"cookie-policy": ("Cookie Policy", """
+<p class="hint">Last updated: """ + UPDATED + """</p>
+<p>This page explains what cookies are and how ScholarHunt uses them. By using our website, you agree to this policy.</p>
+
+<h2>1. What Are Cookies?</h2>
+<p>Cookies are small text files that a website saves on your phone or computer. They help a website remember things, like your settings or that you are signed in.</p>
+
+<h2>2. Cookies We Use</h2>
+<p><b>Necessary cookies.</b> We use a small session cookie that helps our forms work safely and lets the site owner sign in to the admin area. The website cannot work properly without it.</p>
+<p>We do not use advertising cookies. We do not use cookies to track you across other websites.</p>
+
+<h2>3. Cookies From Other Websites</h2>
+<p>If you click a share button or a social media link, you will go to another website such as Facebook, WhatsApp, X or LinkedIn. That website may set its own cookies. We do not control them. Please read the cookie policy of that website.</p>
+
+<h2>4. How to Control Cookies</h2>
+<p>You can block or delete cookies in your browser settings. If you block them, some parts of our website, like the subscribe form, may not work well.</p>
+
+<h2>5. Changes</h2>
+<p>If we change how we use cookies, we will update this page and its date.</p>
+
+<h2>6. Contact</h2>
+<p>If you have a question, visit our <a href="/page/contact-us">Contact Us</a> page.</p>
+"""),
+
+"disclaimer": ("Disclaimer", """
+<p class="hint">Last updated: """ + UPDATED + """</p>
+<p>Please read this disclaimer before you use ScholarHunt. By using our website, you agree to it.</p>
+
+<h2>1. Information Only</h2>
+<p>Everything on this website is shared for general information and education. We try to take our details from official sources, but we cannot promise that everything is correct, complete or up to date. Deadlines, rules and funding can change at any time.</p>
+<p><b>Always check the official website of the scholarship or program before you apply.</b></p>
+
+<h2>2. No Connection With Providers</h2>
+<p>We are not part of the universities, governments or organisations we write about, unless we say so clearly. When we mention a program, it does not mean we recommend it or work with it. Please check that an opportunity is real and right for you before you take any action. Never pay money to anyone who promises you a scholarship.</p>
+
+<h2>3. Links to Other Websites</h2>
+<p>Our articles link to other websites. We do not control them and are not responsible for what is on them. You use them at your own risk.</p>
+
+<h2>4. Limits of Responsibility</h2>
+<p>ScholarHunt is provided "as is". As far as the law allows, we are not responsible for any loss or problem that comes from using this website, from a mistake in our content, or from a decision you make because of it. This includes missed deadlines and rejected applications.</p>
+
+<h2>5. Found a Mistake?</h2>
+<p>If something is old, wrong or breaks your copyright, please <a href="/page/contact-us">tell us</a>. We will check it and fix it as soon as we can.</p>
+
+<h2>6. Changes</h2>
+<p>We may update this disclaimer. The date at the top shows the latest version.</p>
+"""),
+
+"terms-and-conditions": ("Terms and Conditions", """
+<p class="hint">Last updated: """ + UPDATED + """</p>
+<p>Welcome to ScholarHunt. By using this website, you agree to these terms. If you do not agree, please do not use the website.</p>
+
+<h2>1. What We Offer</h2>
+<p>ScholarHunt shares information about scholarships, fellowships, summer schools and conferences. We are an information website. We do not give out scholarships and we do not take applications for them.</p>
+
+<h2>2. Using the Website</h2>
+<p>You agree to use ScholarHunt in a lawful and fair way. Please do not:</p>
+<ul>
+<li>try to break into, damage or slow down the website;</li>
+<li>use bots or tools to copy large parts of the site;</li>
+<li>send false, harmful or spam messages through our forms;</li>
+<li>use the website to cheat or mislead other people.</li>
+</ul>
+
+<h2>3. Our Content</h2>
+<p>The articles, design and logo of ScholarHunt belong to us or are used with permission. You may share our links and quote a small part with credit to ScholarHunt. Please do not copy full articles or pass them off as your own. Names, logos and details of other organisations belong to their owners.</p>
+
+<h2>4. No Guarantee</h2>
+<p>We work hard to be accurate, but we cannot promise that our information is always correct or current. You are responsible for checking eligibility, deadlines and conditions with the official provider. Please read our <a href="/page/disclaimer">Disclaimer</a>.</p>
+
+<h2>5. Links to Other Websites</h2>
+<p>We link to websites that are not ours. We are not responsible for their content or rules.</p>
+
+<h2>6. Subscribing</h2>
+<p>If you subscribe, you allow us to send you emails about new posts. You can unsubscribe at any time. See our <a href="/page/privacy-policy">Privacy Policy</a> to learn how we handle your email.</p>
+
+<h2>7. Limits of Responsibility</h2>
+<p>As far as the law allows, ScholarHunt is not responsible for any loss that comes from using the website or from relying on its content.</p>
+
+<h2>8. Stopping Access</h2>
+<p>We may block anyone who breaks these terms. We may also change or remove parts of the website at any time.</p>
+
+<h2>9. Changes to These Terms</h2>
+<p>We may change these terms from time to time. If you keep using the website after a change, it means you accept the new terms. The date at the top shows the latest version.</p>
+
+<h2>10. Contact</h2>
+<p>Questions? Visit our <a href="/page/contact-us">Contact Us</a> page.</p>
+"""),
+}

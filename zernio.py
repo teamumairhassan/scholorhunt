@@ -1,0 +1,134 @@
+"""Small client for the Zernio API (https://docs.zernio.com)."""
+import mimetypes
+import os
+
+import requests
+
+BASE = os.environ.get("ZERNIO_BASE_URL", "https://zernio.com/api/v1")
+TIMEOUT = 180  # publishNow publishes inside the request, so it can be slow
+
+# Character limits of the short-text networks. Longer text is shortened for these only.
+LIMITS = {"twitter": 280, "bluesky": 300, "threads": 500, "pinterest": 500, "googlebusiness": 1500,
+          "instagram": 2200, "tiktok": 2200, "linkedin": 3000, "telegram": 1024}
+# These cannot take a plain image post.
+UNSUPPORTED = {"youtube": "needs a video", "whatsapp": "needs message templates"}
+
+
+class ZernioError(Exception):
+    pass
+
+
+def _headers(key, extra=None):
+    h = {"Authorization": f"Bearer {key}"}
+    h.update(extra or {})
+    return h
+
+
+def _json(resp):
+    try:
+        return resp.json()
+    except ValueError:
+        return {}
+
+
+def _check(resp):
+    if resp.status_code >= 300:
+        data = _json(resp)
+        msg = data.get("error") or data.get("message") or resp.text[:300]
+        raise ZernioError(f"{resp.status_code}: {msg}")
+    return _json(resp)
+
+
+def list_accounts(key):
+    data = _check(requests.get(f"{BASE}/accounts", headers=_headers(key), timeout=30))
+    return [{"id": a["_id"], "platform": a.get("platform", ""),
+             "name": a.get("username") or a.get("displayName") or a["_id"]}
+            for a in data.get("accounts", [])
+            if a.get("isActive", True) and a.get("enabled", True)]
+
+
+def upload_media(key, filename, data):
+    ctype = mimetypes.guess_type(filename)[0] or "image/jpeg"
+    pre = _check(requests.post(f"{BASE}/media/presign", headers=_headers(key), timeout=30,
+                               json={"filename": filename, "contentType": ctype, "size": len(data)}))
+    put = requests.put(pre["uploadUrl"], data=data, headers={"Content-Type": ctype}, timeout=TIMEOUT)
+    if put.status_code >= 300:
+        raise ZernioError(f"Image upload failed ({put.status_code})")
+    return pre["publicUrl"]
+
+
+def _units(ch):
+    # Emoji and the Unicode bold letters count double on X; counting that way everywhere is safe.
+    return 2 if ord(ch) > 0x2FFF else 1
+
+
+def shorten(text, limit, link=""):
+    tail = f"\n\n{link}" if link else ""
+    if sum(map(_units, text + tail)) <= limit:
+        return text + tail
+    room = limit - sum(map(_units, tail)) - 1
+    out, used = [], 0
+    for ch in text:
+        used += _units(ch)
+        if used > room:
+            break
+        out.append(ch)
+    cut = "".join(out)
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip() + "…" + tail
+
+
+def build_payload(accounts, text, link, title, media_url, tiktok_privacy):
+    platforms = []
+    for a in accounts:
+        p = {"platform": a["platform"], "accountId": a["id"]}
+        limit = LIMITS.get(a["platform"])
+        if limit:
+            custom = shorten(text, limit, link)
+            full = f"{text}\n\n{link}" if link else text
+            if custom != full:
+                p["customContent"] = custom
+        if a["platform"] == "pinterest":
+            p["platformSpecificData"] = {"title": title[:100], **({"link": link} if link else {})}
+        platforms.append(p)
+    payload = {"content": f"{text}\n\n{link}" if link else text, "platforms": platforms,
+               "mediaItems": [{"type": "image", "url": media_url}], "publishNow": True}
+    if tiktok_privacy and any(a["platform"] == "tiktok" for a in accounts):
+        payload["tiktokSettings"] = {"privacy_level": tiktok_privacy, "content_preview_confirmed": True,
+                                     "express_consent_given": True}
+    return payload
+
+
+def _outcome(resp):
+    """Turn a create/retry response into (status, detail, zernio_post_id)."""
+    data = _json(resp)
+    post = data.get("post") or {}
+    post_id = post.get("_id") or ""
+    results = data.get("platformResults") or post.get("platforms") or []
+    lines = []
+    for r in results:
+        err = r.get("error") or r.get("errorMessage")
+        lines.append(f"{r.get('platform')}: {r.get('status', '?')}" + (f" ({err})" if err else ""))
+    detail = "; ".join(lines)
+    if resp.status_code == 207:
+        state = post.get("status")
+        status = {"partial": "partial", "failed": "failed", "scheduled": "pending"}.get(state, "partial")
+    elif resp.status_code == 202:
+        status = "pending"
+    elif resp.status_code < 300:
+        status = "sent"
+    else:
+        status = "failed"
+        detail = f"{resp.status_code}: {data.get('error') or data.get('message') or resp.text[:300]}"
+    return status, detail or data.get("message", ""), post_id
+
+
+def create_post(key, payload, idempotency_key):
+    resp = requests.post(f"{BASE}/posts", json=payload, timeout=TIMEOUT,
+                         headers=_headers(key, {"Idempotency-Key": idempotency_key}))
+    return _outcome(resp)
+
+
+def retry_post(key, post_id):
+    return _outcome(requests.post(f"{BASE}/posts/{post_id}/retry", headers=_headers(key), timeout=TIMEOUT))

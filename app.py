@@ -1,0 +1,986 @@
+"""ScholarHunt: scholarship website with admin panel, daily queue and Zernio posting.
+
+Runs on Vercel (serverless) with a Postgres database (set DATABASE_URL), and locally with SQLite.
+"""
+import io
+import json
+import os
+import sys
+import re
+import secrets
+import sqlite3
+import threading
+import time
+import uuid
+from datetime import date, datetime, time as dtime, timedelta, timezone
+from functools import wraps
+from zoneinfo import ZoneInfo
+
+from markupsafe import Markup, escape
+from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template, request,
+                   session, url_for)
+from PIL import Image, ImageOps
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from icons import ICONS
+from pages import PAGES
+import richtext
+import samples
+import zernio
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("SCHOLARHUNT_DATA", os.path.join(ROOT, "data"))  # local SQLite file only
+DB = os.path.join(DATA, "scholarhunt.db")
+DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
+PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+if PG:
+    import psycopg
+    from psycopg.rows import dict_row
+elif ON_VERCEL:
+    raise RuntimeError("DATABASE_URL is not set. In Vercel open Storage, add a Neon Postgres database to "
+                       "this project, then redeploy.")
+BERLIN = ZoneInfo("Europe/Berlin")
+DEFAULT_PER_DAY = 8   # queued posts published per German day; changeable in Admin
+MAX_PER_DAY = 48
+PER_PAGE = 12      # Latest Articles: 3 rows of 4
+PER_SECTION = 8    # each category block on the home page: 2 rows of 4
+TIKTOK_LEVELS = ("PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY")
+
+CATEGORIES = {
+    "bs-ms-scholarships": "BS MS Scholarships",
+    "phd-scholarships": "PhD Scholarships",
+    "postdoc-fellowships": "PostDoc Fellowships",
+    "summer-schools": "Summer Schools",
+    "conferences": "Conferences",
+    "internships": "Internships",
+}
+
+SOCIALS = [  # (setting key, label, Font Awesome brand icon file, colour) - order of the Join Us icons
+    ("facebook", "Facebook", "facebook", "#1877f2"),
+    ("youtube", "YouTube", "youtube", "#ff0000"),
+    ("whatsapp_channel", "WhatsApp Channel", "whatsapp", "#25d366"),
+    ("instagram", "Instagram", "instagram", "#e1306c"),
+    ("tiktok", "TikTok", "tiktok", "#010101"),
+    ("linkedin", "LinkedIn", "linkedin-in", "#0a66c2"),
+    ("snapchat", "Snapchat", "snapchat", "#fffc00"),
+    ("threads", "Threads", "threads", "#000000"),
+    ("pinterest", "Pinterest", "pinterest", "#e60023"),
+    ("x", "X", "x-twitter", "#000000"),
+    ("whatsapp_group", "WhatsApp Group", "whatsapp", "#128c7e"),
+]
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS posts(
+  id {PK}, slug TEXT UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL,
+  content_html TEXT NOT NULL, social_html TEXT NOT NULL, thumb TEXT NOT NULL, social_image TEXT NOT NULL,
+  fancy INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, created_at TEXT NOT NULL,
+  published_at TEXT, share_count INTEGER NOT NULL DEFAULT 0, position INTEGER,
+  official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS api_keys(
+  id {PK}, label TEXT NOT NULL, api_key TEXT NOT NULL UNIQUE,
+  accounts TEXT NOT NULL DEFAULT '[]', disabled TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS deliveries(
+  post_id INTEGER NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
+  zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
+  PRIMARY KEY(post_id, key_id));
+CREATE TABLE IF NOT EXISTS subscribers(email TEXT PRIMARY KEY, created_at TEXT);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS media(name TEXT PRIMARY KEY, data {BLOB} NOT NULL);
+CREATE TABLE IF NOT EXISTS login_attempts(ip TEXT NOT NULL, ts BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS library(
+  id {PK}, filename TEXT NOT NULL, label TEXT NOT NULL, label_key TEXT NOT NULL, kind TEXT NOT NULL,
+  media TEXT NOT NULL, preview TEXT NOT NULL, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, used_at TEXT, used_post_id INTEGER);
+"""
+
+
+def schema_statements():
+    sql = SCHEMA.replace("{PK}", "SERIAL PRIMARY KEY" if PG else "INTEGER PRIMARY KEY AUTOINCREMENT") \
+        .replace("{BLOB}", "BYTEA" if PG else "BLOB")
+    return [stmt for stmt in sql.split(";") if stmt.strip()]
+SAMPLE_SLUGS = tuple(f"sample-{i}" for i in range(len(samples.SAMPLES)))
+SAMPLE_SQL = "slug IN (" + ",".join("?" * len(SAMPLE_SLUGS)) + ")"
+
+
+class Conn:
+    """One database connection. Postgres on Vercel, SQLite for local use; same SQL for both (? marks)."""
+
+    def __init__(self, raw):
+        self.raw = raw
+
+    def execute(self, sql, args=()):
+        if PG:
+            return self.raw.execute(sql.replace("%", "%%").replace("?", "%s"), tuple(args))
+        return self.raw.execute(sql, args)
+
+    def lock(self):
+        """Start a transaction that only one process at a time can hold."""
+        if PG:
+            self.raw.execute("SELECT pg_advisory_xact_lock(727001)")
+        else:
+            self.raw.execute("BEGIN IMMEDIATE")
+
+    def commit(self):
+        self.raw.commit()
+
+    def rollback(self):
+        self.raw.rollback()
+
+    def close(self):
+        self.raw.close()
+
+
+def connect():
+    if PG:
+        # prepare_threshold=None keeps it safe behind Neon's connection pooler
+        return Conn(psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=None, connect_timeout=15))
+    os.makedirs(DATA, exist_ok=True)
+    raw = sqlite3.connect(DB, timeout=30)
+    raw.row_factory = sqlite3.Row
+    return Conn(raw)
+
+
+def now_utc():
+    return datetime.now(timezone.utc)
+
+
+def get_setting(con, key, default=""):
+    row = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(con, key, value):
+    con.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def migrate(con):
+    """Older databases: add the two button-link columns to posts and the image library table."""
+    con.execute(next(st for st in schema_statements() if "TABLE IF NOT EXISTS library" in st))
+    con.commit()
+    for col in ("official_url", "apply_url"):
+        try:
+            con.execute(f"SELECT {col} FROM posts LIMIT 1")
+        except Exception:
+            con.rollback()
+            con.execute(f"ALTER TABLE posts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+            con.commit()
+
+
+def init_db():
+    """Create tables and first-run content if needed; returns the session secret."""
+    con = connect()
+    try:
+        try:  # fast path on a warm database: one query
+            if get_setting(con, "seeded") and get_setting(con, "password") and get_setting(con, "secret"):
+                migrate(con)
+                return get_setting(con, "secret")
+        except Exception:  # tables do not exist yet
+            con.rollback()
+        if PG:
+            con.execute("SELECT pg_advisory_xact_lock(727002)")  # several cold starts at once: take turns
+        for stmt in schema_statements():
+            con.execute(stmt)
+        first_password = os.environ.get("ADMIN_PASSWORD") or "admin999"
+        for key, value in (("secret", secrets.token_hex(32)), ("password", generate_password_hash(first_password))):
+            con.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT DO NOTHING", (key, value))
+        if not get_setting(con, "seeded"):
+            samples.seed(con, ROOT)
+            set_setting(con, "seeded", "1")
+        con.commit()
+        return get_setting(con, "secret")
+    finally:
+        con.close()
+
+
+app = Flask(__name__, static_folder=os.path.join(ROOT, "public", "static"))
+if ON_VERCEL:  # trust the platform proxy for the real client address, https and host name
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+app.secret_key = init_db()
+app.config.update(MAX_CONTENT_LENGTH=4 * 1024 * 1024,  # Vercel rejects request bodies over 4.5 MB anyway
+                  MAX_FORM_MEMORY_SIZE=4 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_SECURE=ON_VERCEL, PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
+
+
+def db():
+    if "db" not in g:
+        g.db = connect()
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_):
+    con = g.pop("db", None)
+    if con:
+        con.close()
+
+
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_hex(16)
+    return session["csrf"]
+
+
+CSRF_EXEMPT = {"count_share", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
+
+
+@app.before_request
+def check_csrf():
+    if request.method == "POST" and request.endpoint not in CSRF_EXEMPT:
+        sent = request.form.get("csrf") or request.headers.get("X-CSRF")
+        if not sent or sent != session.get("csrf"):
+            abort(400, "Your session expired. Go back, reload the page and try again.")
+
+
+def admin_required(f):
+    @wraps(f)
+    def inner(*a, **kw):
+        if not session.get("admin"):
+            return redirect(url_for("login"))
+        return f(*a, **kw)
+    return inner
+
+
+@app.template_filter("nicedate")
+def nicedate(iso):
+    if not iso:
+        return ""
+    d = datetime.fromisoformat(iso).astimezone(BERLIN)
+    return f"{d:%B} {d.day}, {d.year}"
+
+
+@app.context_processor
+def inject():
+    return {"CATEGORIES": CATEGORIES, "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year}
+
+
+# ---------------------------------------------------------------- public site
+
+def published(category=None, query=None, offset=0, limit=PER_PAGE):
+    sql, args = "SELECT * FROM posts WHERE status='published'", []
+    if category:
+        sql += " AND category=?"
+        args.append(category)
+    if query:
+        sql += " AND LOWER(title) LIKE ?"
+        args.append(f"%{query.lower()}%")
+    sql += " ORDER BY published_at DESC, id DESC LIMIT ? OFFSET ?"
+    rows = db().execute(sql, args + [limit + 1, offset]).fetchall()
+    return rows[:limit], len(rows) > limit
+
+
+def listing(heading, category=None):
+    query = request.args.get("q", "").strip()
+    offset = max(0, request.args.get("offset", 0, type=int))
+    limit = PER_SECTION if request.args.get("sec") else PER_PAGE
+    rows, more = published(category, query, offset, limit)
+    if request.args.get("partial"):
+        return jsonify(html=render_template("_cards.html", posts=rows), more=more)
+    sections = []
+    if not category and not query:  # home page: a 2-row block for every category that has posts
+        for slug, name in CATEGORIES.items():
+            posts, more_posts = published(slug, None, 0, PER_SECTION)
+            if posts:
+                sections.append({"slug": slug, "name": name, "posts": posts, "more": more_posts})
+    return render_template("list.html", posts=rows, more=more, heading=heading, active=category or "latest", q=query,
+                           socials=social_links(), sections=sections)
+
+
+SOCIAL_DEFAULTS = {  # placeholder links, used until you save real ones in Admin > Settings
+    "facebook": "https://www.facebook.com/scholarhunt",
+    "youtube": "https://www.youtube.com/@scholarhunt",
+    "whatsapp_channel": "https://www.whatsapp.com/channel/scholarhunt",
+    "instagram": "https://www.instagram.com/scholarhunt",
+    "tiktok": "https://www.tiktok.com/@scholarhunt",
+    "linkedin": "https://www.linkedin.com/company/scholarhunt",
+    "snapchat": "https://www.snapchat.com/add/scholarhunt",
+    "threads": "https://www.threads.net/@scholarhunt",
+    "pinterest": "https://www.pinterest.com/scholarhunt",
+    "x": "https://x.com/scholarhunt",
+    "whatsapp_group": "https://chat.whatsapp.com/scholarhunt",
+}
+
+
+def social_links():
+    """Join Us icons: only the accounts that have a link saved in Admin > Settings."""
+    con = db()
+    out = []
+    for key, label, icon, colour in SOCIALS:
+        url = get_setting(con, "social_" + key) or SOCIAL_DEFAULTS[key]
+        if url:
+            out.append({"url": url, "label": label, "colour": colour, "viewbox": ICONS[icon][0], "path": ICONS[icon][1]})
+    return out
+
+
+@app.get("/")
+def home():
+    return listing("Latest Articles")
+
+
+@app.get("/category/<slug>")
+def category(slug):
+    if slug not in CATEGORIES:
+        abort(404)
+    return listing(CATEGORIES[slug], slug)
+
+
+@app.get("/post/<slug>")
+def article(slug):
+    post = db().execute("SELECT * FROM posts WHERE slug=?", (slug,)).fetchone()
+    if not post or (post["status"] != "published" and not session.get("admin")):
+        abort(404)
+    recent, _ = published(limit=8)
+    related = db().execute("SELECT * FROM posts WHERE status='published' AND id<>? AND category=? "
+                           "ORDER BY published_at DESC, id DESC LIMIT 3", (post["id"], post["category"])).fetchall()
+    if len(related) < 3:  # fill up with the latest posts from other categories
+        have = [post["id"]] + [r["id"] for r in related]
+        more = db().execute(f"SELECT * FROM posts WHERE status='published' AND id NOT IN ({','.join('?' * len(have))}) "
+                            "ORDER BY published_at DESC, id DESC LIMIT ?", (*have, 3 - len(related))).fetchall()
+        related = list(related) + list(more)
+    return render_template("article.html", post=post, recent=recent, related=related, active=post["category"],
+                           socials=social_links()[:7])
+
+
+@app.post("/share/<int:post_id>")
+def count_share(post_id):
+    db().execute("UPDATE posts SET share_count=share_count+1 WHERE id=? AND status='published'", (post_id,))
+    db().commit()
+    return "", 204
+
+
+@app.get("/page/<slug>")
+def page(slug):
+    if slug not in PAGES:
+        abort(404)
+    title, html = PAGES[slug]
+    email = escape(get_setting(db(), "contact_email"))
+    if email:
+        block = f'<p>Email us at <a href="mailto:{email}">{email}</a>. We will reply as soon as we can.</p>'
+        inline = f' at <a href="mailto:{email}">{email}</a>'
+    else:
+        block = "<p>Please use the contact details given on this website.</p>"
+        inline = ""
+    html = html.replace("{email_block}", block).replace("{email_inline}", inline)
+    return render_template("page.html", title=title, html=Markup(html))
+
+
+@app.route("/subscribe", methods=["GET", "POST"])
+def subscribe():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) and len(email) <= 200:
+            db().execute("INSERT INTO subscribers VALUES(?,?) ON CONFLICT DO NOTHING", (email, now_utc().isoformat()))
+            db().commit()
+            flash("Thank you. Your email has been added to our list.")
+        else:
+            flash("Please enter a valid email address.")
+        return redirect(url_for("subscribe"))
+    return render_template("page.html", title="Subscribe", text="", subscribe_form=True)
+
+
+@app.get("/media/<name>")
+def media(name):
+    row = db().execute("SELECT data FROM media WHERE name=?", (name,)).fetchone() or abort(404)
+    resp = Response(bytes(row["data"]), mimetype="image/jpeg")
+    # file names are random and never reused, so browsers and the Vercel CDN can keep them for good
+    resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return resp
+
+
+def drop_media(con, names, keep=()):
+    for name in set(names) - set(keep):
+        con.execute("DELETE FROM media WHERE name=?", (name,))
+
+
+# ---------------------------------------------------------------- publishing
+
+def post_to_social(con, post_id):
+    """Send one post to every enabled account of every Zernio key, all at the same time."""
+    post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
+    keys = con.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
+    public_url = get_setting(con, "public_url").rstrip("/")
+    if not public_url and os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"):
+        public_url = "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
+    link = f"{public_url}/post/{post['slug']}" if public_url else ""
+    text = richtext.to_plain(post["social_html"], bool(post["fancy"]))
+    tiktok = get_setting(con, "tiktok_privacy")
+    seen, jobs = set(), []
+    for k in keys:
+        disabled = set(json.loads(k["disabled"]))
+        accounts = [a for a in json.loads(k["accounts"])
+                    if a["id"] not in disabled and a["id"] not in seen
+                    and a["platform"] not in zernio.UNSUPPORTED
+                    and (a["platform"] != "tiktok" or tiktok)]
+        seen.update(a["id"] for a in accounts)
+        old = con.execute("SELECT * FROM deliveries WHERE post_id=? AND key_id=?", (post_id, k["id"])).fetchone()
+        if accounts and not (old and old["status"] == "sent"):
+            jobs.append((dict(k), accounts, dict(old) if old else None))
+
+    image = con.execute("SELECT data FROM media WHERE name=?", (post["social_image"],)).fetchone()
+    image = bytes(image["data"]) if image else None
+    results = {}
+
+    def run(k, accounts, old):
+        idem = old["idem"] if old else str(uuid.uuid4())
+        payload = old["payload"] if old else None
+        zid = (old or {}).get("zernio_post_id") or ""
+        try:
+            if zid:  # already created at Zernio: retry only the platforms that failed
+                status, detail, new_id = zernio.retry_post(k["api_key"], zid)
+            else:
+                if old and old["status"] == "failed" and (old["detail"] or "")[:1] == "4":
+                    idem, payload = str(uuid.uuid4()), None  # rejected request: build a fresh one
+                if not payload:
+                    if image is None:
+                        raise zernio.ZernioError("The social media image is missing.")
+                    media_url = zernio.upload_media(k["api_key"], post["social_image"], image)
+                    payload = json.dumps(zernio.build_payload(accounts, text, link, post["title"], media_url, tiktok))
+                status, detail, new_id = zernio.create_post(k["api_key"], json.loads(payload), idem)
+            results[k["id"]] = (status, detail, new_id or zid, idem, payload)
+        except Exception as e:  # network problems must never stop the website post
+            results[k["id"]] = ("failed", str(e)[:400], zid, idem, payload)
+
+    threads = [threading.Thread(target=run, args=job) for job in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    for key_id, row in results.items():
+        con.execute("INSERT INTO deliveries(post_id,key_id,status,detail,zernio_post_id,idem,payload,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(post_id,key_id) DO UPDATE SET status=excluded.status, "
+                    "detail=excluded.detail, zernio_post_id=excluded.zernio_post_id, idem=excluded.idem, "
+                    "payload=excluded.payload, updated_at=excluded.updated_at",
+                    (post_id, key_id, *row, now_utc().isoformat()))
+    con.commit()
+    if not keys:
+        return "Published on the website. No Zernio API key has been added, so nothing went to social media."
+    if not jobs and not seen:
+        return "Published on the website. No social account is enabled, so nothing went to social media."
+    bad = [r for r in results.values() if r[0] != "sent"]
+    if bad:
+        return "Published on the website, but some social posts did not finish: " + " | ".join(r[1] for r in bad)
+    return "Published on the website and sent to your social accounts."
+
+
+def publish(con, post_id):
+    con.execute("UPDATE posts SET status='published', published_at=? WHERE id=?", (now_utc().isoformat(), post_id))
+    con.commit()
+    return post_to_social(con, post_id)
+
+
+def queue_per_day(con):
+    try:
+        n = int(get_setting(con, "queue_per_day") or DEFAULT_PER_DAY)
+    except ValueError:
+        n = DEFAULT_PER_DAY
+    return max(1, min(MAX_PER_DAY, n))
+
+
+def slot_minutes(n):
+    """Minute of the German day for each publishing slot: 8 a day = 00:00, 03:00, 06:00 ... 21:00."""
+    return [round(i * 1440 / n) for i in range(n)]
+
+
+def slot_label(n):
+    return ", ".join(f"{m // 60:02d}:{m % 60:02d}" for m in slot_minutes(n))
+
+
+def queue_decision(con, now):
+    """Read-only look at the queue: (row to publish or None, why nothing goes out, details).
+
+    Shared by run_due_queue (which then publishes) and the admin 'Test queue' button (which does not).
+    `now` is a Berlin datetime.
+    """
+    today = now.date().isoformat()
+    minute_now = now.hour * 60 + now.minute
+    n = queue_per_day(con)
+    due = sum(1 for m in slot_minutes(n) if m <= minute_now)
+    done = int(get_setting(con, "queue_done") or 0) if get_setting(con, "queue_day") == today else 0
+    info = {"per_day": n, "due": due, "done": done, "today": today}
+    if done >= due:
+        return None, f"All {due} slot(s) that have arrived today are already used ({done} post(s) published today)." \
+            if due else "The first slot of the German day (00:00) has not arrived yet.", info
+    last = get_setting(con, "queue_last")
+    if last:
+        wait = 30 * (1440 / n) - (now.astimezone(timezone.utc) - datetime.fromisoformat(last)).total_seconds()
+        if wait > 0:  # catching up after missed slots: keep half a slot of space between posts
+            return None, f"Catching up after missed slots: next post in about {int(wait // 60) + 1} min " \
+                "(half a slot is kept between posts).", info
+    for r in con.execute("SELECT id, title, created_at FROM posts WHERE status='queued' ORDER BY position, id").fetchall():
+        if datetime.fromisoformat(r["created_at"]).astimezone(BERLIN).date().isoformat() < today:
+            return r, "", info
+    queued = con.execute("SELECT COUNT(*) AS n FROM posts WHERE status='queued'").fetchone()["n"]
+    return None, ("The queue is empty." if not queued else
+                  "Every queued post was added today; posts go out from the next day on."), info
+
+
+def run_due_queue(now=None):
+    """Publish one queued post for each publishing slot of the German day that has arrived.
+
+    The number of slots a day is the 'Posts per day' setting (default 8), spread evenly from 00:00.
+    A post is only eligible on a day after the day it was queued. Call this often (every 5-15 minutes):
+    one post goes out per call, and if slots were missed they are caught up with a gap between posts.
+    """
+    now = (now or now_utc()).astimezone(BERLIN)
+    con = connect()
+    try:
+        con.lock()  # prevents two processes taking the same item
+        row, _, info = queue_decision(con, now)
+        if not row:
+            con.rollback()
+            return None
+        stamp = now.astimezone(timezone.utc).isoformat()
+        set_setting(con, "queue_day", info["today"])
+        set_setting(con, "queue_done", str(info["done"] + 1))
+        set_setting(con, "queue_last", stamp)
+        con.execute("UPDATE posts SET status='published', published_at=? WHERE id=?", (stamp, row["id"]))
+        con.commit()
+        message = post_to_social(con, row["id"])
+        app.logger.warning("Queue: post %s. %s", row["id"], message)
+        return row["id"]
+    finally:
+        con.close()
+
+
+def record_cron_call(result):
+    """Remember that the queue runner (GitHub / Vercel cron) reached the site, and what happened."""
+    try:
+        con = connect()
+        try:
+            set_setting(con, "cron_last_call", now_utc().isoformat())
+            set_setting(con, "cron_last_result", result)
+            con.commit()
+        finally:
+            con.close()
+    except Exception:
+        app.logger.exception("Could not record the queue runner call")
+
+
+def start_scheduler():
+    """Local use only. On Vercel the daily cron job calls /api/cron/queue instead."""
+    def loop():
+        while True:
+            try:
+                run_due_queue()
+            except Exception:
+                app.logger.exception("Queue check failed")
+            time.sleep(30)
+    threading.Thread(target=loop, daemon=True).start()
+
+
+@app.get("/api/cron/queue")
+def cron_queue():
+    secret = os.environ.get("CRON_SECRET", "")
+    sent = request.headers.get("Authorization", "")
+    if not secret or not secrets.compare_digest(sent, f"Bearer {secret}"):
+        abort(401)
+    try:
+        published = run_due_queue()
+    except Exception as e:
+        record_cron_call(f"error: {type(e).__name__}: {e}"[:300])
+        raise
+    record_cron_call("published post %s" % published if published else "checked, nothing due")
+    return jsonify(published=published)
+
+
+def queue_schedule(con, rows):
+    """Expected German publish time for each queued row, in order."""
+    n = queue_per_day(con)
+    mins = slot_minutes(n)
+    now = datetime.now(BERLIN)
+    day = now.date()
+    idx = int(get_setting(con, "queue_done") or 0) if get_setting(con, "queue_day") == day.isoformat() else 0
+    out = []
+    for r in rows:
+        earliest = datetime.fromisoformat(r["created_at"]).astimezone(BERLIN).date() + timedelta(days=1)
+        while True:
+            if day < earliest:
+                day, idx = earliest, 0
+            if idx >= n:
+                day, idx = day + timedelta(days=1), 0
+                continue
+            break
+        slot = datetime.combine(day, dtime(mins[idx] // 60, mins[idx] % 60), BERLIN)
+        out.append((r, "next run" if slot <= now else slot.strftime("%a %d %b %Y at %H:%M")))
+        idx += 1
+    return out
+
+
+def ago(iso):
+    mins = int((now_utc() - datetime.fromisoformat(iso)).total_seconds() // 60)
+    return "just now" if mins < 1 else f"{mins} min ago" if mins < 90 else f"{mins // 60} h ago" if mins < 2880 else f"{mins // 1440} days ago"
+
+
+def queue_check(now=None):
+    """Health check of the queue; changes nothing. Returns [(level, title, detail)], level = ok / warn / bad."""
+    now = (now or now_utc()).astimezone(BERLIN)
+    out = []
+    con = connect()
+    try:
+        # 1. is the runner (GitHub workflow) reaching the site?
+        last, result = get_setting(con, "cron_last_call"), get_setting(con, "cron_last_result")
+        if not os.environ.get("CRON_SECRET"):
+            out.append(("bad", "CRON_SECRET is not set on the website",
+                        "Add CRON_SECRET in Vercel (Settings, Environment Variables), then redeploy. Without it the queue runner is refused."))
+        else:
+            out.append(("ok", "CRON_SECRET is set on the website", ""))
+        if not last:
+            out.append(("bad", "The queue runner has never reached the site",
+                        "GitHub repo, Settings, Secrets and variables, Actions: SITE_URL must be your full site address "
+                        "(https://...) and CRON_SECRET must equal the one in Vercel. Then Actions, Run post queue, Run workflow."))
+        else:
+            age = (now_utc() - datetime.fromisoformat(last)).total_seconds() / 60
+            lvl = "ok" if age <= 35 else "warn" if age <= 120 else "bad"
+            hint = "" if lvl == "ok" else " It should call every 15 minutes: check the Actions tab on GitHub (failed or disabled runs)."
+            out.append((lvl, f"Queue runner last called {ago(last)}", f"Result: {result}.{hint}"))
+            if result.startswith("error"):
+                out.append(("bad", "The last queue run failed on the site", result))
+        # 2. what is in the queue and would anything go out now?
+        queued = con.execute("SELECT COUNT(*) AS n FROM posts WHERE status='queued'").fetchone()["n"]
+        row, why, info = queue_decision(con, now)
+        out.append(("ok" if queued else "warn", f"{queued} post(s) in the queue",
+                    f"{info['per_day']} posts per day ({slot_label(info['per_day'])}), Berlin time now {now:%a %d %b %H:%M}. "
+                    f"Slots arrived today: {info['due']}, used: {info['done']}."))
+        if row:
+            out.append(("ok", "A post is due right now", f"'{row['title']}' will be published at the next runner call (within 15 minutes)."))
+        else:
+            out.append(("ok" if not queued or info["done"] >= info["due"] else "warn", "No post is due right now", why))
+        # 3. social posting
+        keys = con.execute("SELECT * FROM api_keys").fetchall()
+        enabled = sum(len(json.loads(k["accounts"])) - len(json.loads(k["disabled"])) for k in keys)
+        if not keys:
+            out.append(("warn", "No Zernio API key", "Queued posts go on the website only. Add a key under Settings to also post to social media."))
+        elif enabled <= 0:
+            out.append(("warn", "No social account is enabled", "Queued posts go on the website only."))
+        else:
+            out.append(("ok", f"{enabled} social account(s) enabled on {len(keys)} key(s)", ""))
+        pub = get_setting(con, "public_url") or os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "")
+        if not pub:
+            out.append(("warn", "Website address for social links is not set", "Posts will go out without a link back to the site."))
+    finally:
+        con.close()
+    return out
+
+
+@app.post("/admin/queue-test")
+@admin_required
+def queue_test():
+    return render_dashboard(checks=queue_check())
+
+
+@app.post("/admin/queue-settings")
+@admin_required
+def queue_settings():
+    try:
+        n = int(request.form.get("per_day", ""))
+        if not 1 <= n <= MAX_PER_DAY:
+            raise ValueError
+    except ValueError:
+        flash(f"Posts per day must be a whole number from 1 to {MAX_PER_DAY}.")
+        return redirect(url_for("dashboard"))
+    set_setting(db(), "queue_per_day", str(n))
+    db().commit()
+    flash(f"Saved: {n} posts per day ({slot_label(n)}).")
+    return redirect(url_for("dashboard"))
+
+
+# ---------------------------------------------------------------- admin
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        ip, con = request.remote_addr or "?", db()
+        con.execute("DELETE FROM login_attempts WHERE ts < ?", (int(time.time()) - 600,))
+        recent = con.execute("SELECT COUNT(*) AS n FROM login_attempts WHERE ip=?", (ip,)).fetchone()["n"]
+        if recent >= 8:
+            flash("Too many wrong attempts. Wait 10 minutes.")
+        elif request.form.get("username") == "admin" and check_password_hash(
+                get_setting(con, "password"), request.form.get("password", "")):
+            con.execute("DELETE FROM login_attempts WHERE ip=?", (ip,))
+            con.commit()
+            session.clear()
+            session["admin"] = True
+            session.permanent = True
+            return redirect(url_for("dashboard"))
+        else:
+            con.execute("INSERT INTO login_attempts VALUES(?,?)", (ip, int(time.time())))
+            flash("Wrong user name or password.")
+        con.commit()
+    return render_template("login.html")
+
+
+@app.post("/admin/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("home"))
+
+
+@app.get("/admin")
+@admin_required
+def dashboard():
+    return render_dashboard()
+
+
+def render_dashboard(checks=None):
+    con = db()
+    queued = con.execute("SELECT * FROM posts WHERE status='queued' ORDER BY position, id").fetchall()
+    done = con.execute("SELECT * FROM posts WHERE status='published' ORDER BY published_at DESC LIMIT 100").fetchall()
+    deliveries = {}
+    for d in con.execute("SELECT d.*, k.label FROM deliveries d LEFT JOIN api_keys k ON k.id=d.key_id"):
+        deliveries.setdefault(d["post_id"], []).append(d)
+    has_samples = con.execute(f"SELECT 1 FROM posts WHERE {SAMPLE_SQL}", SAMPLE_SLUGS).fetchone()
+    per_day = queue_per_day(con)
+    return render_template("dashboard.html", has_samples=has_samples, queue=queue_schedule(con, queued), done=done, deliveries=deliveries,
+                           per_day=per_day, slots=slot_label(per_day), max_per_day=MAX_PER_DAY, checks=checks,
+                           using_default=check_password_hash(get_setting(con, "password"), "admin999"))
+
+
+def flatten_image(stream):
+    """Validate an image, flatten it on white and shrink it to at most 1600 px. Returns a PIL RGB image."""
+    try:
+        img = Image.open(stream)
+        if img.format not in ("JPEG", "PNG", "WEBP", "GIF"):
+            raise ValueError
+        img = ImageOps.exif_transpose(img).convert("RGBA")
+        flat = Image.new("RGB", img.size, "white")
+        flat.paste(img, mask=img.getchannel("A"))
+        flat.thumbnail((1600, 1600))
+    except Exception:
+        raise ValueError("Images must be JPG, PNG, WEBP or GIF files.")
+    return flat
+
+
+def put_media(con, img, quality=85):
+    """Keep a PIL image as JPEG in the media table and return its (random) file name."""
+    name = f"{uuid.uuid4().hex}.jpg"
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=quality)
+    con.execute("INSERT INTO media(name, data) VALUES(?,?)", (name, out.getvalue()))
+    return name
+
+
+def store_image(con, stream):
+    """Validate an image, flatten it to JPEG, keep it in the media table and return its file name."""
+    return put_media(con, flatten_image(stream))
+
+
+def save_image(field, required=True):
+    f = request.files.get(field)
+    if not f or not f.filename:
+        if required:
+            raise ValueError("Please upload both images.")
+        return None
+    return store_image(db(), f.stream)
+
+
+def insert_post(con, data, status="queued"):
+    """Add a post at the end of the queue (the caller publishes it if it should go out now)."""
+    base = re.sub(r"[^a-z0-9]+", "-", data["title"].lower()).strip("-")[:70] or "post"
+    slug = base
+    while con.execute("SELECT 1 FROM posts WHERE slug=?", (slug,)).fetchone():
+        slug = f"{base}-{secrets.token_hex(2)}"
+    position = con.execute("SELECT COALESCE(MAX(position),0)+1 AS n FROM posts").fetchone()["n"]
+    data = {**data, "slug": slug, "status": status, "created_at": now_utc().isoformat(), "position": position}
+    new_id = con.execute(f"INSERT INTO posts({', '.join(data)}) VALUES({', '.join('?' * len(data))}) RETURNING id",
+                         tuple(data.values())).fetchone()["id"]
+    con.commit()
+    return new_id
+
+
+def read_form(existing=None):
+    title = " ".join(request.form.get("title", "").split())[:200]
+    category_slug = request.form.get("category")
+    content = richtext.sanitize(request.form.get("content_html"))
+    social = richtext.sanitize(request.form.get("social_html"))
+    if not title or category_slug not in CATEGORIES:
+        raise ValueError("Please enter a title and choose a category.")
+    if not richtext.to_plain(content) or not richtext.to_plain(social):
+        raise ValueError("Please fill in both the website content and the social media description.")
+    links = {}
+    for field, label in (("official_url", "Official Website"), ("apply_url", "Apply Now")):
+        link = request.form.get(field, "").strip()
+        if link and not re.match(r"^https?://[^\s]+$", link, re.I):
+            raise ValueError(f"The {label} link must start with http:// or https://")
+        links[field] = link[:500]
+    thumb = save_image("thumb", not existing)
+    social_image = save_image("social_image", not existing)
+    return {**links, "title": title, "category": category_slug, "content_html": content, "social_html": social,
+            "fancy": 1 if request.form.get("fancy") else 0,
+            "thumb": thumb or existing["thumb"], "social_image": social_image or existing["social_image"]}
+
+
+@app.route("/admin/new", methods=["GET", "POST"])
+@app.route("/admin/edit/<int:post_id>", methods=["GET", "POST"])
+@admin_required
+def editor(post_id=None):
+    con = db()
+    existing = None
+    if post_id:
+        existing = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone() or abort(404)
+    if request.method == "POST":
+        try:
+            data = read_form(existing)
+        except ValueError as e:
+            con.rollback()
+            return jsonify(error=str(e)), 400
+        if existing:
+            con.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in data)} WHERE id=?", (*data.values(), post_id))
+            drop_media(con, (existing["thumb"], existing["social_image"]), keep=(data["thumb"], data["social_image"]))
+            con.commit()
+            flash("Saved. Posts already sent to social media are not changed.")
+        else:
+            action = request.form.get("action")
+            if action not in ("now", "queue"):
+                return jsonify(error="Choose Post now or Add to queue."), 400
+            new_id = insert_post(con, data)
+            if action == "now":
+                flash(publish(con, new_id))
+            else:
+                flash("Added to the queue.")
+        return jsonify(redirect=url_for("dashboard"))
+    return render_template("editor.html", post=existing)
+
+
+@app.post("/admin/remove-samples")
+@admin_required
+def remove_samples():
+    con = db()
+    for row in con.execute(f"SELECT id, thumb FROM posts WHERE {SAMPLE_SQL}", SAMPLE_SLUGS).fetchall():
+        con.execute("DELETE FROM posts WHERE id=?", (row["id"],))
+        drop_media(con, (row["thumb"],))
+    con.commit()
+    flash("Sample posts removed.")
+    return redirect(url_for("dashboard"))
+
+
+@app.post("/admin/preview")
+@admin_required
+def preview():
+    text = richtext.to_plain(request.form.get("social_html"), bool(request.form.get("fancy")))
+    return jsonify(text=text, length=len(text))
+
+
+@app.post("/admin/post/<int:post_id>/<action>")
+@admin_required
+def post_action(post_id, action):
+    con = db()
+    post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone() or abort(404)
+    queued = post["status"] == "queued"
+    if action == "delete":
+        con.execute("DELETE FROM posts WHERE id=?", (post_id,))
+        con.execute("DELETE FROM deliveries WHERE post_id=?", (post_id,))
+        drop_media(con, (post["thumb"], post["social_image"]))
+        flash("Deleted from the website. Anything already on social media stays there.")
+    elif action == "now" and queued:
+        con.commit()
+        flash(publish(con, post_id))
+    elif action == "retry" and not queued and not re.match(r"sample-\d$", post["slug"]):
+        flash(post_to_social(con, post_id))
+    elif action in ("up", "down") and queued:
+        op, order = ("<", "DESC") if action == "up" else (">", "ASC")
+        other = con.execute(f"SELECT id, position FROM posts WHERE status='queued' AND position {op} ? "
+                            f"ORDER BY position {order} LIMIT 1", (post["position"],)).fetchone()
+        if other:
+            con.execute("UPDATE posts SET position=? WHERE id=?", (other["position"], post_id))
+            con.execute("UPDATE posts SET position=? WHERE id=?", (post["position"], other["id"]))
+    else:
+        abort(400)
+    con.commit()
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/admin/settings", methods=["GET", "POST"])
+@admin_required
+def settings():
+    con = db()
+    if request.method == "POST":
+        what = request.form.get("what")
+        key_id = request.form.get("key_id", type=int)
+        try:
+            if what == "add_key":
+                key = request.form.get("api_key", "").strip()
+                if not key:
+                    raise ValueError("Paste an API key first.")
+                if con.execute("SELECT 1 FROM api_keys WHERE api_key=?", (key,)).fetchone():
+                    raise ValueError("That key has already been added.")
+                accounts = zernio.list_accounts(key)
+                label = request.form.get("label", "").strip() or "Zernio key"
+                con.execute("INSERT INTO api_keys(label, api_key, accounts) VALUES(?,?,?)",
+                            (label, key, json.dumps(accounts)))
+                flash(f"Key added. {len(accounts)} connected account(s) found.")
+            elif what in ("save_accounts", "refresh", "delete_key"):
+                row = con.execute("SELECT * FROM api_keys WHERE id=?", (key_id,)).fetchone() or abort(404)
+                if what == "refresh":
+                    accounts = zernio.list_accounts(row["api_key"])
+                    con.execute("UPDATE api_keys SET accounts=? WHERE id=?", (json.dumps(accounts), key_id))
+                    flash(f"{len(accounts)} connected account(s) found.")
+                elif what == "save_accounts":
+                    enabled = set(request.form.getlist("enabled"))
+                    off = [a["id"] for a in json.loads(row["accounts"]) if a["id"] not in enabled]
+                    con.execute("UPDATE api_keys SET disabled=? WHERE id=?", (json.dumps(off), key_id))
+                    flash("Account choice saved.")
+                else:
+                    con.execute("DELETE FROM api_keys WHERE id=?", (key_id,))
+                    flash("Key removed.")
+            elif what == "site":
+                url = request.form.get("public_url", "").strip().rstrip("/")
+                if url and not re.match(r"^https?://[^\s]+$", url):
+                    raise ValueError("The website address must start with https://")
+                level = request.form.get("tiktok_privacy", "")
+                set_setting(con, "public_url", url)
+                set_setting(con, "contact_email", request.form.get("contact_email", "").strip())
+                set_setting(con, "tiktok_privacy", level if level in TIKTOK_LEVELS else "")
+                for key, label, _, _ in SOCIALS:
+                    link = request.form.get("social_" + key, "").strip()
+                    if link and not re.match(r"^https?://[^\s]+$", link):
+                        raise ValueError(f"The {label} link must start with https://")
+                    set_setting(con, "social_" + key, link)
+                flash("Settings saved.")
+            elif what == "password":
+                if not check_password_hash(get_setting(con, "password"), request.form.get("old", "")):
+                    raise ValueError("The current password is wrong.")
+                if len(request.form.get("new", "")) < 8:
+                    raise ValueError("Use at least 8 characters.")
+                set_setting(con, "password", generate_password_hash(request.form["new"]))
+                flash("Password changed.")
+            con.commit()
+        except (ValueError, zernio.ZernioError) as e:
+            flash(str(e))
+        except OSError as e:  # requests errors are OSError subclasses
+            flash(f"Could not reach Zernio: {e}")
+        return redirect(url_for("settings"))
+    keys = [{"id": r["id"], "label": r["label"], "tail": r["api_key"][-4:],
+             "accounts": json.loads(r["accounts"]), "disabled": json.loads(r["disabled"])}
+            for r in con.execute("SELECT * FROM api_keys ORDER BY id")]
+    return render_template("settings.html", keys=keys, unsupported=zernio.UNSUPPORTED, levels=TIKTOK_LEVELS,
+                           public_url=get_setting(con, "public_url"),
+                           contact_email=get_setting(con, "contact_email"),
+                           tiktok_privacy=get_setting(con, "tiktok_privacy"),
+                           socials=[(k, l, get_setting(con, "social_" + k) or SOCIAL_DEFAULTS[k]) for k, l, _, _ in SOCIALS],
+                           subscribers=con.execute("SELECT * FROM subscribers ORDER BY created_at DESC").fetchall())
+
+
+@app.errorhandler(413)
+def too_big(_):
+    return jsonify(error="The images are too large. Use smaller pictures."), 413
+
+
+@app.errorhandler(404)
+def not_found(_):
+    return render_template("page.html", title="Page not found", text="This page does not exist."), 404
+
+
+import library  # noqa: E402  (image library for Gemini posts; adds its own routes)
+library.init(sys.modules[__name__])
+import connector  # noqa: E402  (Gemini / MCP connector; adds its own routes)
+connector.init(sys.modules[__name__])
+
+
+if __name__ == "__main__":
+    start_scheduler()
+    port = int(os.environ.get("PORT", 5000))
+    host = os.environ.get("HOST", "127.0.0.1")
+    print(f"\n  ScholarHunt is running: http://localhost:{port}\n  Admin: http://localhost:{port}/admin\n")
+    app.run(host=host, port=port, threaded=True)

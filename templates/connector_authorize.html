@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Connect an assistant - ScholarHunt{% endblock %}
+{% block body %}
+<div class="panel narrow">
+    <h1>Connect an AI assistant</h1>
+    {% if problem %}
+      <p class="warn">{{ problem }}</p>
+    {% else %}
+      <p>An assistant (for example Gemini) asks to work on ScholarHunt for you: read all posts, write and edit posts, make images, publish and delete posts, and change the queue.</p>
+      {% if error %}<p class="warn">{{ error }}</p>{% endif %}
+      <form method="post" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        {% for k, v in params.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+        {% if not is_admin %}
+        <label>Admin password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+        {% endif %}
+        <div class="row-actions">
+          <button class="btn gold">Allow</button>
+          <button class="btn ghost" name="deny" value="1" formnovalidate>Deny</button>
+        </div>
+      </form>
+      <p class="hint">Only allow this if you started the connection yourself. You can sign every assistant out later in Admin &gt; Gemini connector.</p>
+    {% endif %}
+</div>
+{% endblock %}

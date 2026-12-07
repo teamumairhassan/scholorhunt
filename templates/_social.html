@@ -1,0 +1,11 @@
+<section class="join" aria-labelledby="joinTitle">
+  <h2 id="joinTitle">Join Us</h2>
+  <p>Follow ScholarHunt and never miss a new scholarship.</p>
+  {% if socials %}
+  <ul class="join-icons">
+    {% for s in socials %}<li><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ s.label }}" title="{{ s.label }}" style="--c:{{ s.colour }}"><svg viewBox="{{ s.viewbox }}" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="{{ s.path }}"/></svg></a></li>{% endfor %}
+  </ul>
+  {% elif session.get('admin') %}
+  <p class="hint">Admin only: add your social media links in <a href="{{ url_for('settings') }}">Settings</a> and the icons will show here.</p>
+  {% endif %}
+</section>

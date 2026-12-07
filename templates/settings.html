@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Settings - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+{% macro hidden(what, id='') %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="key_id" value="{{ id }}">{% endmacro %}
+<div class="panel">
+  <h2>Zernio API keys</h2>
+  <p class="hint">Add as many keys as you like. Every ticked account receives each post at the same time.</p>
+  {% for k in keys %}
+  <div class="keybox">
+    <h3>{{ k.label }} <small>ends in {{ k.tail }}</small></h3>
+    <form method="post">{{ hidden('save_accounts', k.id) }}
+      {% for a in k.accounts %}
+      <label class="check"><input type="checkbox" name="enabled" value="{{ a.id }}" {{ 'checked' if a.id not in k.disabled and a.platform not in unsupported }} {{ 'disabled' if a.platform in unsupported }}>
+        <b>{{ a.platform }}</b> {{ a.name }}{% if a.platform in unsupported %} <em>skipped: {{ unsupported[a.platform] }}</em>{% endif %}</label>
+      {% else %}<p class="empty">No connected accounts. Connect them in your Zernio dashboard, then press Refresh.</p>{% endfor %}
+      <button class="mini">Save choice</button>
+    </form>
+    <form method="post">{{ hidden('refresh', k.id) }}<button class="mini">Refresh accounts</button></form>
+    <form method="post" onsubmit="return confirm('Remove this key?')">{{ hidden('delete_key', k.id) }}<button class="mini">Remove key</button></form>
+  </div>
+  {% endfor %}
+  <form method="post" class="stack">{{ hidden('add_key') }}
+    <label>Name for this key<input name="label" placeholder="e.g. Main account"></label>
+    <label>API key<input type="password" name="api_key" autocomplete="off" required></label>
+    <button class="btn">Add key</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Site settings</h2>
+  <form method="post" class="stack">{{ hidden('site') }}
+    <label>Public website address (adds the article link to social posts)<input name="public_url" value="{{ public_url }}" placeholder="https://your-domain.com"></label>
+    <label>Contact email<input type="email" name="contact_email" value="{{ contact_email }}"></label>
+    <label>TikTok posting
+      <select name="tiktok_privacy"><option value="">Do not post to TikTok</option>
+      {% for l in levels %}<option value="{{ l }}" {{ 'selected' if l==tiktok_privacy }}>{{ l.replace('_',' ').title() }}</option>{% endfor %}</select></label>
+    <p class="hint">Choosing a TikTok visibility means you confirm the content preview and give TikTok's posting consent for each post sent from here.</p>
+    <h3>Social media links (shown in the Join Us section)</h3>
+    <p class="hint">Paste the full link of each account. Leave a box empty to hide that icon.</p>
+    {% for key, label, url in socials %}<label>{{ label }}<input type="url" name="social_{{ key }}" value="{{ url }}" placeholder="https://"></label>
+    {% endfor %}
+    <button class="btn">Save settings</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Change admin password</h2>
+  <form method="post" class="stack">{{ hidden('password') }}
+    <label>Current password<input type="password" name="old" required></label>
+    <label>New password (8 or more characters)<input type="password" name="new" minlength="8" required></label>
+    <button class="btn">Change password</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Subscribers ({{ subscribers|length }})</h2>
+  <p class="hint">The site collects addresses only. It does not send emails.</p>
+  {% for s in subscribers %}<div>{{ s.email }}</div>{% endfor %}
+</div>
+{% endblock %}

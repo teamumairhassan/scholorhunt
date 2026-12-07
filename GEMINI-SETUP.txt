@@ -1,0 +1,100 @@
+GEMINI CONNECTOR - SETUP
+========================
+
+What it does
+------------
+Gemini can work on ScholarHunt like you do in the admin panel: read every post (so it never repeats one),
+write posts, make the pictures, put them in the queue or publish them now, move or delete posts, and change
+the number of posts per day. The connector lives at   https://YOUR-SITE/mcp
+
+Gemini's tools: site_overview, next_library_pairs, list_library_images, list_posts, check_duplicate, get_post, create_post, update_post, delete_post,
+publish_post_now, retry_social, get_queue, move_queue_item, set_posts_per_day.
+
+Step 1 - Put the new version online
+-----------------------------------
+Copy these files into your repo folder, then:   git add .   git commit -m "Gemini connector"   git push
+Vercel redeploys by itself. (Nothing new is required in Vercel's settings.)
+
+Step 2 - Create the connector key
+---------------------------------
+Open  https://YOUR-SITE/admin  ->  "Gemini connector"  ->  "Create connector key".
+Copy the key (it is shown only once) and the connector address. The key gives full admin power over posts:
+never share it. "Sign out everything" there cuts every connected assistant off at once.
+
+Step 3A - Gemini app (gemini.google.com)
+----------------------------------------
+Google currently allows custom apps only for adult users in the US with a personal Google account,
+History turned on, in English. Gemini signs in through OAuth (there is no place to type a key), which this site
+supports. If your account is outside the US (for example Germany), the option does not appear: use step 3B.
+When you press "Disconnect" in Gemini it calls /oauth/revoke. Tokens are stateless, so that call is only
+acknowledged; to cut access for real use Admin > Gemini connector > "Sign out everything".
+1. gemini.google.com -> Settings -> Connected Apps (or Personal Intelligence -> Connected Apps).
+2. Custom apps -> Add a custom app -> paste  https://YOUR-SITE/mcp  -> Next.
+3. Tick the risk box -> Connect. A ScholarHunt page opens: enter your admin password -> Allow.
+4. In a chat type  @  and choose the app, then write your request. Gemini asks you to confirm every write.
+(If Gemini asks for a client id/secret instead: client id = scholarhunt-gemini, secret = your connector key.)
+
+Step 3B - Gemini CLI (works everywhere)
+---------------------------------------
+Install Gemini CLI, then run (one line):
+  gemini mcp add --transport http --header "Authorization: Bearer YOUR_KEY" scholarhunt https://YOUR-SITE/mcp
+or put this in ~/.gemini/settings.json:
+  { "mcpServers": { "scholarhunt": { "httpUrl": "https://YOUR-SITE/mcp",
+                                     "headers": { "Authorization": "Bearer YOUR_KEY" } } } }
+Start `gemini`, type /mcp to check that scholarhunt is "Connected". Google is moving Gemini CLI users to
+Antigravity CLI; it uses the same kind of MCP settings.
+Gemini API / scripts can use the same tools as plain JSON:  GET /api/tools  and  POST /api/tools/<name>
+with the header  Authorization: Bearer YOUR_KEY.
+
+Step 4 - Pictures
+-----------------
+- Best: Gemini sends a "card" (heading, facts, deadline) and the site draws the website picture and the
+  square social picture with your logo. Text is always sharp and spelled correctly.
+- Optional free-form AI pictures: Admin > Gemini connector > paste a Gemini API key from Google AI Studio
+  (or set GEMINI_API_KEY in Vercel). Text inside AI pictures is often misspelled, so use it for photos.
+- Gemini can also give a public image link (image_url).
+
+Step 4b - Your own picture library (no more downloading Gemini pictures)
+------------------------------------------------------------------------
+Admin > "Image library" > choose many pictures at once > "Upload pictures". You can come back and add more any time.
+- Name every file after its scholarship and say what it is: chevening-thumbnail.jpg + chevening-social.jpg,
+  daad thumb.png + daad social.png. Same scholarship name = one pair (1 website thumbnail + 1 square social picture).
+  If the name does not say, wide pictures become thumbnails and square ones social pictures (you can switch any picture).
+- Gemini asks the site for the next unused pairs (tool next_library_pairs), writes each post about the scholarship in the
+  picture name, and sends the picture ids to create_post. The pictures are then ticked as used and never offered again.
+- "Make 5 posts" = Gemini takes the next 5 pairs, one after the other.
+- The library page shows "Next #1, #2 ..." for the order, a ✓ on used pictures, and buttons to un-tick, rename, copy the
+  public link or delete. "Remove used pictures" frees space; posts keep their own copies.
+- Each picture is public at  https://YOUR-SITE/media/<random name>  (Gemini sees this link; nobody can guess it from the site).
+- Big photos are shrunk in your browser before upload (Vercel allows about 4.5 MB per request), so 50 pictures upload one
+  after another in about a minute.
+
+Step 5 - Example requests
+-------------------------
+"Use ScholarHunt. Find 10 fully funded master's scholarships that open soon, check each one with
+check_duplicate, write a full article for each, and add them to the queue with a card picture and the
+official and apply links."
+"Show me the queue and move the DAAD post to the top."
+"Use ScholarHunt. Take the next 5 picture pairs from the image library, write a full post about each scholarship in the
+picture names (check_duplicate first) and add them to the queue."
+"Set posts per day to 12."
+
+Step 6 - Make the queue run every 15 minutes
+--------------------------------------------
+The queue needs a visit every 5-15 minutes. Vercel's free plan only runs its cron once a day, so use GitHub:
+1. GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret:
+     SITE_URL    = https://YOUR-SITE      (no slash at the end)
+     CRON_SECRET = the same CRON_SECRET you set in Vercel
+2. The file .github/workflows/queue.yml is already in the project. Open the Actions tab, enable workflows,
+   and press "Run workflow" once to test (it should end green).
+GitHub may start a run a few minutes late. In a public repo GitHub pauses scheduled runs after 60 days
+without any commit; open Actions and re-enable it if that happens.
+
+Rules the connector follows
+---------------------------
+- create_post refuses a post that looks like an existing one (same title words or same official/apply link),
+  unless the title shows a different year (Chevening 2026/2027 vs 2027/2028) or allow_duplicate is set.
+- Default action is "queue". Queued posts are published automatically, "Posts per day" a day, oldest first,
+  never on the day they were added. "now" publishes immediately.
+- delete_post needs confirm=true.
+- Fonts in assets/fonts are DejaVu Sans (free licence), used to draw the cards.
