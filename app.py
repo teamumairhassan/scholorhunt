@@ -366,6 +366,16 @@ def page(slug):
     return render_template("page.html", title=title, html=Markup(html))
 
 
+def _back_to_page():
+    """Send the visitor back to the page they subscribed from (same site only)."""
+    from urllib.parse import urlparse
+    ref = urlparse(request.referrer or "")
+    if ref.netloc == request.host and ref.path.startswith("/") and not ref.path.startswith("//") \
+            and not ref.path.startswith("/admin"):
+        return ref.path + (f"?{ref.query}" if ref.query and "partial" not in ref.query else "")
+    return url_for("subscribe")
+
+
 @app.route("/subscribe", methods=["GET", "POST"])
 def subscribe():
     if request.method == "POST":
@@ -373,10 +383,10 @@ def subscribe():
         if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) and len(email) <= 200:
             db().execute("INSERT INTO subscribers VALUES(?,?) ON CONFLICT DO NOTHING", (email, now_utc().isoformat()))
             db().commit()
-            flash("Thank you. Your email has been added to our list.")
+            flash(email, "subscribed")
         else:
             flash("Please enter a valid email address.")
-        return redirect(url_for("subscribe"))
+        return redirect(_back_to_page())
     return render_template("page.html", title="Subscribe", text="", subscribe_form=True)
 
 

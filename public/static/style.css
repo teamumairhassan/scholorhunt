@@ -264,3 +264,18 @@ form.inline{display:inline-block;margin:.5rem .5rem 0 0}.row-actions{display:fle
 .checks{list-style:none;margin:.5rem 0 1rem;padding:0}.checks li{padding:.5rem .75rem;margin:.25rem 0;border-radius:.375rem;border:1px solid var(--line);overflow-wrap:anywhere}
 .checks li b{display:inline-block;min-width:4.5rem;margin-right:.5rem}.checks small{display:block;color:var(--grey);margin-left:5rem}
 .checks .ok{background:#e9f6ec}.checks .ok b{color:#1d7a35}.checks .warn{background:#fff4d6}.checks .warn b{color:#8a5a00}.checks .bad{background:#fde7e5}.checks .bad b{color:#b3261e}
+
+/* ---------- Subscribe success pop-up ---------- */
+.sub-modal{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem;background:rgba(11,36,87,.55);backdrop-filter:blur(3px);animation:subFade .25s ease}
+.sub-modal.out{opacity:0;transition:opacity .25s}
+.sub-card{position:relative;width:100%;max-width:25rem;text-align:center;background:#fff;border-radius:1rem;padding:3.25rem 1.75rem 1.75rem;box-shadow:0 20px 60px rgba(0,0,0,.35);border-top:5px solid var(--gold);animation:subPop .4s cubic-bezier(.2,1.3,.4,1)}
+.sub-badge{position:absolute;top:-2rem;left:50%;transform:translateX(-50%);width:4rem;height:4rem;border-radius:50%;background:linear-gradient(135deg,#27ae60,#1d7a35);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(29,122,53,.45);border:4px solid #fff}
+.sub-badge svg{width:2rem;height:2rem}
+.sub-tick{stroke-dasharray:40;stroke-dashoffset:40;animation:subTick .5s .3s ease forwards}
+.sub-card h2{margin:0 0 .5rem;color:var(--navy);font-size:1.6rem}
+.sub-card p{margin:0 0 1.25rem;color:var(--grey);overflow-wrap:anywhere}.sub-card p b{color:var(--navy)}
+.sub-x{position:absolute;top:.5rem;right:.75rem;border:0;background:none;font-size:1.75rem;line-height:1;color:var(--grey);cursor:pointer}
+@keyframes subFade{from{opacity:0}to{opacity:1}}
+@keyframes subPop{from{opacity:0;transform:translateY(1.5rem) scale(.9)}to{opacity:1;transform:none}}
+@keyframes subTick{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.sub-modal,.sub-card,.sub-tick{animation:none}.sub-tick{stroke-dashoffset:0}}

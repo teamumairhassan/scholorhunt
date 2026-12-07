@@ -24,7 +24,8 @@
   </div></nav>
 </header>
 <main class="wrap">
-  {% for m in get_flashed_messages() %}<p class="flash">{{ m }}</p>{% endfor %}
+  {% set subscribed = [] %}
+  {% for cat, m in get_flashed_messages(with_categories=true) %}{% if cat == 'subscribed' %}{% if subscribed.append(m) %}{% endif %}{% else %}<p class="flash">{{ m }}</p>{% endif %}{% endfor %}
   {% block body %}{% endblock %}
 </main>
 <section class="disclaimer"><div class="wrap">
@@ -45,6 +46,25 @@
 (function(){var b=document.getElementById('menuBtn'),n=document.getElementById('nav');if(!b)return;
 b.addEventListener('click',function(){var o=n.classList.toggle('open');b.setAttribute('aria-expanded',o)});})();
 </script>
+{% if subscribed %}
+<div class="sub-modal" id="subModal" role="dialog" aria-modal="true" aria-labelledby="subTitle">
+  <div class="sub-card">
+    <button class="sub-x" type="button" id="subClose" aria-label="Close">&times;</button>
+    <div class="sub-badge"><svg viewBox="0 0 52 52" width="52" height="52" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path class="sub-tick" d="M14 27l8 8 16-17"/></svg></div>
+    <h2 id="subTitle">You're subscribed!</h2>
+    <p>Thank you for joining ScholarHunt. We'll send new scholarships, internships and opportunities to<br><b>{{ subscribed[0] }}</b></p>
+    <button class="btn gold" type="button" id="subOk">Continue exploring</button>
+  </div>
+</div>
+<script>
+(function(){var m=document.getElementById('subModal');if(!m)return;
+function c(){m.classList.add('out');setTimeout(function(){m.remove()},250)}
+document.getElementById('subClose').onclick=c;document.getElementById('subOk').onclick=c;
+m.addEventListener('click',function(e){if(e.target===m)c()});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')c()});
+document.getElementById('subOk').focus();})();
+</script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>
