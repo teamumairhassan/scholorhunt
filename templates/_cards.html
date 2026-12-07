@@ -1,6 +1,6 @@
 {% for p in posts %}
 <article class="card">
-  <a href="{{ url_for('article', slug=p.slug) }}" tabindex="-1" aria-hidden="true">{% set first = prio and loop.first %}<img src="{{ url_for('media', name=p.thumb, w=480) }}" srcset="{{ url_for('media', name=p.thumb, w=320) }} 320w, {{ url_for('media', name=p.thumb, w=480) }} 480w, {{ url_for('media', name=p.thumb, w=640) }} 640w, {{ url_for('media', name=p.thumb, w=960) }} 960w" sizes="(max-width:640px) 100vw, (max-width:1000px) 50vw, 280px" width="318" height="170" alt=""{% if first %} fetchpriority="high"{% elif prio and loop.index <= 4 %}{% else %} loading="lazy"{% endif %}></a>
+  <a href="{{ url_for('article', slug=p.slug) }}"><img src="{{ url_for('media', name=p.thumb) }}" alt="" loading="lazy"></a>
   <h2><a href="{{ url_for('article', slug=p.slug) }}">{{ p.title }}</a></h2>
   <time>{{ p.published_at|nicedate }}</time>
 </article>

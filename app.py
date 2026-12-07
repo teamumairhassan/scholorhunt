@@ -251,42 +251,9 @@ def nicedate(iso):
     return f"{d:%B} {d.day}, {d.year}"
 
 
-@app.template_filter("excerpt")
-def excerpt(html, n=155):
-    """Plain-text summary of an HTML post, for the meta description."""
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(html or ""))).strip()
-    text = text.replace("&nbsp;", " ").replace("&amp;", "&")
-    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0].rstrip(",;:-") + "..."
-
-
-def _load_css():
-    """The stylesheet is put straight into each page (minified) so it does not block the first paint."""
-    try:
-        css = open(os.path.join(ROOT, "public", "static", "style.css"), encoding="utf-8").read()
-    except OSError:
-        return ""
-    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    css = re.sub(r"\s+", " ", css)
-    return re.sub(r"\s*([{};,>])\s*", r"\1", css).strip().replace(";}", "}")
-
-
-INLINE_CSS = Markup(_load_css())
-
-
 @app.context_processor
 def inject():
-    return {"CATEGORIES": CATEGORIES, "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year,
-            "inline_css": INLINE_CSS}
-
-
-@app.after_request
-def security_headers(resp):
-    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    resp.headers.setdefault("Strict-Transport-Security", "max-age=63072000")
-    resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
-    return resp
+    return {"CATEGORIES": CATEGORIES, "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year}
 
 
 # ---------------------------------------------------------------- public site
@@ -423,25 +390,10 @@ def subscribe():
     return render_template("page.html", title="Subscribe", text="", subscribe_form=True)
 
 
-MEDIA_WIDTHS = (320, 480, 640, 960)
-
-
 @app.get("/media/<name>")
 def media(name):
     row = db().execute("SELECT data FROM media WHERE name=?", (name,)).fetchone() or abort(404)
-    data, mime = bytes(row["data"]), "image/jpeg"
-    w = request.args.get("w", type=int)
-    if w in MEDIA_WIDTHS:  # smaller WebP copy for phones and cards; the CDN keeps each size
-        try:
-            img = Image.open(io.BytesIO(data))
-            if img.width > w:
-                img = img.resize((w, round(img.height * w / img.width)), Image.LANCZOS)
-            out = io.BytesIO()
-            img.convert("RGB").save(out, "WEBP", quality=80, method=4)
-            data, mime = out.getvalue(), "image/webp"
-        except Exception:
-            pass
-    resp = Response(data, mimetype=mime)
+    resp = Response(bytes(row["data"]), mimetype="image/jpeg")
     # file names are random and never reused, so browsers and the Vercel CDN can keep them for good
     resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
     return resp

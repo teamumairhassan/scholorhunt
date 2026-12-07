@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ heading }} - ScholarHunt{% endblock %}
-{% block description %}{% if q %}Search results for {{ q }} on ScholarHunt.{% else %}{{ heading }} on ScholarHunt: free scholarships, fellowships, internships, summer schools and conferences, with official links and how to apply.{% endif %}{% endblock %}
 {% block body %}
 {% include "_social.html" %}
 <h1 class="section-title">{{ heading }}</h1>
 {% if posts %}
-<div class="grid" id="grid-main">{% set prio = true %}{% include "_cards.html" %}{% set prio = false %}</div>
+<div class="grid" id="grid-main">{% include "_cards.html" %}</div>
 {% if more %}<button class="load-more" data-grid="grid-main" data-url="{{ url_for(request.endpoint, q=q or None, **(request.view_args or {})) }}" data-offset="{{ posts|length }}">Load More</button>{% endif %}
 {% else %}<p class="empty">{{ 'Nothing matches your search.' if q else 'No articles here yet.' }}</p>{% endif %}
 {% for sec in sections %}
