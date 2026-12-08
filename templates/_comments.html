@@ -1,0 +1,33 @@
+<section class="comments" id="comments" aria-labelledby="cTitle">
+  {% if comments %}
+  <h2 class="c-count">{{ comments|length }} Comment{{ '' if comments|length == 1 else 's' }}</h2>
+  <ol class="c-list">
+    {% for c in comments %}
+    <li>
+      <div class="c-head"><b>{% if c.website %}<a href="{{ c.website }}" rel="nofollow ugc noopener" target="_blank">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</b> <time>{{ c.created_at|nicedate }}</time></div>
+      <p>{{ c.body }}</p>
+      {% if c.reply %}
+      <div class="c-reply"><div class="c-head"><b>Engr. Umair Hassan</b> <span class="badge">Admin</span> <time>{{ c.replied_at|nicedate }}</time></div><p>{{ c.reply }}</p></div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  <h2 id="cTitle">Leave a Comment</h2>
+  <form method="post" action="{{ url_for('post_comment', slug=post.slug) }}" class="c-form" id="cForm">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="text" name="hp" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <textarea name="comment" rows="9" maxlength="3000" required aria-label="Comment"></textarea>
+    <input name="name" placeholder="Name *" maxlength="100" required autocomplete="name">
+    <input type="email" name="email" placeholder="Email *" maxlength="200" required autocomplete="email">
+    <input name="website" placeholder="Website" maxlength="200" autocomplete="url">
+    <label class="chk"><input type="checkbox" id="cSave"> Save my name, email, and website in this browser for the next time I comment.</label>
+    <label class="chk"><input type="checkbox" name="notify" value="1"> Notify me of new posts by email.</label>
+    <button class="btn gold">Post Comment</button>
+  </form>
+  <script>
+  (function(){var f=document.getElementById('cForm'),k='sh_commenter',s=document.getElementById('cSave');
+  try{var d=JSON.parse(localStorage.getItem(k)||'null');if(d){['name','email','website'].forEach(function(n){f[n].value=d[n]||''});s.checked=true}}catch(e){}
+  f.addEventListener('submit',function(){try{if(s.checked)localStorage.setItem(k,JSON.stringify({name:f.name.value,email:f.email.value,website:f.website.value}));else localStorage.removeItem(k)}catch(e){}});})();
+  </script>
+</section>

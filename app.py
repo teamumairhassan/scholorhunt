@@ -90,6 +90,9 @@ CREATE TABLE IF NOT EXISTS subscribers(email TEXT PRIMARY KEY, created_at TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS media(name TEXT PRIMARY KEY, data {BLOB} NOT NULL);
 CREATE TABLE IF NOT EXISTS login_attempts(ip TEXT NOT NULL, ts BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS comments(
+  id {PK}, post_id INTEGER NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, website TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL, created_at TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', replied_at TEXT);
 CREATE TABLE IF NOT EXISTS library(
   id {PK}, filename TEXT NOT NULL, label TEXT NOT NULL, label_key TEXT NOT NULL, kind TEXT NOT NULL,
   media TEXT NOT NULL, preview TEXT NOT NULL, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,
@@ -158,7 +161,8 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    con.execute(next(st for st in schema_statements() if "TABLE IF NOT EXISTS library" in st))
+    for table in ("library", "comments"):
+        con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.commit()
     for col in ("official_url", "apply_url"):
         try:
@@ -339,8 +343,38 @@ def article(slug):
         more = db().execute(f"SELECT * FROM posts WHERE status='published' AND id NOT IN ({','.join('?' * len(have))}) "
                             "ORDER BY published_at DESC, id DESC LIMIT ?", (*have, 3 - len(related))).fetchall()
         related = list(related) + list(more)
+    comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
     return render_template("article.html", post=post, recent=recent, related=related, active=post["category"],
-                           socials=social_links()[:7])
+                           socials=social_links()[:7], comments=comments)
+
+
+@app.post("/post/<slug>/comment")
+def post_comment(slug):
+    con = db()
+    post = con.execute("SELECT id, status FROM posts WHERE slug=?", (slug,)).fetchone()
+    if not post or (post["status"] != "published" and not session.get("admin")):
+        abort(404)
+    back = url_for("article", slug=slug) + "#comments"
+    f = request.form
+    if f.get("hp"):  # hidden field only bots fill in
+        return redirect(back)
+    body, name = f.get("comment", "").strip(), f.get("name", "").strip()
+    email, site = f.get("email", "").strip().lower(), f.get("website", "").strip()
+    if site and not re.match(r"^https?://", site, re.I):
+        site = "https://" + site
+    if not (body and name and re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email)):
+        flash("Please write a comment and fill in your name and a valid email address.")
+        return redirect(back)
+    if len(body) > 3000 or len(name) > 100 or len(email) > 200 or len(site) > 200:
+        flash("Your comment is too long.")
+        return redirect(back)
+    con.execute("INSERT INTO comments(post_id, name, email, website, body, created_at) VALUES(?,?,?,?,?,?)",
+                (post["id"], name, email, site, body, now_utc().isoformat()))
+    if f.get("notify"):
+        con.execute("INSERT INTO subscribers VALUES(?,?) ON CONFLICT DO NOTHING", (email, now_utc().isoformat()))
+    con.commit()
+    flash("Thank you, your comment is posted.")
+    return redirect(back)
 
 
 @app.post("/share/<int:post_id>")
@@ -725,6 +759,34 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("home"))
+
+
+@app.get("/admin/comments")
+@admin_required
+def comments_admin():
+    rows = db().execute("SELECT c.*, p.title, p.slug FROM comments c LEFT JOIN posts p ON p.id=c.post_id "
+                        "ORDER BY (c.reply='') DESC, c.id DESC LIMIT 500").fetchall()
+    return render_template("comments.html", comments=rows, waiting=sum(1 for c in rows if not c["reply"]))
+
+
+@app.post("/admin/comments/<int:cid>/reply")
+@admin_required
+def comment_reply(cid):
+    reply = request.form.get("reply", "").strip()[:3000]
+    db().execute("UPDATE comments SET reply=?, replied_at=? WHERE id=?",
+                 (reply, now_utc().isoformat() if reply else None, cid))
+    db().commit()
+    flash("Reply saved. It now shows under the comment." if reply else "Reply removed.")
+    return redirect(url_for("comments_admin"))
+
+
+@app.post("/admin/comments/<int:cid>/delete")
+@admin_required
+def comment_delete(cid):
+    db().execute("DELETE FROM comments WHERE id=?", (cid,))
+    db().commit()
+    flash("Comment deleted.")
+    return redirect(url_for("comments_admin"))
 
 
 @app.get("/admin")

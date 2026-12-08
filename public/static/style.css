@@ -279,3 +279,16 @@ form.inline{display:inline-block;margin:.5rem .5rem 0 0}.row-actions{display:fle
 @keyframes subPop{from{opacity:0;transform:translateY(1.5rem) scale(.9)}to{opacity:1;transform:none}}
 @keyframes subTick{to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.sub-modal,.sub-card,.sub-tick{animation:none}.sub-tick{stroke-dashoffset:0}}
+
+/* ---------- Comments ---------- */
+.comments{margin:2rem 0}.comments h2{font-size:1.6rem;margin:0 0 1rem}
+.c-form{max-width:100%}.c-form textarea{display:block;width:100%;font:inherit;padding:.75rem;border:1px solid #c5cad1;border-radius:.25rem;background:#fafafa;resize:vertical;margin-bottom:1rem}
+.c-form input:not([type=checkbox]){max-width:26rem;display:block;margin:0 0 .75rem;background:#fafafa}
+.c-form .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.c-form .chk{display:flex;gap:.5rem;align-items:flex-start;margin:.5rem 0}.c-form .chk input{width:auto;margin:.25rem 0 0}
+.c-list{list-style:none;margin:0 0 2rem;padding:0}.c-list>li{border-top:1px solid var(--line);padding:1rem 0}
+.c-head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:baseline}.c-list p{margin:.4rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.c-reply{margin:.75rem 0 0 1.5rem;padding:.75rem 1rem;background:#f4f7fb;border-left:3px solid var(--blue)}
+.badge{background:var(--navy);color:#fff;font-size:.7rem;font-weight:700;padding:.1rem .45rem;border-radius:.25rem}
+.c-admin{border-top:1px solid var(--line);padding:1rem 0;display:grid;gap:.5rem}.c-admin p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.4rem 0}
+.c-admin textarea{width:100%;font:inherit;padding:.5rem;border:1px solid #c5cad1;border-radius:.25rem;margin-bottom:.4rem}

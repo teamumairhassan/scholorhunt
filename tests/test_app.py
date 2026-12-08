@@ -53,7 +53,7 @@ if os.environ.get("TEST_DATABASE_URL"):
     import psycopg
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as pg:
-        for t in ("posts", "api_keys", "deliveries", "subscribers", "settings", "media", "login_attempts"):
+        for t in ("posts", "api_keys", "deliveries", "subscribers", "settings", "media", "login_attempts", "comments"):
             pg.execute(f"DROP TABLE IF EXISTS {t}")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -431,6 +431,36 @@ after = one("SELECT thumb, social_image FROM posts WHERE id=?", row["id"])
 assert after["thumb"] != row["thumb"] and after["social_image"] == row["social_image"]
 assert one("SELECT COUNT(*) n FROM media WHERE name=?", row["thumb"])["n"] == 0
 assert one("SELECT COUNT(*) n FROM media WHERE name=?", row["social_image"])["n"] == 1
+
+# comments: public form under the author box, admin sees emails and replies
+slug = one("SELECT slug FROM posts WHERE status='published' LIMIT 1")["slug"]
+pc = A.app.test_client()
+pc.get("/subscribe")
+with pc.session_transaction() as s:
+    tok = s["csrf"]
+page = pc.get(f"/post/{slug}").get_data(as_text=True)
+assert "Leave a Comment" in page and page.index("About the author") < page.index("Leave a Comment")
+cm = {"csrf": tok, "comment": "Great <b>post</b>", "name": "Ali", "email": "ali@example.com", "website": "ali.dev", "notify": "1"}
+assert pc.post(f"/post/{slug}/comment", data={**cm, "csrf": "x"}).status_code == 400
+assert pc.post(f"/post/{slug}/comment", data={**cm, "email": "bad"}).status_code == 302
+assert one("SELECT COUNT(*) n FROM comments")["n"] == 0
+assert pc.post(f"/post/{slug}/comment", data={**cm, "hp": "spam"}).status_code == 302
+assert one("SELECT COUNT(*) n FROM comments")["n"] == 0
+assert pc.post(f"/post/{slug}/comment", data=cm).status_code == 302
+row = one("SELECT * FROM comments")
+assert row["email"] == "ali@example.com" and row["website"] == "https://ali.dev"
+assert one("SELECT COUNT(*) n FROM subscribers WHERE email='ali@example.com'")["n"] == 1
+page = pc.get(f"/post/{slug}").get_data(as_text=True)
+assert "1 Comment" in page and "&lt;b&gt;post&lt;/b&gt;" in page and "ali@example.com" not in page
+assert pc.get("/admin/comments").status_code == 302  # visitors cannot open the inbox
+adm = c.get("/admin/comments").get_data(as_text=True)
+assert "ali@example.com" in adm and "Great" in adm
+assert pc.post(f"/admin/comments/{row['id']}/reply", data={"csrf": tok, "reply": "x"}).status_code == 302
+assert one("SELECT reply FROM comments")["reply"] == ""
+c.post(f"/admin/comments/{row['id']}/reply", data={"csrf": token(), "reply": "Thanks Ali!"})
+assert "Thanks Ali!" in pc.get(f"/post/{slug}").get_data(as_text=True)
+c.post(f"/admin/comments/{row['id']}/delete", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM comments")["n"] == 0
 
 # too many wrong passwords locks the form, even with the right one (stored in the database, not in memory)
 for _ in range(8):

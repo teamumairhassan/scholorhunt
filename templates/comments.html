@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Comments - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Comments ({{ comments|length }})</h2>
+  <p class="hint">{{ waiting }} waiting for a reply. Your reply shows publicly under the comment. To answer by email as well, use the Email button.</p>
+  {% for c in comments %}
+  <div class="c-admin">
+    <div class="info">
+      <b>{{ c.name }}</b> · <a href="mailto:{{ c.email }}">{{ c.email }}</a>{% if c.website %} · <a href="{{ c.website }}" target="_blank" rel="noopener noreferrer">{{ c.website }}</a>{% endif %}
+      <small>{{ c.created_at|nicedate }} · on <a href="{{ url_for('article', slug=c.slug) }}#comments">{{ c.title }}</a></small>
+      <p>{{ c.body }}</p>
+    </div>
+    <form method="post" action="{{ url_for('comment_reply', cid=c.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <textarea name="reply" rows="3" maxlength="3000" placeholder="Write a reply">{{ c.reply }}</textarea>
+      <button class="mini">{{ 'Update reply' if c.reply else 'Reply' }}</button>
+      <a class="mini" href="mailto:{{ c.email }}?subject={{ ('Re: your comment on ' ~ c.title)|urlencode }}&body={{ (c.reply or '')|urlencode }}">Email</a>
+    </form>
+    <form method="post" action="{{ url_for('comment_delete', cid=c.id) }}" onsubmit="return confirm('Delete this comment?')">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Delete</button>
+    </form>
+  </div>
+  {% else %}<p class="empty">No comments yet.</p>{% endfor %}
+</div>
+{% endblock %}
