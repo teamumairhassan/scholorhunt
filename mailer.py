@@ -57,7 +57,7 @@ def build(post, categories, base_url, to_email, secret):
     e = html.escape
     post_url = f"{base_url}/post/{post['slug']}"
     unsub = f"{base_url}/unsubscribe?e={quote(to_email)}&t={unsubscribe_token(secret, to_email)}"
-    image = f"{base_url}/media/{quote(post['social_image'])}"
+    image = f"{base_url}/media/{quote(post['thumb'])}"
     category = categories.get(post["category"], post["category"])
     d = datetime.fromisoformat(post["published_at"] or post["created_at"])
     when = f"{d:%B} {d.day}, {d.year}"
@@ -69,7 +69,10 @@ def build(post, categories, base_url, to_email, secret):
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;">
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:6px;font-family:Arial,Helvetica,sans-serif;color:#222222;">
-<tr><td style="padding:22px 30px 6px;">
+<tr><td style="padding:14px 30px 0;font-size:12px;line-height:18px;color:#777777;">
+  Tip: if this landed in Promotions, drag it to your Primary tab so you never miss a scholarship.
+</td></tr>
+<tr><td style="padding:14px 30px 6px;">
   <a href="{e(base_url)}" style="font-size:20px;font-weight:bold;color:{BRAND};text-decoration:none;">ScholarHunt</a>
 </td></tr>
 <tr><td style="padding:14px 30px 0;">
@@ -77,7 +80,7 @@ def build(post, categories, base_url, to_email, secret):
 </td></tr>
 <tr><td style="padding:10px 30px 0;font-size:14px;color:#555555;">{e(category)} &middot; {e(when)}</td></tr>
 <tr><td style="padding:18px 30px 0;">
-  <a href="{e(post_url)}"><img src="{e(image)}" alt="{e(post['title'])}" width="540" style="display:block;width:100%;max-width:540px;height:auto;border:0;"></a>
+  <a href="{e(post_url)}"><img src="{e(image)}" alt="{e(post['title'])}" width="420" style="display:block;width:100%;max-width:420px;height:auto;border:0;border-radius:4px;"></a>
 </td></tr>
 <tr><td style="padding:18px 30px 0;font-size:15px;line-height:24px;color:#333333;">{e(summary)}</td></tr>
 <tr><td style="padding:24px 30px 0;">
@@ -91,7 +94,7 @@ def build(post, categories, base_url, to_email, secret):
 </td></tr>
 </table>
 </td></tr></table></body></html>"""
-    text = (f"{post['title']}\n{category} - {when}\n\n{summary}\n\nRead more: {post_url}\n"
+    text = (f"Tip: if this landed in Promotions, drag it to your Primary tab.\n\n{post['title']}\n{category} - {when}\n\n{summary}\n\nRead more: {post_url}\n"
             f"Comment: {post_url}#comments\n\nReply to this email if you have a question.\n"
             f"Unsubscribe: {unsub}\n")
     return subject, body, text, unsub
