@@ -271,9 +271,57 @@ def nicedate(iso):
     return f"{d:%B} {d.day}, {d.year}"
 
 
+DEFAULT_DESC = ("ScholarHunt shares scholarships, fellowships, exchange programs, internships, summer schools and "
+                "conferences from around the world, with deadlines and how to apply.")
+
+
+def site_url():
+    """The address of the website: the one saved in Admin > Settings, otherwise the one being visited."""
+    try:
+        saved = get_setting(db(), "public_url").rstrip("/")
+    except Exception:
+        saved = ""
+    return saved or request.url_root.rstrip("/")
+
+
+def jsonld(data):
+    """JSON for a <script type=application/ld+json> tag (safe to print as it is)."""
+    return Markup(json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
+
+
+@app.after_request
+def robots_header(resp):
+    """Keep admin, forms and search results out of Google (no visible change for visitors)."""
+    path = request.path
+    if path.startswith(("/admin", "/unsubscribe", "/confirm", "/subscribe", "/api/", "/mcp", "/oauth", "/share")) \
+            or (path == "/" and request.args.get("q")):
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return resp
+
+
+@app.get("/robots.txt")
+def robots_txt():
+    body = f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: {site_url()}/sitemap.xml\n"
+    return Response(body, mimetype="text/plain")
+
+
+@app.get("/sitemap.xml")
+def sitemap_xml():
+    base = site_url()
+    urls = [(base + "/", None)] + [(f"{base}/category/{slug}", None) for slug in CATEGORIES] \
+        + [(f"{base}/page/{slug}", None) for slug in PAGES]
+    for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
+                          "ORDER BY published_at DESC LIMIT 5000").fetchall():
+        urls.append((f"{base}/post/{r['slug']}", (r["published_at"] or "")[:10] or None))
+    rows = "".join(f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>" for u, d in urls)
+    xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>'
+    return Response(xml, mimetype="application/xml")
+
+
 @app.context_processor
 def inject():
-    return {"CATEGORIES": CATEGORIES, "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year}
+    return {"CATEGORIES": CATEGORIES, "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year,
+            "SITE": site_url(), "CANONICAL": site_url() + request.path, "DEFAULT_DESC": DEFAULT_DESC}
 
 
 # ---------------------------------------------------------------- public site
@@ -304,8 +352,19 @@ def listing(heading, category=None):
             posts, more_posts = published(slug, None, 0, PER_SECTION)
             if posts:
                 sections.append({"slug": slug, "name": name, "posts": posts, "more": more_posts})
+    data = None
+    if not category and not query:  # home page: tell Google who the site is
+        base, con = site_url(), db()
+        same = [u for k, _, _, _ in SOCIALS if (u := get_setting(con, "social_" + k))]  # only links saved in Admin
+        data = jsonld([
+            {"@context": "https://schema.org", "@type": "WebSite", "name": "ScholarHunt", "alternateName": "Scholar Hunt",
+             "url": base + "/", "potentialAction": {"@type": "SearchAction", "target": base + "/?q={search_term_string}",
+                                                     "query-input": "required name=search_term_string"}},
+            {"@context": "https://schema.org", "@type": "Organization", "name": "ScholarHunt", "url": base + "/",
+             "logo": base + url_for("static", filename="logo-full.png"), "sameAs": same,
+             "founder": {"@type": "Person", "name": "Engr. Umair Hassan"}}])
     return render_template("list.html", posts=rows, more=more, heading=heading, active=category or "latest", q=query,
-                           socials=social_links(), sections=sections)
+                           socials=social_links(), sections=sections, jsonld=data)
 
 
 SOCIAL_DEFAULTS = {  # placeholder links, used until you save real ones in Admin > Settings
@@ -360,8 +419,18 @@ def article(slug):
                             "ORDER BY published_at DESC, id DESC LIMIT ?", (*have, 3 - len(related))).fetchall()
         related = list(related) + list(more)
     comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
+    base = site_url()
+    image = f"{base}/media/{post['thumb']}"
+    desc = mailer.excerpt(post["content_html"], 155)
+    data = jsonld({"@context": "https://schema.org", "@type": "Article", "headline": post["title"][:110],
+                   "description": desc, "image": [image], "mainEntityOfPage": f"{base}/post/{post['slug']}",
+                   "datePublished": post["published_at"] or post["created_at"],
+                   "author": {"@type": "Person", "name": "Engr. Umair Hassan"},
+                   "publisher": {"@type": "Organization", "name": "ScholarHunt",
+                                 "logo": {"@type": "ImageObject", "url": base + url_for("static", filename="logo-full.png")}}})
     return render_template("article.html", post=post, recent=recent, related=related, active=post["category"],
-                           socials=social_links()[:7], comments=comments)
+                           socials=social_links()[:7], comments=comments, meta_description=desc, og_type="article",
+                           og_title=post["title"], og_image=image, jsonld=data)
 
 
 @app.post("/post/<slug>/comment")

@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}ScholarHunt{% endblock %}</title>
+<meta name="description" content="{{ meta_description or DEFAULT_DESC }}">
+<link rel="canonical" href="{{ CANONICAL }}">
+<meta property="og:site_name" content="ScholarHunt">
+<meta property="og:type" content="{{ og_type or 'website' }}">
+<meta property="og:url" content="{{ CANONICAL }}">
+<meta property="og:title" content="{{ og_title or 'ScholarHunt' }}">
+<meta property="og:description" content="{{ meta_description or DEFAULT_DESC }}">
+<meta property="og:image" content="{{ og_image or SITE ~ url_for('static', filename='logo-full.png') }}">
+<meta name="twitter:card" content="summary_large_image">
+{% if jsonld %}<script type="application/ld+json">{{ jsonld }}</script>{% endif %}
 <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 {% block head %}{% endblock %}

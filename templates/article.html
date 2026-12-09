@@ -1,9 +1,5 @@
 {% extends "base.html" %}
 {% block title %}{{ post.title }} - ScholarHunt{% endblock %}
-{% block head %}
-<meta property="og:title" content="{{ post.title }}">
-<meta property="og:image" content="{{ url_for('media', name=post.thumb, _external=True) }}">
-{% endblock %}
 {% block body %}
 <div class="article-layout">
   <article class="article">

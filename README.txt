@@ -42,6 +42,12 @@ SOCIAL MEDIA TEXT
 - YouTube and WhatsApp are skipped. Reddit, Discord, Pinterest and Snapchat may need
   extra settings that this app does not ask for (Pinterest uses your first board).
 
+SEARCH ENGINES (nothing visible changes)
+The page head carries a description, canonical link, social preview tags and structured data (WebSite,
+Organization, Article). /sitemap.xml lists every published post and /robots.txt points to it. Admin, forms and
+search results are marked noindex. Fill in "Public website address" in Admin > Settings so links use your domain.
+Only social links you saved in Admin > Settings go into the structured data, never the placeholder ones.
+
 EMAILING SUBSCRIBERS (Resend)
 Every time a post is published (queue, "Publish now" or the Gemini connector) all subscribers get one email
 with a short excerpt, a link to the post and a personal unsubscribe link.

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ heading }} - ScholarHunt{% endblock %}
+{% block title %}{% if active == 'latest' and not q %}ScholarHunt: Scholarships, Fellowships, Internships &amp; Conferences{% else %}{{ heading }} - ScholarHunt{% endif %}{% endblock %}
 {% block body %}
 {% include "_social.html" %}
 <h1 class="section-title">{{ heading }}</h1>

@@ -528,6 +528,21 @@ new_post("Quiet Post", "now")
 assert len(MAILS) == 2
 del os.environ["RESEND_API_KEY"]
 
+# invisible SEO: description, canonical, structured data, sitemap, robots, noindex for private pages
+home = pc.get("/").get_data(as_text=True)
+assert '<meta name="description"' in home and 'rel="canonical" href="https://example.test/"' in home
+assert '"@type": "WebSite"' in home and '"SearchAction"' in home and "<title>ScholarHunt: Scholarships" in home
+assert "scholarhunt" not in _re.search(r'"sameAs": \[(.*?)\]', home).group(1)  # placeholder social links never go in
+art = pc.get(f"/post/{slug}").get_data(as_text=True)
+assert 'property="og:type" content="article"' in art and '"@type": "Article"' in art and 'og:description' in art
+assert art.count('property="og:title"') == 1 and art.count('property="og:image"') == 1
+rb = pc.get("/robots.txt")
+assert rb.mimetype == "text/plain" and "Sitemap: https://example.test/sitemap.xml" in rb.get_data(as_text=True)
+sm = pc.get("/sitemap.xml").get_data(as_text=True)
+assert "https://example.test/post/" in sm and "/category/internships" in sm and "sample-" not in sm and "/admin" not in sm
+assert "noindex" in pc.get("/subscribe").headers.get("X-Robots-Tag", "") and "noindex" in pc.get("/?q=abc").headers.get("X-Robots-Tag", "")
+assert "X-Robots-Tag" not in pc.get("/").headers
+
 # too many wrong passwords locks the form, even with the right one (stored in the database, not in memory)
 for _ in range(8):
     c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "bad"})
