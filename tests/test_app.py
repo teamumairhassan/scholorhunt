@@ -486,9 +486,9 @@ assert "Emailed 3 subscriber(s)." in r.get_data(as_text=True), _re.findall(r"Pub
 path, auth, items = MAILS[-1]
 assert path == "/emails/batch" and auth == "Bearer re_test" and len(items) == 3
 m = items[0]
-assert m["from"] == "ScholarHunt <admin@scholarhunt.site>" and m["to"] == ["a@example.com"]
+assert m["from"] == "Umair from ScholarHunt <admin@scholarhunt.site>" and m["to"] == ["a@example.com"]
 assert m["subject"] == "Mail Test Scholarship" and "Fully funded PhD in Geneva" in m["html"]
-assert "https://example.test/post/" in m["html"] and "Read More" in m["html"] and "#comments" in m["html"]
+assert "https://example.test/post/" in m["html"] and "<img" not in m["html"] and "<button" not in m["html"]
 unsub = _re.search(r"https://example.test(/unsubscribe\?e=[^\"<>]+)", m["html"]).group(1).replace("&amp;", "&")
 assert "List-Unsubscribe" in m["headers"] and "script" not in m["html"].lower()
 # the same post is never emailed twice automatically, and the button only finishes what is missing

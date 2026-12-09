@@ -10,17 +10,14 @@ import html
 import os
 import re
 import time
-from datetime import datetime
 from urllib.parse import quote
 
 import requests
 
 BASE = os.environ.get("RESEND_BASE_URL", "https://api.resend.com")
-DEFAULT_FROM = "ScholarHunt <admin@scholarhunt.site>"
+DEFAULT_FROM = "Umair from ScholarHunt <admin@scholarhunt.site>"
 BATCH = 100          # Resend accepts up to 100 mails per batch call
 TIME_BUDGET = 40     # seconds; Vercel stops a request at 60. Unsent people are picked up by "Email subscribers".
-BRAND = "#0f2a5c"
-ACCENT = "#1d4ed8"
 
 
 class MailError(Exception):
@@ -53,50 +50,36 @@ def excerpt(content_html, limit=300):
 
 
 def build(post, categories, base_url, to_email, secret):
-    """Return (subject, html, text, unsubscribe_url) for one recipient."""
+    """Return (subject, html, text, unsubscribe_url) for one recipient.
+
+    Deliberately plain, like a short personal note: no images, no buttons, few links. Gmail files mail that
+    looks like an advertisement under Promotions; mail that looks like a note from a person stays in Primary.
+    """
     e = html.escape
     post_url = f"{base_url}/post/{post['slug']}"
     unsub = f"{base_url}/unsubscribe?e={quote(to_email)}&t={unsubscribe_token(secret, to_email)}"
-    image = f"{base_url}/media/{quote(post['thumb'])}"
-    category = categories.get(post["category"], post["category"])
-    d = datetime.fromisoformat(post["published_at"] or post["created_at"])
-    when = f"{d:%B} {d.day}, {d.year}"
-    summary = excerpt(post["content_html"])
-    subject = post["title"]
+    summary = excerpt(post["content_html"], 220)
+    title = post["title"]
+    subject = title
+    font = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:23px;color:#222222;"
     body = f"""<!doctype html>
-<html><body style="margin:0;padding:0;background:#f3f4f6;">
-<span style="display:none;max-height:0;overflow:hidden;opacity:0;">{e(summary[:120])}</span>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;">
-<tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:6px;font-family:Arial,Helvetica,sans-serif;color:#222222;">
-<tr><td style="padding:14px 30px 0;font-size:12px;line-height:18px;color:#777777;">
-  Tip: if this landed in Promotions, drag it to your Primary tab so you never miss a scholarship.
-</td></tr>
-<tr><td style="padding:14px 30px 6px;">
-  <a href="{e(base_url)}" style="font-size:20px;font-weight:bold;color:{BRAND};text-decoration:none;">ScholarHunt</a>
-</td></tr>
-<tr><td style="padding:14px 30px 0;">
-  <a href="{e(post_url)}" style="font-size:26px;line-height:32px;font-weight:bold;color:#222222;text-decoration:none;">{e(post['title'])}</a>
-</td></tr>
-<tr><td style="padding:10px 30px 0;font-size:14px;color:#555555;">{e(category)} &middot; {e(when)}</td></tr>
-<tr><td style="padding:18px 30px 0;">
-  <a href="{e(post_url)}"><img src="{e(image)}" alt="{e(post['title'])}" width="420" style="display:block;width:100%;max-width:420px;height:auto;border:0;border-radius:4px;"></a>
-</td></tr>
-<tr><td style="padding:18px 30px 0;font-size:15px;line-height:24px;color:#333333;">{e(summary)}</td></tr>
-<tr><td style="padding:24px 30px 0;">
-  <a href="{e(post_url)}" style="display:inline-block;background:{ACCENT};color:#ffffff;font-weight:bold;font-size:15px;text-decoration:none;padding:14px 26px;border-radius:4px;">Read More</a>
-  <a href="{e(post_url)}#comments" style="display:inline-block;margin-left:22px;font-size:15px;color:{ACCENT};">Comment</a>
-</td></tr>
-<tr><td style="padding:26px 30px 24px;font-size:12px;line-height:18px;color:#777777;border-top:0;">
-  You can also reply to this email if you have a question.<br>
-  You are receiving this because you subscribed on ScholarHunt.
-  <a href="{e(unsub)}" style="color:#777777;">Unsubscribe</a>
-</td></tr>
-</table>
-</td></tr></table></body></html>"""
-    text = (f"Tip: if this landed in Promotions, drag it to your Primary tab.\n\n{post['title']}\n{category} - {when}\n\n{summary}\n\nRead more: {post_url}\n"
-            f"Comment: {post_url}#comments\n\nReply to this email if you have a question.\n"
-            f"Unsubscribe: {unsub}\n")
+<html><body style="margin:0;padding:16px;background:#ffffff;{font}">
+<div style="max-width:560px;{font}">
+<p style="margin:0 0 16px;">Hi,</p>
+<p style="margin:0 0 16px;">A new opportunity was just posted on ScholarHunt:</p>
+<p style="margin:0 0 16px;"><a href="{e(post_url)}" style="color:#1a0dab;font-weight:bold;">{e(title)}</a></p>
+<p style="margin:0 0 16px;">{e(summary)}</p>
+<p style="margin:0 0 16px;">You can read the full details and how to apply here:<br><a href="{e(post_url)}" style="color:#1a0dab;">{e(post_url)}</a></p>
+<p style="margin:0 0 16px;">If you have a question, just reply to this email.</p>
+<p style="margin:0 0 24px;">Umair<br>ScholarHunt</p>
+<p style="margin:0 0 8px;font-size:13px;line-height:20px;color:#666666;">P.S. If this email landed in Promotions, please drag it to your Primary tab so you do not miss the next one.</p>
+<p style="margin:0;font-size:12px;line-height:18px;color:#888888;">You get this because you subscribed on ScholarHunt. <a href="{e(unsub)}" style="color:#888888;">Unsubscribe</a></p>
+</div></body></html>"""
+    text = (f"Hi,\n\nA new opportunity was just posted on ScholarHunt:\n\n{title}\n\n{summary}\n\n"
+            f"You can read the full details and how to apply here:\n{post_url}\n\n"
+            f"If you have a question, just reply to this email.\n\nUmair\nScholarHunt\n\n"
+            f"P.S. If this email landed in Promotions, please drag it to your Primary tab so you do not miss the next one.\n\n"
+            f"You get this because you subscribed on ScholarHunt. Unsubscribe: {unsub}\n")
     return subject, body, text, unsub
 
 

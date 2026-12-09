@@ -44,9 +44,9 @@ SOCIAL MEDIA TEXT
 
 EMAILING SUBSCRIBERS (Resend)
 Every time a post is published (queue, "Publish now" or the Gemini connector) all subscribers get one email
-with the picture, a short excerpt, a Read More button and a personal unsubscribe link.
+with a short excerpt, a link to the post and a personal unsubscribe link.
 Setup: RESEND_API_KEY in Vercel (Environment Variables), a domain verified in Resend, and the public website
-address filled in under Admin > Settings. Mails are sent from "ScholarHunt <admin@scholarhunt.site>"; set
+address filled in under Admin > Settings. Mails are sent from "Umair from ScholarHunt <admin@scholarhunt.site>"; set
 MAIL_FROM in Vercel to change that. Replies go to the Contact email in Settings (or to the sender).
 Admin > Settings has a "Send test email" button and a switch to turn emailing off. On a published post,
 "Email subscribers" sends it to anyone who has not received it yet (for example after an interrupted send).
