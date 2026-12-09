@@ -490,11 +490,11 @@ del MAILS[:]
 r = pc.post("/subscribe", data={"csrf": tok, "email": "new@example.com"}, follow_redirects=True)
 assert "You&#39;ve got mail!" in r.get_data(as_text=True) or "You've got mail!" in r.get_data(as_text=True)
 assert len(MAILS) == 1 and MAILS[-1][0] == "/emails" and MAILS[-1][2]["to"] == ["new@example.com"]
-assert "Confirm email" in MAILS[-1][2]["html"]
+assert "html" not in MAILS[-1][2] and "/confirm?e=" in MAILS[-1][2]["text"]
 assert one("SELECT confirmed_at FROM subscribers WHERE email='new@example.com'")["confirmed_at"] is None
 pc.post("/subscribe", data={"csrf": tok, "email": "new@example.com"})
 assert len(MAILS) == 1  # no second confirmation mail within 5 minutes
-link = _re.search(r"https://example.test(/confirm\?e=[^\"<>\s]+)", MAILS[-1][2]["html"]).group(1).replace("&amp;", "&")
+link = _re.search(r"https://example.test(/confirm\?e=\S+)", MAILS[-1][2]["text"]).group(1)
 assert pc.get("/confirm?e=new@example.com&t=bad").status_code == 404
 assert "is confirmed" in pc.get(link).get_data(as_text=True)
 assert one("SELECT confirmed_at FROM subscribers WHERE email='new@example.com'")["confirmed_at"] is not None
@@ -506,10 +506,11 @@ assert path == "/emails/batch" and auth == "Bearer re_test" and len(items) == 4
 assert "pending@example.com" not in [i["to"][0] for i in items]
 m = [i for i in items if i["to"] == ["a@example.com"]][0]
 assert m["from"] == "Umair from ScholarHunt <admin@scholarhunt.site>" and m["to"] == ["a@example.com"]
-assert m["subject"] == "Mail Test Scholarship" and "Fully funded PhD in Geneva" in m["html"]
-assert "https://example.test/post/" in m["html"] and "/media/" in m["html"] and "<button" not in m["html"]
-unsub = _re.search(r"https://example.test(/unsubscribe\?e=[^\"<>]+)", m["html"]).group(1).replace("&amp;", "&")
-assert "List-Unsubscribe" in m["headers"] and "script" not in m["html"].lower()
+assert m["subject"] == "Mail Test Scholarship" and "Fully funded PhD in Geneva" in m["text"]
+assert "html" not in m and "headers" not in m and "https://example.test/post/" in m["text"]  # plain text note
+unsub = _re.search(r"https://example.test(/unsubscribe\?e=\S+)", m["text"]).group(1)
+rich = A.mailer.build(dict(one("SELECT * FROM posts WHERE id=?", mail_id)), A.CATEGORIES, "https://example.test", "a@example.com", "s", "rich")
+assert "/media/" in rich[1] and "script" not in rich[1].lower()
 # the same post is never emailed twice automatically, and the button only finishes what is missing
 c.post(f"/admin/post/{mail_id}/email", data={"csrf": token()})
 assert len(MAILS) == 1

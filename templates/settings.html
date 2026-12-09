@@ -32,6 +32,9 @@
     <label>Public website address (adds the article link to social posts)<input name="public_url" value="{{ public_url }}" placeholder="https://your-domain.com"></label>
     <label>Contact email (also where replies to subscriber emails go)<input type="email" name="contact_email" value="{{ contact_email }}"></label>
     <label class="chk"><input type="checkbox" name="email_on_publish" value="1" {{ 'checked' if email_on_publish }}> Email subscribers when a post is published</label>
+    <label>Email style
+      <select name="email_style"><option value="plain" {{ 'selected' if email_style!='rich' }}>Plain text note (best chance to reach the inbox)</option>
+      <option value="rich" {{ 'selected' if email_style=='rich' }}>With thumbnail image and links (often lands in Promotions)</option></select></label>
     <label>TikTok posting
       <select name="tiktok_privacy"><option value="">Do not post to TikTok</option>
       {% for l in levels %}<option value="{{ l }}" {{ 'selected' if l==tiktok_privacy }}>{{ l.replace('_',' ').title() }}</option>{% endfor %}</select></label>

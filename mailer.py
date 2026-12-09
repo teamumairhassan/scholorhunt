@@ -49,7 +49,7 @@ def excerpt(content_html, limit=300):
     return text[:limit].rsplit(" ", 1)[0].rstrip(".,;:!?-") + " […]"
 
 
-def build(post, categories, base_url, to_email, secret):
+def build(post, categories, base_url, to_email, secret, style="plain"):
     """Return (subject, html, text, unsubscribe_url) for one recipient.
 
     Deliberately plain, like a short personal note: no images, no buttons, few links. Gmail files mail that
@@ -59,6 +59,13 @@ def build(post, categories, base_url, to_email, secret):
     post_url = f"{base_url}/post/{post['slug']}"
     unsub = f"{base_url}/unsubscribe?e={quote(to_email)}&t={unsubscribe_token(secret, to_email)}"
     summary = excerpt(post["content_html"], 220)
+    if style != "rich":  # plain text only: no HTML, no image, no unsubscribe header: reads like a personal mail
+        text = (f"Hi,\n\nNew on ScholarHunt: {post['title']}\n\n{summary}\n\n"
+                f"Details and how to apply:\n{post_url}\n\n"
+                f"Reply to this email if you have any question.\n\nUmair\nScholarHunt\n\n"
+                f"P.S. If this landed in Promotions, please move it to Primary so you do not miss the next one.\n\n"
+                f"--\nTo stop these emails: {unsub}\n")
+        return post["title"], None, text, unsub
     image = f"{base_url}/media/{quote(post['thumb'])}"
     title = post["title"]
     subject = title
@@ -85,10 +92,16 @@ def build(post, categories, base_url, to_email, secret):
     return subject, body, text, unsub
 
 
-def build_confirm(base_url, to_email, secret):
+def build_confirm(base_url, to_email, secret, style="plain"):
     """The 'please confirm your subscription' mail. Returns (subject, html, text)."""
     e = html.escape
     link = f"{base_url}/confirm?e={quote(to_email)}&t={unsubscribe_token(secret, 'confirm:' + to_email)}"
+    if style != "rich":
+        text = (f"Hi,\n\nThanks for subscribing to ScholarHunt. Please confirm your email address with this link, "
+                f"then we will email you new scholarships, internships and opportunities:\n\n{link}\n\n"
+                f"You can reply to this email with a short hello. It helps our emails reach your inbox.\n\n"
+                f"If you did not ask for this, ignore this email and you will not be subscribed.\n\nUmair\nScholarHunt\n")
+        return "Please confirm your email for ScholarHunt", None, text
     font = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;color:#222222;"
     body = f"""<!doctype html>
 <html><body style="margin:0;padding:16px;background:#ffffff;{font}">
@@ -109,9 +122,11 @@ def build_confirm(base_url, to_email, secret):
     return "Confirm your subscription to ScholarHunt", body, text
 
 
-def send_confirmation(base_url, to_email, secret, reply_to=None):
-    subject, body, text = build_confirm(base_url, to_email, secret)
-    payload = {"from": sender(), "to": [to_email], "subject": subject, "html": body, "text": text}
+def send_confirmation(base_url, to_email, secret, reply_to=None, style="plain"):
+    subject, body, text = build_confirm(base_url, to_email, secret, style)
+    payload = {"from": sender(), "to": [to_email], "subject": subject, "text": text}
+    if body:
+        payload["html"] = body
     if reply_to:
         payload["reply_to"] = reply_to
     _post("/emails", payload)
@@ -132,17 +147,24 @@ def _post(path, payload, idem=None):
     return r.json()
 
 
-def send_one(post, categories, base_url, to_email, secret, reply_to=None):
-    """Send a single mail (used for the admin 'Send test email' button)."""
-    subject, body, text, unsub = build(post, categories, base_url, to_email, secret)
-    payload = {"from": sender(), "to": [to_email], "subject": subject, "html": body, "text": text,
-               "headers": {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}}
+def _item(post, categories, base_url, to, secret, reply_to, style):
+    subject, body, text, unsub = build(post, categories, base_url, to, secret, style)
+    item = {"from": sender(), "to": [to], "subject": subject, "text": text}
+    if body:  # the rich version is HTML and carries the one-click unsubscribe header
+        item["html"] = body
+        item["headers"] = {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
     if reply_to:
-        payload["reply_to"] = reply_to
+        item["reply_to"] = reply_to
+    return item
+
+
+def send_one(post, categories, base_url, to_email, secret, reply_to=None, style="plain"):
+    """Send a single mail (used for the admin 'Send test email' button)."""
+    payload = _item(post, categories, base_url, to_email, secret, reply_to, style)
     _post("/emails", payload)
 
 
-def send_post(post, categories, base_url, recipients, secret, reply_to=None, done=None):
+def send_post(post, categories, base_url, recipients, secret, reply_to=None, done=None, style="plain"):
     """Mail one post to many people, 100 per call. done(emails) is called after each successful call.
 
     Returns (sent, left_over, error). Stops early on an error or when the time budget is used up.
@@ -152,14 +174,7 @@ def send_post(post, categories, base_url, recipients, secret, reply_to=None, don
         chunk = recipients[i:i + BATCH]
         if i and time.time() - started > TIME_BUDGET:
             return sent, len(recipients) - sent, None
-        items = []
-        for to in chunk:
-            subject, body, text, unsub = build(post, categories, base_url, to, secret)
-            item = {"from": sender(), "to": [to], "subject": subject, "html": body, "text": text,
-                    "headers": {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}}
-            if reply_to:
-                item["reply_to"] = reply_to
-            items.append(item)
+        items = [_item(post, categories, base_url, to, secret, reply_to, style) for to in chunk]
         idem = "scholarhunt-%s-%s" % (post["id"], hashlib.sha1("|".join(chunk).encode()).hexdigest()[:20])
         try:
             _post("/emails/batch", items, idem)
