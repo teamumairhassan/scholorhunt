@@ -24,8 +24,8 @@
   </div></nav>
 </header>
 <main class="wrap">
-  {% set subscribed = [] %}
-  {% for cat, m in get_flashed_messages(with_categories=true) %}{% if cat == 'subscribed' %}{% if subscribed.append(m) %}{% endif %}{% else %}<p class="flash">{{ m }}</p>{% endif %}{% endfor %}
+  {% set subscribed = [] %}{% set confirming = [] %}
+  {% for cat, m in get_flashed_messages(with_categories=true) %}{% if cat == 'subscribed' %}{% if subscribed.append(m) %}{% endif %}{% elif cat == 'confirm' %}{% if confirming.append(m) %}{% endif %}{% else %}<p class="flash">{{ m }}</p>{% endif %}{% endfor %}
   {% block body %}{% endblock %}
 </main>
 <section class="disclaimer"><div class="wrap">
@@ -46,15 +46,20 @@
 (function(){var b=document.getElementById('menuBtn'),n=document.getElementById('nav');if(!b)return;
 b.addEventListener('click',function(){var o=n.classList.toggle('open');b.setAttribute('aria-expanded',o)});})();
 </script>
-{% if subscribed %}
+{% if subscribed or confirming %}
 <div class="sub-modal" id="subModal" role="dialog" aria-modal="true" aria-labelledby="subTitle">
   <div class="sub-card">
     <button class="sub-x" type="button" id="subClose" aria-label="Close">&times;</button>
     <div class="sub-badge"><svg viewBox="0 0 52 52" width="52" height="52" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path class="sub-tick" d="M14 27l8 8 16-17"/></svg></div>
+    {% if confirming %}
+    <h2 id="subTitle">You've got mail!</h2>
+    <p>We sent a confirmation link to<br><b>{{ confirming[0] }}</b>.</p>
+    <p>Check your inbox (or the Promotions and Spam tabs) and click <b>Confirm email</b> to finish subscribing to ScholarHunt.</p>
+    {% else %}
     <h2 id="subTitle">You're subscribed!</h2>
     <p>Thank you for joining ScholarHunt. We'll send new scholarships, internships and opportunities to<br><b>{{ subscribed[0] }}</b></p>
-    <p><small>Tip: if our emails land in Promotions, drag one to your Primary tab so you never miss a scholarship.</small></p>
-    <button class="btn gold" type="button" id="subOk">Continue exploring</button>
+    {% endif %}
+    <button class="btn gold" type="button" id="subOk">{{ "Got it" if confirming else "Continue exploring" }}</button>
   </div>
 </div>
 <script>

@@ -471,7 +471,8 @@ assert one("SELECT COUNT(*) n FROM comments")["n"] == 0
 import re as _re
 con = A.connect()
 for em in ("a@example.com", "b@example.com"):
-    con.execute("INSERT INTO subscribers VALUES(?,?) ON CONFLICT DO NOTHING", (em, "2026-01-01T00:00:00+00:00"))
+    con.execute("INSERT INTO subscribers(email, created_at, confirmed_at) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+                (em, "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"))
 con.commit()
 con.close()
 r = c.post("/admin/new", data={"csrf": token(), "title": "Mail Test Scholarship", "category": "phd-scholarships",
@@ -481,14 +482,32 @@ mail_id = one("SELECT id FROM posts WHERE title='Mail Test Scholarship'")["id"]
 del MAILS[:]
 os.environ["RESEND_API_KEY"] = "re_test"
 con = A.connect(); A.set_setting(con, "public_url", "https://example.test"); con.commit(); con.close()
+# double opt-in: a new address only joins after clicking the link in the confirmation mail
+con = A.connect()
+con.execute("INSERT INTO subscribers(email, created_at) VALUES('pending@example.com','2026-01-01T00:00:00+00:00')")
+con.commit(); con.close()
+del MAILS[:]
+r = pc.post("/subscribe", data={"csrf": tok, "email": "new@example.com"}, follow_redirects=True)
+assert "You&#39;ve got mail!" in r.get_data(as_text=True) or "You've got mail!" in r.get_data(as_text=True)
+assert len(MAILS) == 1 and MAILS[-1][0] == "/emails" and MAILS[-1][2]["to"] == ["new@example.com"]
+assert "Confirm email" in MAILS[-1][2]["html"]
+assert one("SELECT confirmed_at FROM subscribers WHERE email='new@example.com'")["confirmed_at"] is None
+pc.post("/subscribe", data={"csrf": tok, "email": "new@example.com"})
+assert len(MAILS) == 1  # no second confirmation mail within 5 minutes
+link = _re.search(r"https://example.test(/confirm\?e=[^\"<>\s]+)", MAILS[-1][2]["html"]).group(1).replace("&amp;", "&")
+assert pc.get("/confirm?e=new@example.com&t=bad").status_code == 404
+assert "is confirmed" in pc.get(link).get_data(as_text=True)
+assert one("SELECT confirmed_at FROM subscribers WHERE email='new@example.com'")["confirmed_at"] is not None
+del MAILS[:]
 r = c.post(f"/admin/post/{mail_id}/now", data={"csrf": token()}, follow_redirects=True)
-assert "Emailed 3 subscriber(s)." in r.get_data(as_text=True), _re.findall(r"Published[^<]*", r.get_data(as_text=True))
+assert "Emailed 4 subscriber(s)." in r.get_data(as_text=True), _re.findall(r"Published[^<]*", r.get_data(as_text=True))
 path, auth, items = MAILS[-1]
-assert path == "/emails/batch" and auth == "Bearer re_test" and len(items) == 3
-m = items[0]
+assert path == "/emails/batch" and auth == "Bearer re_test" and len(items) == 4
+assert "pending@example.com" not in [i["to"][0] for i in items]
+m = [i for i in items if i["to"] == ["a@example.com"]][0]
 assert m["from"] == "Umair from ScholarHunt <admin@scholarhunt.site>" and m["to"] == ["a@example.com"]
 assert m["subject"] == "Mail Test Scholarship" and "Fully funded PhD in Geneva" in m["html"]
-assert "https://example.test/post/" in m["html"] and "<img" not in m["html"] and "<button" not in m["html"]
+assert "https://example.test/post/" in m["html"] and "/media/" in m["html"] and "<button" not in m["html"]
 unsub = _re.search(r"https://example.test(/unsubscribe\?e=[^\"<>]+)", m["html"]).group(1).replace("&amp;", "&")
 assert "List-Unsubscribe" in m["headers"] and "script" not in m["html"].lower()
 # the same post is never emailed twice automatically, and the button only finishes what is missing

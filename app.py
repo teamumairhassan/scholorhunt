@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS deliveries(
   post_id INTEGER NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
   zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
   PRIMARY KEY(post_id, key_id));
-CREATE TABLE IF NOT EXISTS subscribers(email TEXT PRIMARY KEY, created_at TEXT);
+CREATE TABLE IF NOT EXISTS subscribers(email TEXT PRIMARY KEY, created_at TEXT, confirmed_at TEXT, confirm_sent_at TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS media(name TEXT PRIMARY KEY, data {BLOB} NOT NULL);
 CREATE TABLE IF NOT EXISTS login_attempts(ip TEXT NOT NULL, ts BIGINT NOT NULL);
@@ -174,6 +174,14 @@ def migrate(con):
             con.execute(f"ALTER TABLE posts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             con.commit()
     try:
+        con.execute("SELECT confirmed_at FROM subscribers LIMIT 1")
+    except Exception:  # subscribers from before confirmation existed stay on the list
+        con.rollback()
+        con.execute("ALTER TABLE subscribers ADD COLUMN confirmed_at TEXT")
+        con.execute("ALTER TABLE subscribers ADD COLUMN confirm_sent_at TEXT")
+        con.execute("UPDATE subscribers SET confirmed_at=created_at WHERE confirmed_at IS NULL")
+        con.commit()
+    try:
         con.execute("SELECT emailed_at FROM posts LIMIT 1")
     except Exception:
         con.rollback()
@@ -235,7 +243,7 @@ def csrf_token():
     return session["csrf"]
 
 
-CSRF_EXEMPT = {"unsubscribe", "count_share", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
+CSRF_EXEMPT = {"unsubscribe", "confirm", "count_share", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
 
 
 @app.before_request
@@ -378,9 +386,9 @@ def post_comment(slug):
         return redirect(back)
     con.execute("INSERT INTO comments(post_id, name, email, website, body, created_at) VALUES(?,?,?,?,?,?)",
                 (post["id"], name, email, site, body, now_utc().isoformat()))
-    if f.get("notify"):
-        con.execute("INSERT INTO subscribers VALUES(?,?) ON CONFLICT DO NOTHING", (email, now_utc().isoformat()))
     con.commit()
+    if f.get("notify"):
+        add_subscriber(con, email)
     flash("Thank you, your comment is posted.")
     return redirect(back)
 
@@ -418,14 +426,62 @@ def _back_to_page():
     return url_for("subscribe")
 
 
+def add_subscriber(con, email):
+    """Put an address on the list. Returns 'confirmed', 'pending' (confirmation mail sent) or 'error'.
+
+    With Resend set up, a new address only joins after clicking the link in a confirmation mail
+    (double opt-in). Without it, addresses join straight away, as before."""
+    row = con.execute("SELECT confirmed_at, confirm_sent_at FROM subscribers WHERE email=?", (email,)).fetchone()
+    if row and row["confirmed_at"]:
+        return "confirmed"
+    now = now_utc()
+    base = public_base(con) or request.url_root.rstrip("/")
+    if not mailer.api_key():
+        con.execute("INSERT INTO subscribers(email, created_at, confirmed_at) VALUES(?,?,?) "
+                    "ON CONFLICT(email) DO UPDATE SET confirmed_at=excluded.confirmed_at",
+                    (email, now.isoformat(), now.isoformat()))
+        con.commit()
+        return "confirmed"
+    if not row:
+        con.execute("INSERT INTO subscribers(email, created_at) VALUES(?,?) ON CONFLICT DO NOTHING", (email, now.isoformat()))
+        con.commit()
+    recent = row and row["confirm_sent_at"] and now - datetime.fromisoformat(row["confirm_sent_at"]) < timedelta(minutes=5)
+    if not recent:  # at most one confirmation mail per address every 5 minutes
+        try:
+            mailer.send_confirmation(base, email, app.secret_key, get_setting(con, "contact_email") or None)
+        except Exception:
+            app.logger.exception("Confirmation email failed")
+            return "error"
+        con.execute("UPDATE subscribers SET confirm_sent_at=? WHERE email=?", (now.isoformat(), email))
+        con.commit()
+    return "pending"
+
+
+@app.get("/confirm")
+def confirm():
+    """Link inside the confirmation mail."""
+    email = request.args.get("e", "").strip().lower()
+    if not email or not mailer.valid_token(app.secret_key, "confirm:" + email, request.args.get("t", "")):
+        abort(404)
+    now = now_utc().isoformat()
+    db().execute("INSERT INTO subscribers(email, created_at, confirmed_at) VALUES(?,?,?) "
+                 "ON CONFLICT(email) DO UPDATE SET confirmed_at=COALESCE(subscribers.confirmed_at, excluded.confirmed_at)",
+                 (email, now, now))
+    db().commit()
+    return render_template("page.html", title="You are subscribed",
+                           text=f"Thank you! {email} is confirmed. We will email you new scholarships, internships and opportunities as we post them.")
+
+
 @app.route("/subscribe", methods=["GET", "POST"])
 def subscribe():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) and len(email) <= 200:
-            db().execute("INSERT INTO subscribers VALUES(?,?) ON CONFLICT DO NOTHING", (email, now_utc().isoformat()))
-            db().commit()
-            flash(email, "subscribed")
+            state = add_subscriber(db(), email)
+            if state == "error":
+                flash("We could not send the confirmation email right now. Please try again in a few minutes.")
+            else:
+                flash(email, "subscribed" if state == "confirmed" else "confirm")
         else:
             flash("Please enter a valid email address.")
         return redirect(_back_to_page())
@@ -559,7 +615,8 @@ def email_subscribers(con, post_id, force=False):
             if claimed.rowcount != 1:
                 return ""
         people = [r["email"] for r in con.execute(
-            "SELECT email FROM subscribers WHERE email NOT IN (SELECT email FROM email_log WHERE post_id=?) "
+            "SELECT email FROM subscribers WHERE confirmed_at IS NOT NULL AND email NOT IN "
+            "(SELECT email FROM email_log WHERE post_id=?) "
             "ORDER BY created_at", (post_id,)).fetchall()]
         if not people:
             return "No subscribers to email." if force else ""

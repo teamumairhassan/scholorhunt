@@ -52,7 +52,7 @@
   </form>
 </div>
 <div class="panel">
-  <h2>Subscribers ({{ subscribers|length }})</h2>
+  <h2>Subscribers ({{ subscribers|selectattr('confirmed_at')|list|length }})</h2>
   {% if mail_ready %}
   <p class="hint">Each new post is emailed to everyone below from {{ mail_from }}. Every email has an unsubscribe link.</p>
   <form method="post" class="stack">{{ hidden('test_email') }}
@@ -62,6 +62,6 @@
   {% else %}
   <p class="hint">Emails are off: add RESEND_API_KEY in Vercel (Settings, Environment Variables) and redeploy.</p>
   {% endif %}
-  {% for s in subscribers %}<div>{{ s.email }}</div>{% endfor %}
+  {% for s in subscribers %}<div>{{ s.email }}{% if not s.confirmed_at %} <small>(waiting for confirmation, gets no posts yet)</small>{% endif %}</div>{% endfor %}
 </div>
 {% endblock %}

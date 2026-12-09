@@ -59,6 +59,7 @@ def build(post, categories, base_url, to_email, secret):
     post_url = f"{base_url}/post/{post['slug']}"
     unsub = f"{base_url}/unsubscribe?e={quote(to_email)}&t={unsubscribe_token(secret, to_email)}"
     summary = excerpt(post["content_html"], 220)
+    image = f"{base_url}/media/{quote(post['thumb'])}"
     title = post["title"]
     subject = title
     font = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:23px;color:#222222;"
@@ -68,6 +69,7 @@ def build(post, categories, base_url, to_email, secret):
 <p style="margin:0 0 16px;">Hi,</p>
 <p style="margin:0 0 16px;">A new opportunity was just posted on ScholarHunt:</p>
 <p style="margin:0 0 16px;"><a href="{e(post_url)}" style="color:#1a0dab;font-weight:bold;">{e(title)}</a></p>
+<p style="margin:0 0 16px;"><a href="{e(post_url)}"><img src="{e(image)}" alt="{e(title)}" width="420" style="display:block;width:100%;max-width:420px;height:auto;border:0;border-radius:4px;"></a></p>
 <p style="margin:0 0 16px;">{e(summary)}</p>
 <p style="margin:0 0 16px;">You can read the full details and how to apply here:<br><a href="{e(post_url)}" style="color:#1a0dab;">{e(post_url)}</a></p>
 <p style="margin:0 0 16px;">If you have a question, just reply to this email.</p>
@@ -81,6 +83,38 @@ def build(post, categories, base_url, to_email, secret):
             f"P.S. If this email landed in Promotions, please drag it to your Primary tab so you do not miss the next one.\n\n"
             f"You get this because you subscribed on ScholarHunt. Unsubscribe: {unsub}\n")
     return subject, body, text, unsub
+
+
+def build_confirm(base_url, to_email, secret):
+    """The 'please confirm your subscription' mail. Returns (subject, html, text)."""
+    e = html.escape
+    link = f"{base_url}/confirm?e={quote(to_email)}&t={unsubscribe_token(secret, 'confirm:' + to_email)}"
+    font = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;color:#222222;"
+    body = f"""<!doctype html>
+<html><body style="margin:0;padding:16px;background:#ffffff;{font}">
+<div style="max-width:560px;{font}">
+<p style="margin:0 0 18px;font-size:22px;font-weight:bold;color:#0f2a5c;">ScholarHunt</p>
+<h1 style="margin:0 0 18px;font-size:26px;line-height:32px;font-weight:normal;">Confirm your subscription</h1>
+<p style="margin:0 0 16px;">Hi there,</p>
+<p style="margin:0 0 16px;">Thanks for subscribing to ScholarHunt! Please confirm your email address by clicking the button below. After that we will email you new scholarships, internships and opportunities as soon as we post them.</p>
+<p style="margin:0 0 20px;"><a href="{e(link)}" style="display:inline-block;background:#1d4ed8;color:#ffffff;font-size:15px;text-decoration:none;padding:13px 24px;border-radius:4px;">Confirm email</a></p>
+<p style="margin:0 0 16px;font-size:13px;line-height:20px;color:#666666;">If the button does not work, copy this link into your browser:<br>{e(link)}</p>
+<p style="margin:0 0 16px;font-size:13px;line-height:20px;color:#666666;">Tip: to get our emails in your inbox, drag this email to your Primary tab or reply to it with a short hello.</p>
+<p style="margin:0;font-size:12px;line-height:18px;color:#888888;">If you did not ask for this, just ignore this email and you will not be subscribed.</p>
+</div></body></html>"""
+    text = (f"Confirm your subscription\n\nHi there,\n\nThanks for subscribing to ScholarHunt! Confirm your email address "
+            f"here, then we will email you new scholarships, internships and opportunities:\n{link}\n\n"
+            f"Tip: to get our emails in your inbox, drag this email to your Primary tab or reply to it with a short hello.\n\n"
+            f"If you did not ask for this, just ignore this email and you will not be subscribed.\n")
+    return "Confirm your subscription to ScholarHunt", body, text
+
+
+def send_confirmation(base_url, to_email, secret, reply_to=None):
+    subject, body, text = build_confirm(base_url, to_email, secret)
+    payload = {"from": sender(), "to": [to_email], "subject": subject, "html": body, "text": text}
+    if reply_to:
+        payload["reply_to"] = reply_to
+    _post("/emails", payload)
 
 
 def _post(path, payload, idem=None):
