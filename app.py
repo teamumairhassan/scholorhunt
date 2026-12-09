@@ -321,7 +321,7 @@ def sitemap_xml():
 @app.context_processor
 def inject():
     return {"CATEGORIES": CATEGORIES, "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year,
-            "SITE": site_url(), "CANONICAL": site_url() + request.path, "DEFAULT_DESC": DEFAULT_DESC}
+            "media_srcset": media_srcset, "SITE": site_url(), "CANONICAL": site_url() + request.path, "DEFAULT_DESC": DEFAULT_DESC}
 
 
 # ---------------------------------------------------------------- public site
@@ -571,10 +571,30 @@ def unsubscribe():
     return render_template("unsubscribe.html", email=email, done=done, token=request.values.get("t", ""))
 
 
+MEDIA_WIDTHS = (480, 960, 1600)  # smaller copies for phones: /media/<name>?w=480
+
+
+def media_srcset(name):
+    return ", ".join(f"{url_for('media', name=name, w=w)} {w}w" for w in MEDIA_WIDTHS)
+
+
 @app.get("/media/<name>")
 def media(name):
     row = db().execute("SELECT data FROM media WHERE name=?", (name,)).fetchone() or abort(404)
-    resp = Response(bytes(row["data"]), mimetype="image/jpeg")
+    data = bytes(row["data"])
+    width = request.args.get("w", type=int)
+    if width in MEDIA_WIDTHS:  # smaller copy; the original is used if it is already that small
+        try:
+            img = Image.open(io.BytesIO(data))
+            if img.width > width:
+                img = img.convert("RGB")
+                img.thumbnail((width, 10 * width), Image.LANCZOS)
+                out = io.BytesIO()
+                img.save(out, "JPEG", quality=80, optimize=True, progressive=True)
+                data = out.getvalue()
+        except Exception:
+            app.logger.exception("Could not resize image %s", name)
+    resp = Response(data, mimetype="image/jpeg")
     # file names are random and never reused, so browsers and the Vercel CDN can keep them for good
     resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
     return resp

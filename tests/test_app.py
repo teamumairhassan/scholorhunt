@@ -543,6 +543,20 @@ assert "https://example.test/post/" in sm and "/category/internships" in sm and 
 assert "noindex" in pc.get("/subscribe").headers.get("X-Robots-Tag", "") and "noindex" in pc.get("/?q=abc").headers.get("X-Robots-Tag", "")
 assert "X-Robots-Tag" not in pc.get("/").headers
 
+# smaller image copies for phones, image sizes and link names (no visible change)
+thumb = one("SELECT thumb FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' LIMIT 1")["thumb"]
+orig = pc.get(f"/media/{thumb}").data
+small = pc.get(f"/media/{thumb}?w=480")
+assert small.mimetype == "image/jpeg" and Image.open(io.BytesIO(small.data)).width == 480 and len(small.data) < len(orig)
+assert pc.get(f"/media/{thumb}?w=960").data == orig and pc.get(f"/media/{thumb}?w=123").data == orig  # small or unknown sizes: original
+assert "immutable" in small.headers["Cache-Control"]
+home = pc.get("/").get_data(as_text=True)
+card = home[home.index('class="card"'):]
+assert 'srcset="' in card and 'width="318" height="170"' in card and "aria-label=" in card
+first = card[card.index("<img"):card.index(">", card.index("<img"))]
+assert 'fetchpriority="high"' in first and "lazy" not in first
+assert "loading=\"lazy\"" in card[card.index("<img", card.index("<img") + 10):]
+
 # too many wrong passwords locks the form, even with the right one (stored in the database, not in memory)
 for _ in range(8):
     c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "bad"})
