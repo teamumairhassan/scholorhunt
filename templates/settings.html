@@ -30,7 +30,8 @@
   <h2>Site settings</h2>
   <form method="post" class="stack">{{ hidden('site') }}
     <label>Public website address (adds the article link to social posts)<input name="public_url" value="{{ public_url }}" placeholder="https://your-domain.com"></label>
-    <label>Contact email<input type="email" name="contact_email" value="{{ contact_email }}"></label>
+    <label>Contact email (also where replies to subscriber emails go)<input type="email" name="contact_email" value="{{ contact_email }}"></label>
+    <label class="chk"><input type="checkbox" name="email_on_publish" value="1" {{ 'checked' if email_on_publish }}> Email subscribers when a post is published</label>
     <label>TikTok posting
       <select name="tiktok_privacy"><option value="">Do not post to TikTok</option>
       {% for l in levels %}<option value="{{ l }}" {{ 'selected' if l==tiktok_privacy }}>{{ l.replace('_',' ').title() }}</option>{% endfor %}</select></label>
@@ -52,7 +53,15 @@
 </div>
 <div class="panel">
   <h2>Subscribers ({{ subscribers|length }})</h2>
-  <p class="hint">The site collects addresses only. It does not send emails.</p>
+  {% if mail_ready %}
+  <p class="hint">Each new post is emailed to everyone below from {{ mail_from }}. Every email has an unsubscribe link.</p>
+  <form method="post" class="stack">{{ hidden('test_email') }}
+    <label>Send a test email of your newest post to<input type="email" name="to" value="{{ contact_email }}" required></label>
+    <button class="btn">Send test email</button>
+  </form>
+  {% else %}
+  <p class="hint">Emails are off: add RESEND_API_KEY in Vercel (Settings, Environment Variables) and redeploy.</p>
+  {% endif %}
   {% for s in subscribers %}<div>{{ s.email }}</div>{% endfor %}
 </div>
 {% endblock %}

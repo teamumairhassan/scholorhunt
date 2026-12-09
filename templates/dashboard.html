@@ -42,6 +42,7 @@
     </div>
     <div class="actions"><a class="mini" href="{{ url_for('editor', post_id=p.id) }}">Edit</a>
       {% set ds = deliveries.get(p.id, []) %}{% if not p.slug.startswith('sample-') and (not ds or ds|rejectattr('status','equalto','sent')|list) %}{{ act(p.id,'retry','Send to social','Send this post to social media now?') }}{% endif %}
+      {% if not p.slug.startswith('sample-') %}{{ act(p.id,'email','Email subscribers','Email this post to subscribers who have not received it yet?') }}{% endif %}
       {{ act(p.id,'delete','Delete','Delete this post from the website?') }}</div>
   </div>
   {% else %}<p class="empty">Nothing published yet.</p>{% endfor %}

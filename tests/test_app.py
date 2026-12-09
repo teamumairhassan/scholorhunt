@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CALLS = []
+MAILS = []
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -29,6 +30,9 @@ class Fake(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.startswith("/emails"):  # fake Resend
+            MAILS.append((self.path, self.headers["Authorization"], json.loads(body)))
+            return self.reply(200, {"data": []})
         base = f"http://127.0.0.1:{self.server.server_port}"
         if self.path.endswith("/presign"):
             return self.reply(200, {"uploadUrl": base + "/up", "publicUrl": "https://cdn.test/a.jpg"})
@@ -46,6 +50,7 @@ class Fake(BaseHTTPRequestHandler):
 server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 os.environ["ZERNIO_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
+os.environ["RESEND_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 os.environ["SCHOLARHUNT_DATA"] = tempfile.mkdtemp()
 os.environ["CRON_SECRET"] = "cron-test-secret"
@@ -461,6 +466,47 @@ c.post(f"/admin/comments/{row['id']}/reply", data={"csrf": token(), "reply": "Th
 assert "Thanks Ali!" in pc.get(f"/post/{slug}").get_data(as_text=True)
 c.post(f"/admin/comments/{row['id']}/delete", data={"csrf": token()})
 assert one("SELECT COUNT(*) n FROM comments")["n"] == 0
+
+# emailing subscribers through Resend
+import re as _re
+con = A.connect()
+for em in ("a@example.com", "b@example.com"):
+    con.execute("INSERT INTO subscribers VALUES(?,?) ON CONFLICT DO NOTHING", (em, "2026-01-01T00:00:00+00:00"))
+con.commit()
+con.close()
+r = c.post("/admin/new", data={"csrf": token(), "title": "Mail Test Scholarship", "category": "phd-scholarships",
+                               "action": "queue", "content_html": "<p>Fully funded <b>PhD</b> in Geneva for everyone.</p>",
+                               "social_html": "<p>x</p>", "fancy": "1", "thumb": png(), "social_image": png()})
+mail_id = one("SELECT id FROM posts WHERE title='Mail Test Scholarship'")["id"]
+del MAILS[:]
+os.environ["RESEND_API_KEY"] = "re_test"
+con = A.connect(); A.set_setting(con, "public_url", "https://example.test"); con.commit(); con.close()
+r = c.post(f"/admin/post/{mail_id}/now", data={"csrf": token()}, follow_redirects=True)
+assert "Emailed 3 subscriber(s)." in r.get_data(as_text=True), _re.findall(r"Published[^<]*", r.get_data(as_text=True))
+path, auth, items = MAILS[-1]
+assert path == "/emails/batch" and auth == "Bearer re_test" and len(items) == 3
+m = items[0]
+assert m["from"] == "ScholarHunt <admin@scholarhunt.site>" and m["to"] == ["a@example.com"]
+assert m["subject"] == "Mail Test Scholarship" and "Fully funded PhD in Geneva" in m["html"]
+assert "https://example.test/post/" in m["html"] and "Read More" in m["html"] and "#comments" in m["html"]
+unsub = _re.search(r"https://example.test(/unsubscribe\?e=[^\"<>]+)", m["html"]).group(1).replace("&amp;", "&")
+assert "List-Unsubscribe" in m["headers"] and "script" not in m["html"].lower()
+# the same post is never emailed twice automatically, and the button only finishes what is missing
+c.post(f"/admin/post/{mail_id}/email", data={"csrf": token()})
+assert len(MAILS) == 1
+# unsubscribe link: needs a valid token, GET only asks, POST removes (no CSRF, as mail apps do)
+assert pc.get("/unsubscribe?e=a@example.com&t=bad").status_code == 404
+assert "Yes, unsubscribe" in pc.get(unsub).get_data(as_text=True)
+assert one("SELECT COUNT(*) n FROM subscribers WHERE email='a@example.com'")["n"] == 1
+assert "unsubscribed" in pc.post(unsub).get_data(as_text=True)
+assert one("SELECT COUNT(*) n FROM subscribers WHERE email='a@example.com'")["n"] == 0
+# admin test email, and the switch to turn emailing off
+c.post("/admin/settings", data={"csrf": token(), "what": "test_email", "to": "me@example.com"})
+assert MAILS[-1][0] == "/emails" and MAILS[-1][2]["to"] == ["me@example.com"]
+con = A.connect(); A.set_setting(con, "email_on_publish", "0"); con.commit(); con.close()
+new_post("Quiet Post", "now")
+assert len(MAILS) == 2
+del os.environ["RESEND_API_KEY"]
 
 # too many wrong passwords locks the form, even with the right one (stored in the database, not in memory)
 for _ in range(8):

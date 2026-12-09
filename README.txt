@@ -42,6 +42,15 @@ SOCIAL MEDIA TEXT
 - YouTube and WhatsApp are skipped. Reddit, Discord, Pinterest and Snapchat may need
   extra settings that this app does not ask for (Pinterest uses your first board).
 
+EMAILING SUBSCRIBERS (Resend)
+Every time a post is published (queue, "Publish now" or the Gemini connector) all subscribers get one email
+with the picture, a short excerpt, a Read More button and a personal unsubscribe link.
+Setup: RESEND_API_KEY in Vercel (Environment Variables), a domain verified in Resend, and the public website
+address filled in under Admin > Settings. Mails are sent from "ScholarHunt <admin@scholarhunt.site>"; set
+MAIL_FROM in Vercel to change that. Replies go to the Contact email in Settings (or to the sender).
+Admin > Settings has a "Send test email" button and a switch to turn emailing off. On a published post,
+"Email subscribers" sends it to anyone who has not received it yet (for example after an interrupted send).
+
 WHERE DATA LIVES (on Vercel)
 Everything is in your Postgres database (Neon): posts, images, Zernio API keys, password hash,
 subscriber emails. Nothing is written to Vercel's disk. API keys are stored as plain text in the

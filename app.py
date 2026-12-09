@@ -25,6 +25,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from icons import ICONS
 from pages import PAGES
+import mailer
 import richtext
 import samples
 import zernio
@@ -78,7 +79,7 @@ CREATE TABLE IF NOT EXISTS posts(
   content_html TEXT NOT NULL, social_html TEXT NOT NULL, thumb TEXT NOT NULL, social_image TEXT NOT NULL,
   fancy INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, created_at TEXT NOT NULL,
   published_at TEXT, share_count INTEGER NOT NULL DEFAULT 0, position INTEGER,
-  official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '');
+  official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '', emailed_at TEXT);
 CREATE TABLE IF NOT EXISTS api_keys(
   id {PK}, label TEXT NOT NULL, api_key TEXT NOT NULL UNIQUE,
   accounts TEXT NOT NULL DEFAULT '[]', disabled TEXT NOT NULL DEFAULT '[]');
@@ -93,6 +94,7 @@ CREATE TABLE IF NOT EXISTS login_attempts(ip TEXT NOT NULL, ts BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS comments(
   id {PK}, post_id INTEGER NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, website TEXT NOT NULL DEFAULT '',
   body TEXT NOT NULL, created_at TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', replied_at TEXT);
+CREATE TABLE IF NOT EXISTS email_log(post_id INTEGER NOT NULL, email TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY(post_id, email));
 CREATE TABLE IF NOT EXISTS library(
   id {PK}, filename TEXT NOT NULL, label TEXT NOT NULL, label_key TEXT NOT NULL, kind TEXT NOT NULL,
   media TEXT NOT NULL, preview TEXT NOT NULL, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,
@@ -161,7 +163,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments"):
+    for table in ("library", "comments", "email_log"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.commit()
     for col in ("official_url", "apply_url"):
@@ -171,6 +173,12 @@ def migrate(con):
             con.rollback()
             con.execute(f"ALTER TABLE posts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             con.commit()
+    try:
+        con.execute("SELECT emailed_at FROM posts LIMIT 1")
+    except Exception:
+        con.rollback()
+        con.execute("ALTER TABLE posts ADD COLUMN emailed_at TEXT")
+        con.commit()
 
 
 def init_db():
@@ -227,7 +235,7 @@ def csrf_token():
     return session["csrf"]
 
 
-CSRF_EXEMPT = {"count_share", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
+CSRF_EXEMPT = {"unsubscribe", "count_share", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
 
 
 @app.before_request
@@ -424,6 +432,19 @@ def subscribe():
     return render_template("page.html", title="Subscribe", text="", subscribe_form=True)
 
 
+@app.route("/unsubscribe", methods=["GET", "POST"])
+def unsubscribe():
+    """Personal link from every email. POST with no form also serves the mail apps' one-click button."""
+    email = request.values.get("e", "").strip().lower()
+    if not email or not mailer.valid_token(app.secret_key, email, request.values.get("t", "")):
+        abort(404)
+    done = request.method == "POST"
+    if done:
+        db().execute("DELETE FROM subscribers WHERE email=?", (email,))
+        db().commit()
+    return render_template("unsubscribe.html", email=email, done=done, token=request.values.get("t", ""))
+
+
 @app.get("/media/<name>")
 def media(name):
     row = db().execute("SELECT data FROM media WHERE name=?", (name,)).fetchone() or abort(404)
@@ -508,10 +529,64 @@ def post_to_social(con, post_id):
     return "Published on the website and sent to your social accounts."
 
 
+def public_base(con):
+    url = get_setting(con, "public_url").rstrip("/")
+    if not url and os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"):
+        url = "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
+    return url
+
+
+def email_subscribers(con, post_id, force=False):
+    """Email the subscriber list about one published post (through Resend). Never raises.
+
+    Automatic sends happen once per post. force=True (the dashboard button) sends to anyone who has not
+    had this post yet, so it also finishes a list that was cut short."""
+    try:
+        post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
+        if not post or post["status"] != "published" or re.match(r"sample-\d$", post["slug"]):
+            return ""
+        if not force and get_setting(con, "email_on_publish", "1") != "1":
+            return ""
+        if not mailer.api_key():
+            return "Subscribers were not emailed: RESEND_API_KEY is not set in Vercel."
+        base = public_base(con)
+        if not base:
+            return "Subscribers were not emailed: fill in the public website address in Admin > Settings."
+        if not force:  # claim the post so two runners never mail it twice
+            claimed = con.execute("UPDATE posts SET emailed_at=? WHERE id=? AND emailed_at IS NULL",
+                                  (now_utc().isoformat(), post_id))
+            con.commit()
+            if claimed.rowcount != 1:
+                return ""
+        people = [r["email"] for r in con.execute(
+            "SELECT email FROM subscribers WHERE email NOT IN (SELECT email FROM email_log WHERE post_id=?) "
+            "ORDER BY created_at", (post_id,)).fetchall()]
+        if not people:
+            return "No subscribers to email." if force else ""
+
+        def done(chunk):
+            for em in chunk:
+                con.execute("INSERT INTO email_log VALUES(?,?,?) ON CONFLICT DO NOTHING", (post_id, em, now_utc().isoformat()))
+            con.commit()
+
+        sent, left, error = mailer.send_post(post, CATEGORIES, base, people, app.secret_key,
+                                             get_setting(con, "contact_email") or None, done)
+        if error:
+            return f"Emailed {sent} subscriber(s), but then it stopped: {error}"
+        if left:
+            return f"Emailed {sent} subscriber(s); {left} more are waiting. Press 'Email subscribers' on the post to send the rest."
+        return f"Emailed {sent} subscriber(s)."
+    except Exception as e:
+        app.logger.exception("Emailing subscribers failed")
+        return f"Subscribers were not emailed: {str(e)[:200]}"
+
+
 def publish(con, post_id):
     con.execute("UPDATE posts SET status='published', published_at=? WHERE id=?", (now_utc().isoformat(), post_id))
     con.commit()
-    return post_to_social(con, post_id)
+    message = post_to_social(con, post_id)
+    mail = email_subscribers(con, post_id)
+    return f"{message} {mail}".strip()
 
 
 def queue_per_day(con):
@@ -582,7 +657,8 @@ def run_due_queue(now=None):
         con.execute("UPDATE posts SET status='published', published_at=? WHERE id=?", (stamp, row["id"]))
         con.commit()
         message = post_to_social(con, row["id"])
-        app.logger.warning("Queue: post %s. %s", row["id"], message)
+        mail = email_subscribers(con, row["id"])
+        app.logger.warning("Queue: post %s. %s %s", row["id"], message, mail)
         return row["id"]
     finally:
         con.close()
@@ -950,6 +1026,8 @@ def post_action(post_id, action):
         flash(publish(con, post_id))
     elif action == "retry" and not queued and not re.match(r"sample-\d$", post["slug"]):
         flash(post_to_social(con, post_id))
+    elif action == "email" and not queued and not re.match(r"sample-\d$", post["slug"]):
+        flash(email_subscribers(con, post_id, force=True) or "Nothing to send.")
     elif action in ("up", "down") and queued:
         op, order = ("<", "DESC") if action == "up" else (">", "ASC")
         other = con.execute(f"SELECT id, position FROM posts WHERE status='queued' AND position {op} ? "
@@ -1003,6 +1081,7 @@ def settings():
                 level = request.form.get("tiktok_privacy", "")
                 set_setting(con, "public_url", url)
                 set_setting(con, "contact_email", request.form.get("contact_email", "").strip())
+                set_setting(con, "email_on_publish", "1" if request.form.get("email_on_publish") else "0")
                 set_setting(con, "tiktok_privacy", level if level in TIKTOK_LEVELS else "")
                 for key, label, _, _ in SOCIALS:
                     link = request.form.get("social_" + key, "").strip()
@@ -1010,6 +1089,22 @@ def settings():
                         raise ValueError(f"The {label} link must start with https://")
                     set_setting(con, "social_" + key, link)
                 flash("Settings saved.")
+            elif what == "test_email":
+                to = request.form.get("to", "").strip().lower()
+                if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", to):
+                    raise ValueError("Enter a valid email address for the test.")
+                if not mailer.api_key():
+                    raise ValueError("RESEND_API_KEY is not set in Vercel.")
+                base = public_base(con)
+                if not base:
+                    raise ValueError("Fill in the public website address above first.")
+                post = con.execute("SELECT * FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
+                                   "ORDER BY published_at DESC, id DESC LIMIT 1").fetchone() \
+                    or con.execute("SELECT * FROM posts WHERE status='published' ORDER BY published_at DESC LIMIT 1").fetchone()
+                if not post:
+                    raise ValueError("Publish a post first; the test email shows your newest post.")
+                mailer.send_one(post, CATEGORIES, base, to, app.secret_key, get_setting(con, "contact_email") or None)
+                flash(f"Test email sent to {to}. Check the inbox and the spam folder.")
             elif what == "password":
                 if not check_password_hash(get_setting(con, "password"), request.form.get("old", "")):
                     raise ValueError("The current password is wrong.")
@@ -1018,7 +1113,7 @@ def settings():
                 set_setting(con, "password", generate_password_hash(request.form["new"]))
                 flash("Password changed.")
             con.commit()
-        except (ValueError, zernio.ZernioError) as e:
+        except (ValueError, zernio.ZernioError, mailer.MailError) as e:
             flash(str(e))
         except OSError as e:  # requests errors are OSError subclasses
             flash(f"Could not reach Zernio: {e}")
@@ -1029,6 +1124,8 @@ def settings():
     return render_template("settings.html", keys=keys, unsupported=zernio.UNSUPPORTED, levels=TIKTOK_LEVELS,
                            public_url=get_setting(con, "public_url"),
                            contact_email=get_setting(con, "contact_email"),
+                           email_on_publish=get_setting(con, "email_on_publish", "1") == "1",
+                           mail_ready=bool(mailer.api_key()), mail_from=mailer.sender(),
                            tiktok_privacy=get_setting(con, "tiktok_privacy"),
                            socials=[(k, l, get_setting(con, "social_" + k) or SOCIAL_DEFAULTS[k]) for k, l, _, _ in SOCIALS],
                            subscribers=con.execute("SELECT * FROM subscribers ORDER BY created_at DESC").fetchall())
