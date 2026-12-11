@@ -31,9 +31,9 @@ from urllib.parse import urlencode, urlparse
 
 import requests
 from flask import abort, jsonify, make_response, redirect, render_template, request, session, url_for
-from PIL import Image, ImageDraw, ImageFont
 from werkzeug.security import check_password_hash
 
+import designer as D
 import library as L
 
 A = None  # the app module, set by init()
@@ -41,7 +41,6 @@ PROTOCOL = "2025-03-26"
 ACCESS_SECONDS = 3600 * 8
 REFRESH_SECONDS = 3600 * 24 * 90
 STATIC_CLIENT = "scholarhunt-gemini"  # for apps that ask for a client id and secret instead of registering
-FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts")
 
 
 class ToolError(Exception):
@@ -240,108 +239,62 @@ def gemini_image(prompt, con):
     raise ToolError("The Gemini image service returned no picture. Try a different prompt or use a 'card'.")
 
 
-def _font(size, bold=False):
-    return ImageFont.truetype(os.path.join(FONT_DIR, "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"), size)
-
-
-def _wrap(draw, text, font, width):
-    lines, line = [], ""
-    for word in text.split():
-        trial = (line + " " + word).strip()
-        if draw.textlength(trial, font=font) <= width or not line:
-            line = trial
-        else:
-            lines.append(line)
-            line = word
-    return lines + ([line] if line else [])
-
-
-def render_card(spec, size, site_name):
-    """Branded text card: logo, heading, key facts, deadline. Always sharp and readable."""
-    W, H = size
-    heading = " ".join(str(spec.get("heading") or spec.get("title") or "").split()).upper()
-    facts = [(str(f.get("label", "")).strip(), str(f.get("value", "")).strip()) for f in spec.get("facts", [])
-             if isinstance(f, dict) and (f.get("label") or f.get("value"))][:7]
-    deadline = " ".join(str(spec.get("deadline") or "").split())
-    if deadline and not deadline.lower().startswith("application deadline"):
-        deadline = "Application Deadline: " + deadline
-    img = Image.new("RGB", size, "white")
-    d = ImageDraw.Draw(img)
-    pad = int(W * 0.07)
-    inner = W - 2 * pad
-    try:
-        logo = Image.open(os.path.join(A.ROOT, "public", "static", "logo-full.png")).convert("RGBA")
-        lh = int(H * (0.2 if W > H else 0.14))
-        logo = logo.resize((int(logo.width * lh / logo.height), lh))
-        img.paste(logo, ((W - logo.width) // 2, int(H * 0.035)), logo)
-        top = int(H * 0.035) + lh + int(H * 0.02)
-    except Exception:
-        top = int(H * 0.06)
-    bottom = H - int(H * 0.07)
-    foot_font = _font(max(14, int(H * 0.032)))
-    d.text((W / 2, H - int(H * 0.035)), site_name, font=foot_font, fill="#222", anchor="mm")
-
-    for scale in [x / 100 for x in range(100, 40, -4)]:  # shrink text until everything fits
-        hf = _font(int(H * 0.085 * scale), True)
-        ff, fb = _font(int(H * 0.052 * scale)), _font(int(H * 0.052 * scale), True)
-        df = _font(int(H * 0.048 * scale), True)
-        h_lines = _wrap(d, heading, hf, inner)
-        blocks = []
-        for label, value in facts:
-            first = f"{label}: " if label else ""
-            lead = d.textlength(first, font=fb)
-            words, lines, cur, cur_w, avail = value.split(), [], "", 0, inner - lead - 40
-            for w in words:
-                t = (cur + " " + w).strip()
-                if d.textlength(t, font=ff) <= avail or not cur:
-                    cur = t
-                else:
-                    lines.append(cur)
-                    cur, avail = w, inner - 40
-            lines.append(cur)
-            blocks.append((first, lines))
-        hh = int(hf.size * 1.25)
-        fh = int(ff.size * 1.35)
-        total = len(h_lines) * hh + int(H * 0.03)
-        total += sum(len(b[1]) * fh + int(fh * 0.25) for b in blocks)
-        total += (int(df.size * 1.5) + int(H * 0.03)) if deadline else 0
-        if total <= bottom - top:
-            break
-    y = top + max(0, (bottom - top - total) // 3)
-    for line in h_lines:
-        d.text((W / 2, y), line, font=hf, fill="#1a1a6e", anchor="ma")
-        y += hh
-    y += int(H * 0.03)
-    for first, lines in blocks:
-        x = pad
-        d.ellipse((x, y + fh * 0.34, x + fh * 0.3, y + fh * 0.64), fill="#111")
-        x += 40 if W > H else 36
-        lead = d.textlength(first, font=fb)
-        for i, text in enumerate(lines):
-            if i == 0:
-                d.text((x, y), first, font=fb, fill="#111")
-                d.text((x + lead, y), text, font=ff, fill="#222")
-            else:
-                d.text((x, y), text, font=ff, fill="#222")
-            y += fh
-        y += int(fh * 0.25)
-    if deadline:
-        y += int(H * 0.03)
-        for line in _wrap(d, deadline, df, inner):
-            d.text((W / 2, y), line, font=df, fill="#c8102e", anchor="ma")
-            y += int(df.size * 1.4)
-    out = io.BytesIO()
-    img.save(out, "JPEG", quality=90)
-    return out.getvalue()
-
-
 def site_name(con):
     host = urlparse(A.get_setting(con, "public_url") or "").netloc
     return ("www." + host.removeprefix("www.")) if host else "ScholarHunt"
 
 
-def make_images(con, args, title=""):
-    """Returns (site_image_name, social_image_name) from card / image_prompt / image_url / image_base64."""
+def _template_for(con, layout, card):
+    """(theme, template id) for one kind of picture from card.thumb_template / social_template / template (a saved name)."""
+    ref = card.get(f"{layout}_template")
+    try:
+        if not ref and card.get("template"):
+            for lay in D.LAYOUTS:  # a general 'template' name is looked up in both kinds
+                if D.find_template_or_none(con, lay, card["template"]):
+                    ref = card["template"] if lay == layout else None
+                    break
+            else:
+                raise D.DesignError(f"There is no saved template '{card['template']}'. See list_design_templates.")
+        return D.template_theme(con, layout, ref)
+    except D.DesignError as e:
+        raise ToolError(str(e))
+
+
+def card_design(con, card, title, base_json=""):
+    """Draw the thumbnail and the social picture from a 'card'. Returns (thumb_name, social_name, design_json).
+    When the post already has a design (base_json) only the fields in the card change."""
+    base = D.unpack(base_json)
+    spec = dict(base[0]) if base else {}
+    for key, value in card.items():
+        if value is not None and key not in ("image_url", "country", "country_code"):
+            spec[key] = value
+    if card.get("heading") or card.get("title"):
+        spec["title"] = card.get("heading") or card.get("title")
+    spec["title"] = spec.get("title") or title
+    if not spec.get("url"):
+        spec["url"] = site_name(con)
+    try:
+        if card.get("image_url"):
+            flat = A.flatten_image(io.BytesIO(fetch_image(card["image_url"])))
+            spec["image"], spec["image_ar"] = D.store_picture(con, flat)
+        elif card.get("country_code") or card.get("country"):
+            try:
+                spec["image"], spec["image_ar"] = D.flag_picture(con, card.get("country_code") or card.get("country"))
+            except D.DesignError:
+                if card.get("country_code"):
+                    raise  # an explicit code that fails is reported; a plain country name just skips the flag
+                spec["image"] = ""
+        tt, ttpl = (base[1], base[3]) if base and not (card.get("thumb_template") or card.get("template")) else _template_for(con, D.THUMB, card)
+        st, stpl = (base[2], base[4]) if base and not (card.get("social_template") or card.get("template")) else _template_for(con, D.SOCIAL, card)
+        return D.make_post_images(con, spec, tt, st, ttpl, stpl)
+    except D.DesignError as e:
+        raise ToolError(str(e))
+    except ValueError as e:
+        raise ToolError(str(e))
+
+
+def make_images(con, args, title="", base_design=""):
+    """Returns (site_image_name, social_image_name, design_json) from card / image_prompt / image_url / image_base64."""
     def store(data):
         try:
             return A.store_image(con, io.BytesIO(data))
@@ -357,30 +310,43 @@ def make_images(con, args, title=""):
         if len(data) > 4 * 1024 * 1024:
             raise ToolError("image_base64 is larger than 4 MB. Use image_url, card or image_prompt instead.")
         name = store(data)
-        return name, store(data)
+        return name, store(data), ""
     if args.get("image_url"):
         data = fetch_image(args["image_url"])
-        return store(data), store(data)
+        return store(data), store(data), ""
     if args.get("image_prompt"):
         data = gemini_image(args["image_prompt"], con)
-        return store(data), store(data)
+        return store(data), store(data), ""
     card = args.get("card")
     if card is not None or args.get("_auto_card"):
-        card = card if isinstance(card, dict) else {}
-        card = {"heading": card.get("heading") or title, **card}
-        name = site_name(con)
-        return store(render_card(card, (1200, 640), name)), store(render_card(card, (1080, 1080), name))
-    return None, None
+        return card_design(con, card if isinstance(card, dict) else {}, title, base_design)
+    return None, None, ""
 
 
 IMAGE_PROPS = {
-    "card": {"type": "object", "description": "BEST OPTION. The site draws a sharp branded picture (logo, heading, facts, deadline) "
-             "for the website and for social media. Example: {\"heading\":\"CHEVENING SCHOLARSHIPS 2027/2028\","
-             "\"facts\":[{\"label\":\"Degree level\",\"value\":\"Master's Degree\"},{\"label\":\"Host country\",\"value\":\"United Kingdom\"},"
-             "{\"label\":\"Application fee\",\"value\":\"None\"}],\"deadline\":\"5 November 2026\"}",
-             "properties": {"heading": {"type": "string"}, "facts": {"type": "array", "items": {"type": "object", "properties": {
-                 "label": {"type": "string"}, "value": {"type": "string"}}, "required": ["label", "value"]}},
-                 "deadline": {"type": "string"}}},
+    "card": {"type": "object", "description": "BEST OPTION. The site designs BOTH pictures itself from your text, in the site's template: a wide "
+             "website thumbnail (shown as sharp HTML, never blurry) and a portrait social media post. Text is always sharp and correctly spelled. "
+             "Give everything you know: title; facts = 3-5 short rows for the thumbnail (Organisation, Degree Level Required, Host Country, Funding Type); "
+             "deadline (e.g. '18 December 2026'); intro = 1-3 sentences for the social post; key_details = 4-6 rows for the social post "
+             "(Provider, Funding, Open to All Nationalities, Degree Level ...); benefits = 3-5 short lines; fields = up to 10 study fields; "
+             "country_code = two-letter code of the host country (au, gb, de, us ...) which adds that country's flag. "
+             "Example: {\"heading\":\"University of Sydney RTP Scholarship 2027\",\"facts\":[{\"label\":\"Organisation\",\"value\":\"University of Sydney\"},"
+             "{\"label\":\"Degree Level Required\",\"value\":\"Master by Research and PhD\"},{\"label\":\"Host Country\",\"value\":\"Australia\"},"
+             "{\"label\":\"Funding Type\",\"value\":\"Fully Funded with Living Stipend\"}],\"deadline\":\"18 December 2026\","
+             "\"intro\":\"Applications are now open ...\",\"key_details\":[{\"label\":\"Provider\",\"value\":\"University of Sydney, Australia\"}],"
+             "\"benefits\":[\"AUD 44,293 annual living stipend\"],\"fields\":[\"Engineering\",\"Law\"],\"country_code\":\"au\"}. "
+             "With update_post only the fields you send change. Optional: thumb_template / social_template = name of a template the user saved in Admin > Designer "
+             "(see list_design_templates); image_url = a public picture used instead of the flag.",
+             "properties": {"heading": {"type": "string"}, "intro": {"type": "string"},
+                            "facts": {"type": "array", "items": {"type": "object", "properties": {
+                                "label": {"type": "string"}, "value": {"type": "string"}}, "required": ["label", "value"]}},
+                            "key_details": {"type": "array", "items": {"type": "object", "properties": {
+                                "label": {"type": "string"}, "value": {"type": "string"}}, "required": ["label", "value"]}},
+                            "benefits": {"type": "array", "items": {"type": "string"}},
+                            "fields": {"type": "array", "items": {"type": "string"}},
+                            "deadline": {"type": "string"}, "country_code": {"type": "string"}, "country": {"type": "string"},
+                            "image_url": {"type": "string"}, "thumb_template": {"type": "string"},
+                            "social_template": {"type": "string"}}},
     "image_prompt": {"type": "string", "description": "Alternative: describe a picture and the site asks Gemini to paint it (needs the Gemini API key in Admin). Text inside AI pictures is often misspelled; prefer 'card' when words matter."},
     "image_url": {"type": "string", "description": "Alternative: a public link to an existing picture (JPG/PNG/WEBP)."},
     "image_base64": {"type": "string", "description": "Alternative: the picture itself as base64 (max about 3 MB)."},
@@ -433,7 +399,8 @@ def t_overview(a):
             "1. Before writing about an opportunity call check_duplicate (or list_posts with query).",
             "2. Write the article as clean HTML: <h2> headings, <p>, <ul><li>. Cover who can apply, benefits, eligibility, "
             "documents, how to apply and the deadline. Do not invent facts; use only what the official source says.",
-            "3. Without library pictures call create_post with a 'card' (best), the two links (official_url, apply_url) and action 'queue'. "
+            "3. Without library pictures call create_post with a FULL 'card' (best: heading, facts, deadline, intro, key_details, benefits, fields, "
+            "country_code - the site designs the thumbnail and the social picture from it), the two links (official_url, apply_url) and action 'queue'. "
             "Use action 'now' only when the user asks to publish immediately.",
             "4. Queued posts are published automatically, posts_per_day a day, oldest first, never on the day they were added.",
         ],
@@ -490,6 +457,9 @@ def t_get(a):
     out = brief(r)
     out.update(content_html=r["content_html"], social_html=r["social_html"], fancy=bool(r["fancy"]),
                image_url=f"{base_url()}/media/{r['thumb']}", shares=r["share_count"])
+    got = D.unpack(r["design"])
+    if got:  # the card behind the pictures, so it can be changed with update_post(card={...})
+        out["card"] = {k: v for k, v in got[0].items() if v and k not in ("image", "image_ar")}
     out["social_deliveries"] = [{"key": d["label"] or "removed key", "status": d["status"], "detail": d["detail"]} for d in con.execute(
         "SELECT d.*, k.label FROM deliveries d LEFT JOIN api_keys k ON k.id=d.key_id WHERE d.post_id=?", (r["id"],)).fetchall()]
     return out
@@ -523,13 +493,14 @@ def t_create(a):
     args = dict(a)
     lib = library_images(con, a)
     args["_auto_card"] = not lib and not any(args.get(k) for k in ("card", "image_prompt", "image_url", "image_base64"))
+    design = ""
     if lib:
         thumb, social_image, lib_ids = lib
     else:
-        thumb, social_image = make_images(con, args, title)
+        thumb, social_image, design = make_images(con, args, title)
     data = {"title": title, "category": category, "content_html": content, "social_html": social,
             "fancy": 0 if a.get("fancy") is False else 1, "thumb": thumb, "social_image": social_image,
-            "official_url": official, "apply_url": apply_}
+            "official_url": official, "apply_url": apply_, "design": design}
     new_id = A.insert_post(con, data)  # commits the post together with the reserved library pictures
     result = {"created": True, "id": new_id, "action": action}
     if lib:
@@ -542,7 +513,7 @@ def t_create(a):
     else:
         row = con.execute("SELECT * FROM posts WHERE id=?", (new_id,)).fetchone()
         result["expected_publish"] = A.queue_schedule(con, [row])[0][1] if row else None
-        result["note"] = "Added to the queue." + (" A simple text card was made from the title because no image was sent." if args["_auto_card"] else "")
+        result["note"] = "Added to the queue." + (" A design was made from the title only because no card or image was sent. Send a full card next time." if args["_auto_card"] else "")
     row = con.execute("SELECT slug FROM posts WHERE id=?", (new_id,)).fetchone()
     result["url"] = post_url(row["slug"])
     result["image_url"] = f"{base_url()}/media/{thumb}"
@@ -572,14 +543,17 @@ def t_update(a):
     lib = library_images(con, a)
     if lib:
         sets["thumb"], sets["social_image"], lib_ids = lib
+        sets["design"] = ""
     else:
-        thumb, social_image = make_images(con, a, sets.get("title", r["title"]))
+        thumb, social_image, design = make_images(con, a, sets.get("title", r["title"]), r["design"])
         if thumb:
-            sets["thumb"], sets["social_image"] = thumb, social_image
+            sets["thumb"], sets["social_image"], sets["design"] = thumb, social_image, design
     if not sets:
         raise ToolError("Nothing to change. Send at least one field to update.")
     con.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), r["id"]))
-    A.drop_media(con, (r["thumb"], r["social_image"]), keep=(sets.get("thumb", r["thumb"]), sets.get("social_image", r["social_image"])))
+    A.drop_media(con, (r["thumb"], r["social_image"], *D.design_image_names(r["design"])),
+                 keep=(sets.get("thumb", r["thumb"]), sets.get("social_image", r["social_image"]),
+                       *D.design_image_names(sets.get("design", r["design"]))))
     if lib:
         L.attach(con, lib_ids, r["id"])
     con.commit()
@@ -593,7 +567,7 @@ def t_delete(a):
     con = A.db()
     con.execute("DELETE FROM posts WHERE id=?", (r["id"],))
     con.execute("DELETE FROM deliveries WHERE post_id=?", (r["id"],))
-    A.drop_media(con, (r["thumb"], r["social_image"]))
+    A.drop_media(con, (r["thumb"], r["social_image"], *D.design_image_names(r["design"])))
     con.commit()
     return {"deleted": True, "id": r["id"], "title": r["title"], "note": "Anything already on social media stays there."}
 
@@ -682,6 +656,15 @@ def t_lib_list(a):
     return {**L.counts(con), "matching": len(shown), "returned": len(out), "images": out}
 
 
+def t_templates(a):
+    con = A.db()
+    rows = D.list_templates(con)
+    return {"templates": [{"name": r["name"], "for": "thumbnail" if r["layout"] == D.THUMB else "social post",
+                           "is_default": D.default_template(con, r["layout"]) == r["id"]} for r in rows],
+            "note": "Nothing saved yet: the built-in look is used." if not rows else
+                    "Use the name in card.thumb_template or card.social_template. Default templates are used when you pass none."}
+
+
 def t_lib_next(a):
     con = A.db()
     count = max(1, min(int(a.get("count") or 5), 25))
@@ -721,6 +704,9 @@ TOOLS = [
      obj({"status": {"type": "string", "enum": ["unused", "used", "all"]}, "kind": {"type": "string", "enum": ["thumbnail", "social"]},
           "query": {"type": "string", "description": "Part of the scholarship name or file name."},
           "limit": {"type": "integer"}, "offset": {"type": "integer"}}), t_lib_list),
+    ("list_design_templates", "List the looks (colours, sizes) the user saved in Admin > Designer for the website thumbnail and the social picture. "
+     "Without a choice the site uses the user's default look. Pass a name as card.thumb_template / card.social_template to use another.",
+     obj({}), t_templates),
     ("get_post", "Read one post in full (article HTML, social text, links, delivery status).", obj(ID, ["id"]), t_get),
     ("create_post", "Create a post. Refuses likely duplicates. Default action 'queue' (published automatically later). "
      "content_html: clean HTML article (h2/p/ul/li). social_text: short text for social media (plain or HTML; made from the article if left out). "

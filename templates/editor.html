@@ -20,6 +20,7 @@
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <input type="hidden" name="content_html"><input type="hidden" name="social_html">
 
+  {% if post %}<p class="hint">Pictures made with the <a href="{{ url_for('designer_page', post=post.id) }}">Designer</a>: <a href="{{ url_for('designer_page', post=post.id) }}">{{ 'edit the design of this post' if post.design else 'make a designed thumbnail and social picture for this post' }}</a>. Uploading a new thumbnail below replaces the design.</p>{% endif %}
   <label>1. Website thumbnail{{ ' (leave empty to keep)' if post }}<input type="file" name="thumb" accept="image/*" {{ 'required' if not post }}></label>
   <img class="pick" id="p_thumb" {% if post %}src="{{ url_for('media', name=post.thumb) }}"{% else %}hidden{% endif %} alt="">
   <label>2. Social media post image{{ ' (leave empty to keep)' if post }}<input type="file" name="social_image" accept="image/*" {{ 'required' if not post }}></label>

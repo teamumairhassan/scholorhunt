@@ -67,6 +67,8 @@ import richtext
 from PIL import Image
 
 c = A.app.test_client()
+import designer as DZ
+_buf = io.BytesIO(); Image.new('RGB', (400, 200), (0, 36, 125)).save(_buf, 'PNG'); _png_bytes = io.BytesIO(_buf.getvalue())
 
 
 def token():
@@ -203,8 +205,53 @@ cid = out["id"]
 row = one("SELECT * FROM posts WHERE id=?", cid)
 assert row["status"] == "queued" and row["category"] == "bs-ms-scholarships" and "bad()" not in row["content_html"]
 assert row["official_url"].startswith("https://www.chevening") and "chevening" in row["social_html"].lower()
-assert Image.open(io.BytesIO(c.get(f"/media/{row['thumb']}").data)).size == (1200, 640)
-assert Image.open(io.BytesIO(c.get(f"/media/{row['social_image']}").data)).size == (1080, 1080)
+assert Image.open(io.BytesIO(c.get(f"/media/{row['thumb']}").data)).size == (1280, 720)
+assert Image.open(io.BytesIO(c.get(f"/media/{row['social_image']}").data)).size == (1080, 1350)
+
+# the post keeps its design, so the website draws the thumbnail as sharp SVG
+assert row["design"] and DZ.design_svg_for(row).startswith("<svg") and "Chevening" in DZ.design_svg_for(row)
+FULL = {"heading": "University of Sydney RTP Scholarship 2027", "intro": "Applications are open.", "deadline": "18 December 2026",
+        "facts": [{"label": "Host Country", "value": "Australia"}], "benefits": ["Stipend"], "fields": ["Law", "Music"]}
+out, err = tool("create_post", {"title": "University of Sydney RTP Scholarship 2027", "category": "bs-ms-scholarships",
+                                "content_html": "<p>x</p>", "official_url": "https://sydney.edu.au/", "apply_url": "https://sydney.edu.au/apply",
+                                "card": FULL})
+assert not err, out
+frow = one("SELECT * FROM posts WHERE id=?", out["id"])
+assert "Stipend" in frow["design"]
+out2, err = tool("update_post", {"id": out["id"], "card": {"deadline": "1 March 2027"}})  # only the sent fields change
+assert not err, out2
+frow2 = one("SELECT * FROM posts WHERE id=?", out["id"])
+assert "1 March 2027" in frow2["design"] and "Stipend" in frow2["design"] and frow2["thumb"] != frow["thumb"]
+assert one("SELECT COUNT(*) n FROM media WHERE name=?", frow["thumb"])["n"] == 0  # old pictures are removed
+bad, err = tool("create_post", {"title": "Another One 2027", "category": "bs-ms-scholarships", "content_html": "<p>x</p>",
+                                "card": {"heading": "X", "thumb_template": "nope"}})
+assert err and "no saved" in bad["error"], bad
+tl, err = tool("list_design_templates")
+assert not err and tl["templates"] == []
+
+# admin designer page
+assert c.get("/admin/designer").status_code == 200 and c.get(f"/admin/designer?post={out['id']}").status_code == 200
+H2 = {"X-CSRF": token()}
+spec_body = {"spec": FULL, "themes": {"thumb": {"title": "#ff0000"}}}
+pv = c.post("/admin/designer/preview", json=spec_body, headers=H2).get_json()
+assert pv["thumb"].startswith("<svg") and "#FF0000" in pv["thumb"] and pv["social"].startswith("<svg")
+dl = c.post("/admin/designer/render", json={**spec_body, "layout": "social", "scale": 2}, headers=H2)
+assert dl.status_code == 200 and Image.open(io.BytesIO(dl.data)).size == (2160, 2700)
+tpl = c.post("/admin/designer/template", json={"layout": "thumb", "name": "Red titles", "theme": {"title": "#ff0000"}}, headers=H2).get_json()
+assert tpl["templates"][0]["name"] == "Red titles"
+assert c.post("/admin/designer/default", json={"layout": "thumb", "id": tpl["id"]}, headers=H2).status_code == 200
+tl, _ = tool("list_design_templates")
+assert tl["templates"][0]["name"] == "Red titles" and tl["templates"][0]["is_default"]
+out3, err = tool("create_post", {"title": "Third Design 2027", "category": "bs-ms-scholarships", "content_html": "<p>x</p>",
+                                 "card": {"heading": "Third Design 2027"}})
+assert not err and "#FF0000" in one("SELECT design FROM posts WHERE id=?", out3["id"])["design"]  # default template used
+up = c.post("/admin/designer/upload", data={"file": (_png_bytes, "f.png")},
+            headers=H2, content_type="multipart/form-data").get_json()
+assert up["image"] and up["image_ar"] == 2.0, up
+ap = c.post("/admin/designer/apply", json={**spec_body, "post": out["id"]}, headers=H2).get_json()
+assert ap.get("ok"), ap
+assert c.post(f"/admin/designer/template/{tpl['id']}/delete", json={}, headers=H2).status_code == 200
+assert one("SELECT COUNT(*) n FROM design_templates")["n"] == 0
 
 dup, err = tool("create_post", {"title": "Chevening Scholarship 2027/2028 for Master's", "category": "bs-ms-scholarships",
                                 "content_html": "<p>again</p>", "card": CARD})
@@ -387,11 +434,16 @@ for ok_uri in ("https://oauth-redirect.googleusercontent.com/r/abc", "https://ge
 for bad_uri in ("https://evilgoogle.com/cb", "https://evilgoogleusercontent.com/cb", "https://google.com.evil.example/cb"):
     assert oc.get("/oauth/authorize", query_string={**SP, "redirect_uri": bad_uri}).status_code == 400, bad_uri
 
-# card renderer copes with long text
-long_card = {"heading": "A very long scholarship name " * 4, "facts": [{"label": f"Label {i}", "value": "word " * 40} for i in range(7)],
-             "deadline": "Rolling"}
-for size in ((1200, 640), (1080, 1080)):
-    assert Image.open(io.BytesIO(__import__("connector").render_card(long_card, size, "www.scholarhunt.com"))).size == size
+# designer copes with long text and many rows
+long_spec = {"title": "A very long scholarship name " * 4, "intro": "word " * 200,
+             "facts": [{"label": f"Label {i}", "value": "word " * 40} for i in range(7)],
+             "key_details": [{"label": f"Label {i}", "value": "word " * 40} for i in range(9)],
+             "benefits": ["benefit " * 30] * 9, "fields": ["field " * 10] * 20, "deadline": "Rolling"}
+for lay, size in ((DZ.THUMB, (1280, 720)), (DZ.SOCIAL, (1080, 1350))):
+    assert DZ.render(lay, long_spec).size == size
+    assert DZ.svg(lay, long_spec).startswith("<svg")
+assert DZ.unpack(DZ.pack({"title": "T"})) is not None and DZ.unpack("not json") is None
+assert "<script" not in DZ.svg(DZ.THUMB, {"title": "<script>x</script> & co"})
 
 # deleting a post removes its images too; no stray rows are left behind
 c.post(f"/admin/post/{pid}/delete", data={"csrf": token()})

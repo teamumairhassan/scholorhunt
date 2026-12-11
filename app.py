@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS posts(
   content_html TEXT NOT NULL, social_html TEXT NOT NULL, thumb TEXT NOT NULL, social_image TEXT NOT NULL,
   fancy INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, created_at TEXT NOT NULL,
   published_at TEXT, share_count INTEGER NOT NULL DEFAULT 0, position INTEGER,
-  official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '', emailed_at TEXT);
+  official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '', emailed_at TEXT, design TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS api_keys(
   id {PK}, label TEXT NOT NULL, api_key TEXT NOT NULL UNIQUE,
   accounts TEXT NOT NULL DEFAULT '[]', disabled TEXT NOT NULL DEFAULT '[]');
@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS library(
   id {PK}, filename TEXT NOT NULL, label TEXT NOT NULL, label_key TEXT NOT NULL, kind TEXT NOT NULL,
   media TEXT NOT NULL, preview TEXT NOT NULL, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL, used_at TEXT, used_post_id INTEGER);
+CREATE TABLE IF NOT EXISTS design_templates(
+  id {PK}, name TEXT NOT NULL, layout TEXT NOT NULL, theme TEXT NOT NULL, created_at TEXT NOT NULL);
 """
 
 
@@ -163,7 +165,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log"):
+    for table in ("library", "comments", "email_log", "design_templates"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.commit()
     for col in ("official_url", "apply_url"):
@@ -186,6 +188,12 @@ def migrate(con):
     except Exception:
         con.rollback()
         con.execute("ALTER TABLE posts ADD COLUMN emailed_at TEXT")
+        con.commit()
+    try:  # posts made with the designer keep their design so the website can draw the thumbnail as sharp SVG
+        con.execute("SELECT design FROM posts LIMIT 1")
+    except Exception:
+        con.rollback()
+        con.execute("ALTER TABLE posts ADD COLUMN design TEXT NOT NULL DEFAULT ''")
         con.commit()
 
 
@@ -1102,9 +1110,12 @@ def read_form(existing=None):
         links[field] = link[:500]
     thumb = save_image("thumb", not existing)
     social_image = save_image("social_image", not existing)
-    return {**links, "title": title, "category": category_slug, "content_html": content, "social_html": social,
+    data = {**links, "title": title, "category": category_slug, "content_html": content, "social_html": social,
             "fancy": 1 if request.form.get("fancy") else 0,
             "thumb": thumb or existing["thumb"], "social_image": social_image or existing["social_image"]}
+    if existing and thumb:
+        data["design"] = ""  # a new uploaded thumbnail replaces the designed one on the website
+    return data
 
 
 @app.route("/admin/new", methods=["GET", "POST"])
@@ -1123,7 +1134,8 @@ def editor(post_id=None):
             return jsonify(error=str(e)), 400
         if existing:
             con.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in data)} WHERE id=?", (*data.values(), post_id))
-            drop_media(con, (existing["thumb"], existing["social_image"]), keep=(data["thumb"], data["social_image"]))
+            drop_media(con, (existing["thumb"], existing["social_image"], *designer.design_image_names(existing["design"])),
+                       keep=(data["thumb"], data["social_image"], *designer.design_image_names(data.get("design", existing["design"]))))
             con.commit()
             flash("Saved. Posts already sent to social media are not changed.")
         else:
@@ -1167,7 +1179,7 @@ def post_action(post_id, action):
     if action == "delete":
         con.execute("DELETE FROM posts WHERE id=?", (post_id,))
         con.execute("DELETE FROM deliveries WHERE post_id=?", (post_id,))
-        drop_media(con, (post["thumb"], post["social_image"]))
+        drop_media(con, (post["thumb"], post["social_image"], *designer.design_image_names(post["design"])))
         flash("Deleted from the website. Anything already on social media stays there.")
     elif action == "now" and queued:
         con.commit()
@@ -1292,6 +1304,8 @@ def not_found(_):
     return render_template("page.html", title="Page not found", text="This page does not exist."), 404
 
 
+import designer  # noqa: E402  (thumbnail + social post designer; adds its own routes)
+designer.init(sys.modules[__name__])
 import library  # noqa: E402  (image library for Gemini posts; adds its own routes)
 library.init(sys.modules[__name__])
 import connector  # noqa: E402  (Gemini / MCP connector; adds its own routes)

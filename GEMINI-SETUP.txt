@@ -48,8 +48,16 @@ with the header  Authorization: Bearer YOUR_KEY.
 
 Step 4 - Pictures
 -----------------
-- Best: Gemini sends a "card" (heading, facts, deadline) and the site draws the website picture and the
-  square social picture with your logo. Text is always sharp and spelled correctly.
+- Best: Gemini sends a full "card" and the site designs BOTH pictures itself from it:
+    * the website thumbnail (16:9), shown on the site as sharp HTML/SVG text (never blurry), and
+    * the social media post (4:5 portrait), made as a picture and sent to your social accounts.
+  Card fields: heading, facts (3-5 rows), deadline, intro, key_details, benefits, fields, country_code (two letters,
+  adds the country's flag, e.g. au). Text is always sharp and spelled correctly. Example prompt for Gemini:
+  "Make a post about <scholarship> with a full card."
+- Admin > Designer: change the colours, sizes and words, see the design live, download a PNG, and save a look as
+  a template. "Use as default" makes Gemini use that template for every new post (list_design_templates shows
+  the names; Gemini can pick one with card.thumb_template / card.social_template). Open a post in the editor
+  and press "Designer" to change the design of that one post. Changing a template never alters old posts.
 - Optional free-form AI pictures: Admin > Gemini connector > paste a Gemini API key from Google AI Studio
   (or set GEMINI_API_KEY in Vercel). Text inside AI pictures is often misspelled, so use it for photos.
 - Gemini can also give a public image link (image_url).
@@ -97,4 +105,4 @@ Rules the connector follows
 - Default action is "queue". Queued posts are published automatically, "Posts per day" a day, oldest first,
   never on the day they were added. "now" publishes immediately.
 - delete_post needs confirm=true.
-- Fonts in assets/fonts are DejaVu Sans (free licence), used to draw the cards.
+- Fonts in assets/fonts/design are Poppins and Inter (SIL Open Font License), used by the designer.

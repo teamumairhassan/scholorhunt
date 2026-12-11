@@ -1,0 +1,997 @@
+"""Designer: branded website thumbnails (wide) and social media posts (portrait) made from templates.
+
+One layout engine turns the scholarship details ("spec") and a look ("theme") into a list of simple shapes (a
+"scene"). The same scene is drawn two ways, so the two always match:
+  * svg()   crisp vector markup with real text. The website shows it inline, so thumbnails stay sharp at any size.
+  * jpeg()  a picture drawn with Pillow. Social networks need a real picture file.
+Fonts: Poppins (thumbnail) and Inter (social post), see assets/fonts/design.
+"""
+import functools
+import io
+import json
+import math
+import os
+import re
+import uuid
+from html import escape
+
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+FONT_DIR = os.path.join(ROOT, "assets", "fonts", "design")
+LOGO_FILE = os.path.join(ROOT, "public", "static", "logo-full.png")
+LOGO_URL = "/static/logo-full.png"
+
+FONT_FILES = {("poppins", 400): "Poppins-Regular.ttf", ("poppins", 700): "Poppins-Bold.ttf",
+              ("inter", 400): "Inter-Regular.otf", ("inter", 700): "Inter-Bold.otf"}
+CSS_FAMILY = {"poppins": "'SH Poppins',Poppins,Arial,sans-serif", "inter": "'SH Inter',Inter,Arial,sans-serif"}
+
+THUMB, SOCIAL = "thumb", "social"
+LAYOUTS = {
+    THUMB: {"name": "Website thumbnail", "size": (1280, 720), "note": "Wide 16:9. Shown on the website as sharp HTML/SVG."},
+    SOCIAL: {"name": "Social media post", "size": (1080, 1350), "note": "Portrait 4:5. Sent to your social accounts as a picture."},
+}
+
+# ------------------------------------------------------------------ look (theme)
+
+THEME_DEFAULTS = {
+    THUMB: {"bg": "#FFFFFF", "bar": "#0C234D", "title": "#12125E", "text": "#111111", "accent": "#F5A623",
+            "deadline": "#A8182A", "title_upper": True, "show_bar": True, "show_logo": True, "show_image": True,
+            "show_url": True, "title_scale": 1.0, "text_scale": 1.0},
+    SOCIAL: {"bg": "#FFFFFF", "title": "#0A1C46", "text": "#111111", "accent": "#F5A623", "pill": "#0A1C46",
+             "pill_text": "#FFFFFF", "divider": "#D5D8DE", "deadline": "#A8182A", "title_upper": False,
+             "show_logo": True, "show_image": True, "show_url": False, "title_scale": 1.0, "text_scale": 1.0},
+}
+# (key, label, kind) - the admin page builds its controls from this list
+THEME_FIELDS = {
+    THUMB: [("bg", "Background", "color"), ("bar", "Side bar", "color"), ("title", "Title colour", "color"),
+            ("text", "Text colour", "color"), ("deadline", "Deadline colour", "color"),
+            ("title_scale", "Title size", "range"), ("text_scale", "Text size", "range"),
+            ("title_upper", "Title in CAPITAL letters", "check"), ("show_bar", "Show side bar", "check"),
+            ("show_logo", "Show logo", "check"), ("show_image", "Show flag / picture", "check"),
+            ("show_url", "Show website address", "check")],
+    SOCIAL: [("bg", "Background", "color"), ("title", "Title colour", "color"), ("text", "Text colour", "color"),
+             ("accent", "Bullet and icon colour", "color"), ("pill", "Heading bar colour", "color"),
+             ("deadline", "Deadline colour", "color"),
+             ("title_scale", "Title size", "range"), ("text_scale", "Text size", "range"),
+             ("title_upper", "Title in CAPITAL letters", "check"), ("show_logo", "Show logo", "check"),
+             ("show_image", "Show flag / picture", "check"), ("show_url", "Show website address", "check")],
+}
+_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_theme(layout, raw=None):
+    """Theme with every key present and every value safe: colours are #rrggbb, sizes 0.6-1.4, switches true/false."""
+    base = THEME_DEFAULTS[layout]
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for key, default in base.items():
+        value = raw.get(key, default)
+        if isinstance(default, bool):
+            out[key] = value if isinstance(value, bool) else str(value).lower() in ("1", "true", "on", "yes")
+        elif isinstance(default, float):
+            try:
+                out[key] = min(1.4, max(0.6, float(value)))
+            except (TypeError, ValueError):
+                out[key] = default
+        else:
+            out[key] = value.upper() if isinstance(value, str) and _COLOR.match(value) else default
+    return out
+
+
+# ------------------------------------------------------------------ content (spec)
+
+def _text(value, limit):
+    return " ".join(str(value or "").replace("\u0000", " ").split())[:limit]
+
+
+def _pairs(value, count):
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, dict):
+            label, val = _text(item.get("label"), 60), _text(item.get("value"), 160)
+        elif isinstance(item, (list, tuple)) and len(item) == 2:
+            label, val = _text(item[0], 60), _text(item[1], 160)
+        else:
+            label, val = "", _text(item, 160)
+        if label or val:
+            out.append({"label": label, "value": val})
+    return out[:count]
+
+
+def _lines(value, count, limit):
+    if isinstance(value, str):
+        value = value.splitlines()
+    return [t for t in (_text(x, limit) for x in (value if isinstance(value, list) else [])) if t][:count]
+
+
+def clean_spec(raw):
+    """The scholarship details every design is made from. Accepts the Gemini 'card' too (heading, facts, deadline ...)."""
+    raw = raw if isinstance(raw, dict) else {}
+    try:
+        ratio = min(4.0, max(0.25, float(raw.get("image_ar") or 1.5)))
+    except (TypeError, ValueError):
+        ratio = 1.5
+    image = str(raw.get("image") or "")
+    return {
+        "title": _text(raw.get("title") or raw.get("heading"), 200),
+        "intro": _text(raw.get("intro") or raw.get("description"), 600),
+        "facts": _pairs(raw.get("facts"), 6),
+        "key_details": _pairs(raw.get("key_details"), 7),
+        "benefits": _lines(raw.get("benefits"), 6, 120),
+        "fields": _lines(raw.get("fields"), 12, 60),
+        "deadline": _text(raw.get("deadline"), 80),
+        "url": _text(raw.get("url"), 80),
+        "key_details_title": _text(raw.get("key_details_title"), 30) or "Key Details:",
+        "benefits_title": _text(raw.get("benefits_title"), 30) or "Benefits:",
+        "fields_title": _text(raw.get("fields_title"), 30) or "Fields:",
+        "image": image if re.match(r"^[A-Za-z0-9._-]{1,80}$", image) else "",
+        "image_ar": round(ratio, 4),
+    }
+
+
+def deadline_line(spec):
+    d = spec["deadline"]
+    return ("" if not d else d if d.lower().startswith("application deadline") else "Application Deadline: " + d)
+
+
+# ------------------------------------------------------------------ text measuring
+
+@functools.lru_cache(maxsize=256)
+def _font(family, weight, size):
+    return ImageFont.truetype(os.path.join(FONT_DIR, FONT_FILES[(family, weight)]), size)
+
+
+def _q(size):
+    return max(4.0, round(size * 2) / 2)  # sizes in half pixels keep the font cache small
+
+
+def width(text, family, weight, size):
+    return _font(family, weight, _q(size)).getlength(text)
+
+
+def _metrics(family, weight, size):
+    return _font(family, weight, _q(size)).getmetrics()
+
+
+def wrap(text, family, weight, size, limit):
+    lines, cur = [], ""
+    for word in text.split():
+        trial = (cur + " " + word).strip()
+        if cur and width(trial, family, weight, size) > limit:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    return lines + ([cur] if cur else [])
+
+
+def wrap_balanced(text, family, weight, size, limit):
+    """Like wrap(), but when the text needs several lines they get about the same length (no lonely last word)."""
+    lines = wrap(text, family, weight, size, limit)
+    if len(lines) < 2:
+        return lines
+    lo, hi = max(width(w, family, weight, size) for w in text.split()), limit
+    for _ in range(14):
+        mid = (lo + hi) / 2
+        if len(wrap(text, family, weight, size, mid)) <= len(lines):
+            hi = mid
+        else:
+            lo = mid
+    return wrap(text, family, weight, size, hi + 0.5)
+
+
+def wrap_row(label, value, family, size, limit, indent=0.0):
+    """Row 'Label: value' (label bold). Returns lines; each line is a list of (text, weight, is_value)."""
+    label = label + " " if label and label.endswith(":") else (label + ": " if label else "")
+    lead = width(label, family, 700, size) if label else 0.0
+    words, lines, cur, first = value.split(), [], "", True
+    avail = limit - lead
+    for word in words:
+        trial = (cur + " " + word).strip()
+        if cur and width(trial, family, 400, size) > avail:
+            lines.append((label if first else "", cur))
+            first, avail, cur = False, limit, word
+        else:
+            cur = trial
+    lines.append((label if first else "", cur))
+    return [([(lab, 700, False)] if lab else []) + ([(txt, 400, True)] if txt else []) for lab, txt in lines]
+
+
+def too_wide(lines, family, weight, size, limit):
+    return any(width(l, family, weight, size) > limit + 0.5 for l in lines)
+
+
+# ------------------------------------------------------------------ scene pieces
+
+def _rect(x, y, w, h, fill, rx=0, stroke=None, sw=0):
+    return {"t": "rect", "x": x, "y": y, "w": w, "h": h, "fill": fill, "rx": rx, "stroke": stroke, "sw": sw}
+
+
+def _circle(cx, cy, r, fill):
+    return {"t": "circle", "cx": cx, "cy": cy, "r": r, "fill": fill}
+
+
+def _poly(pts, fill):
+    return {"t": "poly", "pts": pts, "fill": fill}
+
+
+def _line(x1, y1, x2, y2, stroke, sw):
+    return {"t": "line", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "stroke": stroke, "sw": sw}
+
+
+def _txt(x, y, s, family, weight, size, fill, anchor="start"):
+    return {"t": "text", "x": x, "y": y, "s": s, "family": family, "weight": weight, "size": _q(size), "fill": fill,
+            "anchor": anchor}
+
+
+def _img(src, x, y, w, h, border=None):
+    return {"t": "img", "src": src, "x": x, "y": y, "w": w, "h": h, "border": border}
+
+
+@functools.lru_cache(maxsize=1)
+def logo_ratio():
+    try:
+        with Image.open(LOGO_FILE) as im:
+            return im.width / im.height
+    except OSError:
+        return 700 / 570
+
+
+def _contain(ratio, box_w, box_h):
+    w = min(box_w, box_h * ratio)
+    return w, w / ratio
+
+
+def _baseline(top, line_h, family, weight, size):
+    asc, desc = _metrics(family, weight, size)
+    return top + (line_h - (asc + desc)) / 2 + asc
+
+
+def _star(cx, cy, r):
+    pts = []
+    for i in range(10):
+        ang = -math.pi / 2 + i * math.pi / 5
+        rad = r if i % 2 == 0 else r * 0.42
+        pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
+    return pts
+
+
+def _icon(kind, cx, cy, fill, ink):
+    """Small white symbol inside the round icon of a heading: document, star or book."""
+    if kind == "star":
+        return [_poly(_star(cx, cy + 0.5, 12.5), fill)]
+    if kind == "book":
+        return [_rect(cx - 13, cy - 8, 12, 17, fill, 2), _rect(cx + 1, cy - 8, 12, 17, fill, 2),
+                _line(cx - 9, cy - 3, cx - 5, cy - 3, ink, 1.6), _line(cx + 5, cy - 3, cx + 9, cy - 3, ink, 1.6)]
+    return [_rect(cx - 8.5, cy - 11, 17, 22, fill, 2.5), _line(cx - 4.5, cy - 4, cx + 4.5, cy - 4, ink, 1.8),
+            _line(cx - 4.5, cy + 1, cx + 4.5, cy + 1, ink, 1.8), _line(cx - 4.5, cy + 6, cx + 1, cy + 6, ink, 1.8)]
+
+
+def _spread(rest, gaps, cap):
+    """Share spare height out over the gaps, at most `cap` extra for each; returns (extra_per_gap, left_over)."""
+    if rest <= 0 or not gaps:
+        return 0.0, max(rest, 0.0)
+    each = min(cap, rest / gaps)
+    return each, rest - each * gaps
+
+
+# ------------------------------------------------------------------ layout: website thumbnail (wide)
+
+def scene_thumb(spec, th):
+    W, H = LAYOUTS[THUMB]["size"]
+    F = "poppins"
+    items = [_rect(0, 0, W, H, th["bg"])]
+    left = 58 if th["show_bar"] else 0
+    if left:
+        items.append(_rect(0, 0, left, H, th["bar"]))
+    cx = (left + W) / 2
+
+    parts, band = [], 0.0   # header: logo and flag side by side, centred
+    has_image = bool(th["show_image"] and spec["image"])
+    if th["show_logo"]:
+        lh = 172.0
+        parts.append((("logo",), lh * logo_ratio(), lh))
+    if has_image:
+        iw, ih = _contain(spec["image_ar"], 196, 118)
+        parts.append((("media", spec["image"]), iw, ih))
+    head_top, head_bottom = 22.0, 22.0
+    if parts:
+        band = max(p[2] for p in parts)
+        gap = 70.0
+        x = cx - (sum(p[1] for p in parts) + gap * (len(parts) - 1)) / 2
+        for src, w, h in parts:
+            items.append(_img(src, x, head_top + (band - h) / 2, w, h))
+            x += w + gap
+        head_bottom = head_top + band
+    top = head_bottom + (20 if parts else 40)
+
+    title = spec["title"].upper() if th["title_upper"] else spec["title"]
+    facts = spec["facts"] or spec["key_details"][:5]
+    dl = deadline_line(spec)
+    url = spec["url"] or ""
+    show_url = bool(th["show_url"] and url)
+    text_w = W - left - 80
+    row_x, row_w = 171.0, W - 171.0 - 50.0
+    url_base = H - 30.0 if show_url else H - 26.0
+
+    chosen = None
+    for step in range(0, 60):
+        sc = 1.0 - step * 0.01
+        ts, bs, ds, us = 54 * sc * th["title_scale"], 31.5 * sc * th["text_scale"], 29 * sc * th["text_scale"], 25 * sc * th["text_scale"]
+        t_lines = wrap_balanced(title, F, 700, ts, text_w)
+        d_lines = wrap(dl, F, 700, ds, text_w) if dl else []
+        rows = [wrap_row(f["label"], f["value"], F, bs, row_w) for f in facts]
+        d_base_last = url_base - 0.7 * us - 12 * sc - 0.25 * ds if show_url else url_base - 4
+        d_top = d_base_last - (len(d_lines) - 1) * ds * 1.3 - 0.75 * ds if d_lines else d_base_last + 0.25 * ds
+        mid_bottom = d_top - 14
+        h_title = len(t_lines) * ts * 1.19
+        h_rows = sum(bs * 1.86 + (len(r) - 1) * bs * 1.34 for r in rows)
+        need = h_title + (34 * sc if rows else 0) + h_rows
+        ok = (len(t_lines) <= 3 and not too_wide(t_lines, F, 700, ts, text_w)
+              and not too_wide(d_lines, F, 700, ds, text_w))
+        chosen = (sc, ts, bs, ds, us, t_lines, d_lines, rows, d_base_last, mid_bottom, h_title, h_rows)
+        if ok and need <= mid_bottom - top:
+            break
+    sc, ts, bs, ds, us, t_lines, d_lines, rows, d_base_last, mid_bottom, h_title, h_rows = chosen
+    gap1 = 34 * sc if rows else 0
+    free = (mid_bottom - top) - (h_title + gap1 + h_rows)
+    extra, left_over = _spread(free, 1 if rows else 0, 22)
+    y = top + min(left_over / 2, 26)
+    for i, line in enumerate(t_lines):
+        lh = ts * 1.19
+        items.append(_txt(cx, _baseline(y + i * lh, lh, F, 700, ts), line, F, 700, ts, th["title"], "middle"))
+    y += h_title + gap1 + extra
+    for row in rows:
+        pitch = bs * 1.86
+        base0 = y + pitch / 2 + 0.35 * bs
+        items.append(_circle(left + 83, base0 - 0.35 * bs, bs * 0.15, th["text"]))
+        for n, line in enumerate(row):
+            base = base0 + n * bs * 1.34
+            x = row_x
+            for text, weight, _is_value in line:
+                items.append(_txt(x, base, text, F, weight, bs, th["text"]))
+                x += width(text, F, weight, bs)
+        y += pitch + (len(row) - 1) * bs * 1.34
+    for i, line in enumerate(d_lines):
+        items.append(_txt(cx, d_base_last - (len(d_lines) - 1 - i) * ds * 1.3, line, F, 700, ds, th["deadline"], "middle"))
+    if show_url:
+        items.append(_txt(cx, url_base, url, F, 400, us, th["text"], "middle"))
+    return {"w": W, "h": H, "items": items}
+
+
+# ------------------------------------------------------------------ layout: social media post (portrait)
+
+def scene_social(spec, th):
+    W, H = LAYOUTS[SOCIAL]["size"]
+    F = "inter"
+    items = [_rect(0, 0, W, H, th["bg"])]
+    title = spec["title"].upper() if th["title_upper"] else spec["title"]
+    kd = list(spec["key_details"] or spec["facts"])
+    dl = deadline_line(spec)
+    if dl and not any("deadline" in k["label"].lower() for k in kd):
+        kd.append({"label": "Application Deadline:", "value": dl.split(":", 1)[-1].strip() if ":" in dl else dl, "red": True})
+    has_image = bool(th["show_image"] and spec["image"])
+    img_x, img_w, img_h = 684.0, 351.0, 200.0
+    sections = [s for s in (("doc", spec["key_details_title"], "rows", kd),
+                            ("star", spec["benefits_title"], "list", spec["benefits"]),
+                            ("book", spec["fields_title"], "cols", spec["fields"])) if s[3]]
+    url = spec["url"]
+    show_url = bool(th["show_url"] and url)
+    bottom = H - (62 if show_url else 28)
+    tx, text_w = 66.0, 948.0
+    bx, tx_row = 79.0, 97.0
+    col2_b, col2_t, col_w = 459.0, 477.0, 350.0
+    ratio_w, ratio_h = _contain(spec["image_ar"], img_w, img_h) if has_image else (0, 0)
+
+    chosen = None
+    for step in range(0, 60):
+        sc = 1.0 - step * 0.01
+        logo_h = 232 * (0.6 + 0.4 * sc) if th["show_logo"] else 0
+        ts = 61 * sc * th["title_scale"]
+        t_lines = wrap_balanced(title, F, 700, ts, 890)
+        intro_size = 26 * sc * th["text_scale"]
+        i_lines = wrap(spec["intro"], F, 400, intro_size, text_w) if spec["intro"] else []
+        fs = 24 * sc * th["text_scale"]
+        pill_h, pill_gap = 52 * max(0.8, sc), 14 * sc
+        blocks, ok = [], len(t_lines) <= 3 and not too_wide(t_lines, F, 700, ts, 890.5) and len(i_lines) <= 5
+        for n, (icon, name, kind, data) in enumerate(sections):
+            if kind == "rows":
+                lim = (img_x - tx_row - 18) if has_image else (W - tx_row - 45)
+                rows = [wrap_row(r["label"], r["value"], F, fs, lim) for r in data]
+                body = sum(fs * 1.46 + (len(r) - 1) * fs * 1.3 for r in rows)
+                if has_image and n == 0:
+                    body = max(body, ratio_h + 6)
+                blocks.append({"icon": icon, "name": name, "kind": kind, "rows": rows, "src": data, "body": body})
+            elif kind == "list":
+                rows = [wrap(t, F, 400, fs, W - tx_row - 45) for t in data]
+                body = sum(fs * 1.46 * 1.12 + (len(r) - 1) * fs * 1.3 for r in rows)
+                blocks.append({"icon": icon, "name": name, "kind": kind, "rows": rows, "body": body})
+            else:
+                half = math.ceil(len(data) / 2)
+                cols = [data[:half], data[half:]]
+                grid = [[wrap(t, F, 400, fs, col_w) for t in c] for c in cols]
+                heights = [max((len(grid[c][r]) if r < len(grid[c]) else 0) for c in (0, 1)) for r in range(half)]
+                body = sum(fs * 1.46 * 1.08 + (n_ - 1) * fs * 1.3 for n_ in heights)
+                blocks.append({"icon": icon, "name": name, "kind": kind, "grid": grid, "heights": heights, "body": body})
+        gaps = 30 * sc
+        top_stack = 26 + logo_h + (16 if logo_h else 0)
+        h_title = len(t_lines) * ts * 1.1
+        h_intro = len(i_lines) * intro_size * 1.5 + (14 if i_lines else 0)
+        h_sections = sum(pill_h + pill_gap + b["body"] for b in blocks) + gaps * max(0, len(blocks) - 1) * 2 + (gaps if blocks else 0)
+        need = top_stack + h_title + h_intro + h_sections
+        chosen = (sc, logo_h, ts, t_lines, intro_size, i_lines, fs, pill_h, pill_gap, blocks, gaps, top_stack, h_title, h_intro, h_sections)
+        if ok and need <= bottom:
+            break
+    sc, logo_h, ts, t_lines, intro_size, i_lines, fs, pill_h, pill_gap, blocks, gaps, top_stack, h_title, h_intro, h_sections = chosen
+    spare = bottom - (top_stack + h_title + h_intro + h_sections)
+    extra, _ = _spread(spare, 2 * len(blocks) - 1 if blocks else 0, 22)
+
+    if logo_h:
+        items.append(_img(("logo",), 540 - logo_h * logo_ratio() / 2, 26, logo_h * logo_ratio(), logo_h))
+    y = top_stack
+    for i, line in enumerate(t_lines):
+        lh = ts * 1.1
+        items.append(_txt(540, _baseline(y + i * lh, lh, F, 700, ts), line, F, 700, ts, th["title"], "middle"))
+    y += h_title
+    if i_lines:
+        y += 14
+        for line in i_lines:
+            lh = intro_size * 1.5
+            items.append(_txt(tx, _baseline(y, lh, F, 400, intro_size), line, F, 400, intro_size, th["text"]))
+            y += lh
+    y += gaps + extra if blocks else 0
+    for n, b in enumerate(blocks):
+        label_size = 27 * max(0.85, sc)
+        lw = width(b["name"], F, 700, label_size)
+        label_x = 45 + pill_h + 10 * sc
+        items.append(_rect(45 + pill_h / 2, y, label_x - 45 - pill_h / 2 + lw + 32, pill_h, th["pill"], pill_h / 2))
+        cxi, cyi = 45 + pill_h / 2, y + pill_h / 2
+        items.append(_circle(cxi, cyi, pill_h / 2, "#FFFFFF"))
+        items.append(_circle(cxi, cyi, pill_h / 2 - 3, th["accent"]))
+        items.extend(_icon(b["icon"], cxi, cyi, "#FFFFFF", th["accent"]))
+        items.append(_txt(label_x, _baseline(y, pill_h, F, 700, label_size), b["name"], F, 700, label_size, th["pill_text"]))
+        y += pill_h + pill_gap
+        body_top = y
+        if b["kind"] == "rows":
+            for row, src in zip(b["rows"], b["src"]):
+                pitch = fs * 1.46
+                base0 = y + pitch / 2 + 0.35 * fs
+                items.append(_circle(bx, base0 - 0.35 * fs, fs * 0.19, th["accent"]))
+                for k, line in enumerate(row):
+                    x = tx_row
+                    for text, weight, is_value in line:
+                        color = th["deadline"] if src.get("red") and is_value else th["text"]
+                        items.append(_txt(x, base0 + k * fs * 1.3, text, F, weight, fs, color))
+                        x += width(text, F, weight, fs)
+                y += pitch + (len(row) - 1) * fs * 1.3
+            if has_image and n == 0:
+                iw, ih = ratio_w, ratio_h
+                items.append(_img(("media", spec["image"]), img_x + (img_w - iw) / 2, body_top + 6, iw, ih, border=th["pill"]))
+                y = max(y, body_top + ih + 6)
+        elif b["kind"] == "list":
+            for row in b["rows"]:
+                pitch = fs * 1.46 * 1.12
+                base0 = y + pitch / 2 + 0.35 * fs
+                items.append(_circle(bx, base0 - 0.35 * fs, fs * 0.19, th["accent"]))
+                for k, line in enumerate(row):
+                    items.append(_txt(tx_row, base0 + k * fs * 1.3, line, F, 400, fs, th["text"]))
+                y += pitch + (len(row) - 1) * fs * 1.3
+        else:
+            for r, nlines in enumerate(b["heights"]):
+                pitch = fs * 1.46 * 1.08
+                base0 = y + pitch / 2 + 0.35 * fs
+                for c, (bxx, txx) in enumerate(((bx, tx_row), (col2_b, col2_t))):
+                    if r < len(b["grid"][c]):
+                        items.append(_circle(bxx, base0 - 0.35 * fs, fs * 0.19, th["accent"]))
+                        for k, line in enumerate(b["grid"][c][r]):
+                            items.append(_txt(txx, base0 + k * fs * 1.3, line, F, 400, fs, th["text"]))
+                y += pitch + (nlines - 1) * fs * 1.3
+        if n < len(blocks) - 1:
+            ly = y + gaps + extra
+            items.append(_line(45, ly, 1035 if not has_image else 700, ly, th["divider"], 2))
+            y += 2 * gaps + 2 * extra
+    if show_url:
+        items.append(_txt(540, H - 28, url, F, 400, 22 * th["text_scale"], th["text"], "middle"))
+    return {"w": W, "h": H, "items": items}
+
+
+def build(layout, spec, theme=None):
+    spec, th = clean_spec(spec), clean_theme(layout, theme)
+    return (scene_thumb if layout == THUMB else scene_social)(spec, th)
+
+
+# ------------------------------------------------------------------ drawing: SVG (website)
+
+def _n(v):
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+def svg(layout, spec, theme=None, label="", fit="meet", extra_class=""):
+    """Inline <svg> with real text. fit='slice' fills a box and crops like object-fit: cover."""
+    scene = build(layout, spec, theme)
+    W, H = scene["w"], scene["h"]
+    cls = ("dz " + extra_class).strip()
+    out = [f'<svg class="{cls}" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid {fit}" role="img" '
+           f'aria-label="{escape(label or clean_spec(spec)["title"], True)}" xmlns="http://www.w3.org/2000/svg">']
+    for it in scene["items"]:
+        t = it["t"]
+        if t == "rect":
+            extra = f' rx="{_n(it["rx"])}"' if it["rx"] else ""
+            if it["stroke"]:
+                extra += f' stroke="{it["stroke"]}" stroke-width="{_n(it["sw"] or 2)}"'
+            out.append(f'<rect x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" fill="{it["fill"]}"{extra}/>')
+        elif t == "circle":
+            out.append(f'<circle cx="{_n(it["cx"])}" cy="{_n(it["cy"])}" r="{_n(it["r"])}" fill="{it["fill"]}"/>')
+        elif t == "poly":
+            out.append('<polygon points="' + " ".join(f"{_n(x)},{_n(y)}" for x, y in it["pts"]) + f'" fill="{it["fill"]}"/>')
+        elif t == "line":
+            out.append(f'<line x1="{_n(it["x1"])}" y1="{_n(it["y1"])}" x2="{_n(it["x2"])}" y2="{_n(it["y2"])}" '
+                       f'stroke="{it["stroke"]}" stroke-width="{_n(it["sw"])}" stroke-linecap="round"/>')
+        elif t == "text":
+            anchor = ' text-anchor="middle"' if it["anchor"] == "middle" else ""
+            out.append(f'<text x="{_n(it["x"])}" y="{_n(it["y"])}" font-family="{CSS_FAMILY[it["family"]]}" '
+                       f'font-weight="{it["weight"]}" font-size="{_n(it["size"])}" fill="{it["fill"]}"{anchor}>{escape(it["s"])}</text>')
+        elif t == "img":
+            href = LOGO_URL if it["src"][0] == "logo" else f"/media/{it['src'][1]}"
+            out.append(f'<image href="{href}" x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" '
+                       f'preserveAspectRatio="none"/>')
+            if it.get("border"):
+                out.append(f'<rect x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" fill="none" '
+                           f'stroke="{it["border"]}" stroke-width="2"/>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+# ------------------------------------------------------------------ drawing: picture (social media, downloads)
+
+def _hex(color):
+    return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def render(layout, spec, theme=None, load=None, scale=1.0, supersample=2):
+    """PIL image (RGB). `load(name)` returns the bytes of a picture kept in the database."""
+    scene = build(layout, spec, theme)
+    k = scale * supersample
+    W, H = int(scene["w"] * k), int(scene["h"] * k)
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    for it in scene["items"]:
+        t = it["t"]
+        if t == "rect":
+            box = [it["x"] * k, it["y"] * k, (it["x"] + it["w"]) * k - 1, (it["y"] + it["h"]) * k - 1]
+            kw = {"fill": _hex(it["fill"])}
+            if it["stroke"]:
+                kw.update(outline=_hex(it["stroke"]), width=max(1, int(it["sw"] * k)))
+            if it["rx"]:
+                d.rounded_rectangle(box, radius=it["rx"] * k, **kw)
+            else:
+                d.rectangle(box, **kw)
+        elif t == "circle":
+            d.ellipse([(it["cx"] - it["r"]) * k, (it["cy"] - it["r"]) * k, (it["cx"] + it["r"]) * k, (it["cy"] + it["r"]) * k],
+                      fill=_hex(it["fill"]))
+        elif t == "poly":
+            d.polygon([(x * k, y * k) for x, y in it["pts"]], fill=_hex(it["fill"]))
+        elif t == "line":
+            d.line([it["x1"] * k, it["y1"] * k, it["x2"] * k, it["y2"] * k], fill=_hex(it["stroke"]), width=max(1, int(it["sw"] * k)))
+        elif t == "text":
+            font = _font(it["family"], it["weight"], it["size"] * k)
+            d.text((it["x"] * k, it["y"] * k), it["s"], font=font, fill=_hex(it["fill"]),
+                   anchor="ms" if it["anchor"] == "middle" else "ls")
+        elif t == "img":
+            pic = _picture(it["src"], load)
+            if pic is not None:
+                w, h = max(1, round(it["w"] * k)), max(1, round(it["h"] * k))
+                pic = pic.resize((w, h), Image.LANCZOS)
+                img.paste(pic, (round(it["x"] * k), round(it["y"] * k)), pic)
+            if it.get("border"):
+                d.rectangle([it["x"] * k, it["y"] * k, (it["x"] + it["w"]) * k - 1, (it["y"] + it["h"]) * k - 1],
+                            outline=_hex(it["border"]), width=max(1, int(2 * k)))
+    if supersample > 1:
+        img = img.resize((int(scene["w"] * scale), int(scene["h"] * scale)), Image.LANCZOS)
+    return img
+
+
+def _picture(src, load):
+    try:
+        if src[0] == "logo":
+            return Image.open(LOGO_FILE).convert("RGBA")
+        data = load(src[1]) if load else None
+        return Image.open(io.BytesIO(data)).convert("RGBA") if data else None
+    except Exception:
+        return None
+
+
+def to_jpeg(img, quality=92):
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=quality, subsampling=0, optimize=True)
+    return out.getvalue()
+
+
+def to_png(img):
+    out = io.BytesIO()
+    img.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+# ------------------------------------------------------------------ what a post remembers
+
+def pack(spec, thumb_theme=None, social_theme=None, thumb_tpl=0, social_tpl=0):
+    """JSON kept with a post so the website can draw its thumbnail and the admin can edit the design later."""
+    return json.dumps({"v": 1, "spec": clean_spec(spec),
+                       "thumb": {"tpl": int(thumb_tpl or 0), "theme": clean_theme(THUMB, thumb_theme)},
+                       "social": {"tpl": int(social_tpl or 0), "theme": clean_theme(SOCIAL, social_theme)}},
+                      separators=(",", ":"), ensure_ascii=False)
+
+
+def unpack(text):
+    """(spec, thumb_theme, social_theme, thumb_tpl, social_tpl) from a post's design JSON, or None."""
+    try:
+        data = json.loads(text) if text else None
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("spec"), dict):
+        return None
+    t, s = data.get("thumb") or {}, data.get("social") or {}
+    return (clean_spec(data["spec"]), clean_theme(THUMB, t.get("theme")), clean_theme(SOCIAL, s.get("theme")),
+            int(t.get("tpl") or 0), int(s.get("tpl") or 0))
+
+
+@functools.lru_cache(maxsize=512)
+def post_svg(design_json, layout, label, fit):
+    got = unpack(design_json)
+    if not got:
+        return ""
+    spec, tt, st = got[0], got[1], got[2]
+    return svg(layout, spec, tt if layout == THUMB else st, label, fit)
+
+
+# ------------------------------------------------------------------ database helpers (used by the admin page and the Gemini connector)
+
+A = None  # the app module, set by init()
+COUNTRY_CODES = {  # for 'country': 'Australia' -> flag. Gemini can also send the two-letter 'country_code' directly.
+    "australia": "au", "austria": "at", "belgium": "be", "brazil": "br", "brunei": "bn", "canada": "ca", "china": "cn",
+    "czech republic": "cz", "czechia": "cz", "denmark": "dk", "egypt": "eg", "estonia": "ee", "finland": "fi",
+    "france": "fr", "germany": "de", "greece": "gr", "hong kong": "hk", "hungary": "hu", "iceland": "is", "india": "in",
+    "indonesia": "id", "ireland": "ie", "italy": "it", "japan": "jp", "jordan": "jo", "kazakhstan": "kz", "korea": "kr",
+    "south korea": "kr", "latvia": "lv", "lithuania": "lt", "luxembourg": "lu", "malaysia": "my", "malta": "mt",
+    "netherlands": "nl", "the netherlands": "nl", "new zealand": "nz", "norway": "no", "oman": "om", "pakistan": "pk",
+    "poland": "pl", "portugal": "pt", "qatar": "qa", "romania": "ro", "russia": "ru", "saudi arabia": "sa",
+    "singapore": "sg", "slovakia": "sk", "slovenia": "si", "south africa": "za", "spain": "es", "sweden": "se",
+    "switzerland": "ch", "taiwan": "tw", "thailand": "th", "turkey": "tr", "turkiye": "tr", "united arab emirates": "ae",
+    "uae": "ae", "united kingdom": "gb", "uk": "gb", "england": "gb-eng", "scotland": "gb-sct", "wales": "gb-wls",
+    "united states": "us", "usa": "us", "us": "us", "vietnam": "vn", "european union": "eu", "europe": "eu",
+}
+MAX_TEMPLATES = 30
+
+
+class DesignError(ValueError):
+    """Something the admin or the AI should read and fix."""
+
+
+def media_loader(con):
+    def load(name):
+        row = con.execute("SELECT data FROM media WHERE name=?", (name,)).fetchone()
+        return bytes(row["data"]) if row else None
+    return load
+
+
+def image_ratio(con, name):
+    data = media_loader(con)(name)
+    if not data:
+        raise DesignError("That picture is no longer stored. Upload it again.")
+    with Image.open(io.BytesIO(data)) as im:
+        return im.width / im.height
+
+
+def store_picture(con, flat, name=None):
+    """Keep a PIL image as JPEG in the media table; returns (name, width/height)."""
+    return (A.put_media(con, flat, 92) if not name else _put_named(con, name, flat)), flat.width / flat.height
+
+
+def _put_named(con, name, flat):
+    out = io.BytesIO()
+    flat.save(out, "JPEG", quality=92)
+    con.execute("INSERT INTO media(name, data) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET data=excluded.data", (name, out.getvalue()))
+    return name
+
+
+def flag_code(value):
+    text = " ".join(str(value or "").lower().replace("_", " ").split())
+    if re.fullmatch(r"[a-z]{2}(-[a-z]{2,3})?", text):
+        return text
+    return COUNTRY_CODES.get(text, "")
+
+
+def flag_picture(con, country):
+    """(media name, ratio) of a country flag from flagcdn.com (kept after the first download), or raises DesignError."""
+    import requests
+    code = flag_code(country)
+    if not code:
+        raise DesignError(f"I do not know the country '{country}'. Use the two-letter code, for example au, gb, de, us.")
+    name = f"flag-{code}.jpg"
+    if con.execute("SELECT 1 FROM media WHERE name=?", (name,)).fetchone():
+        return name, image_ratio(con, name)
+    try:
+        r = requests.get(f"https://flagcdn.com/w640/{code}.png", timeout=10, headers={"User-Agent": "ScholarHuntBot/1.0"})
+        r.raise_for_status()
+        flat = A.flatten_image(io.BytesIO(r.content))
+    except Exception as e:
+        raise DesignError(f"Could not download the flag '{code}' ({e.__class__.__name__}). Upload a picture instead.")
+    return store_picture(con, flat, name)
+
+
+def default_template(con, layout):
+    try:
+        return int(A.get_setting(con, f"design_default_{layout}") or 0)
+    except ValueError:
+        return 0
+
+
+def list_templates(con, layout=None):
+    sql, args = "SELECT * FROM design_templates", ()
+    if layout:
+        sql, args = sql + " WHERE layout=?", (layout,)
+    return con.execute(sql + " ORDER BY name", args).fetchall()
+
+
+def find_template(con, layout, ref):
+    """Template row from an id or a name (any case); None for 'default' / empty."""
+    if ref in (None, "", 0, "0"):
+        return None
+    for r in list_templates(con, layout):
+        if str(r["id"]) == str(ref) or r["name"].lower() == str(ref).strip().lower():
+            return r
+    raise DesignError(f"There is no saved {LAYOUTS[layout]['name'].lower()} template '{ref}'. See list_design_templates.")
+
+
+def find_template_or_none(con, layout, ref):
+    try:
+        return find_template(con, layout, ref)
+    except DesignError:
+        return None
+
+
+def template_theme(con, layout, ref=None):
+    """(theme, template id) for a named template, or for the admin's default one, or the built-in look."""
+    row = find_template(con, layout, ref) if ref not in (None, "", "default") else None
+    if row is None and ref in (None, "", "default"):
+        d = default_template(con, layout)
+        row = next((r for r in list_templates(con, layout) if r["id"] == d), None) if d else None
+    if row is None:
+        return clean_theme(layout), 0
+    try:
+        return clean_theme(layout, json.loads(row["theme"])), row["id"]
+    except ValueError:
+        return clean_theme(layout), 0
+
+
+def make_post_images(con, spec, thumb_theme=None, social_theme=None, thumb_tpl=0, social_tpl=0):
+    """Draw both pictures and keep them. Returns (thumb_media, social_media, design_json). Nothing is committed here."""
+    spec = clean_spec(spec)
+    if not spec["title"]:
+        raise DesignError("The design needs a title.")
+    load = media_loader(con)
+    thumb = to_jpeg(render(THUMB, spec, thumb_theme, load, 1), 90)
+    social = to_jpeg(render(SOCIAL, spec, social_theme, load, 1), 92)
+    names = []
+    for data in (thumb, social):
+        name = uuid.uuid4().hex + ".jpg"
+        con.execute("INSERT INTO media(name, data) VALUES(?,?)", (name, data))
+        names.append(name)
+    return names[0], names[1], pack(spec, thumb_theme, social_theme, thumb_tpl, social_tpl)
+
+
+def design_image_names(design_json):
+    """Media files a post's design holds on to besides the two pictures (shared flags are never listed)."""
+    got = unpack(design_json)
+    name = got[0]["image"] if got else ""
+    return (name,) if name and not name.startswith("flag-") else ()
+
+
+# ------------------------------------------------------------------ admin pages
+
+def example_spec():
+    return {"title": "University of Sydney RTP Scholarship 2027",
+            "intro": "Applications are now open for the Australian Government Research Training Program (RTP) International "
+                     "Scholarship 2027 at the University of Sydney, Australia, supporting international postgraduate research students.",
+            "facts": [{"label": "Organisation", "value": "University of Sydney"},
+                      {"label": "Degree Level Required", "value": "Master by Research and PhD"},
+                      {"label": "Host Country", "value": "Australia"},
+                      {"label": "Funding Type", "value": "Fully Funded with Living Stipend"}],
+            "key_details": [{"label": "Provider", "value": "University of Sydney, Australia"},
+                            {"label": "Funding", "value": "Fully Funded"},
+                            {"label": "Open to All Nationalities", "value": "Yes"},
+                            {"label": "Degree Level", "value": "Master by Research and PhD"}],
+            "benefits": ["AUD $44,293 annual living stipend (2027 rate)", "100% tuition fee offset coverage",
+                         "Overseas Student Health Cover (OSHC)", "Relocation and thesis allowances included"],
+            "fields": ["Engineering", "Medicine and Health", "Science", "Arts and Social Sciences", "Business", "Law",
+                       "Architecture and Planning", "Education", "Music", "Computer Science"],
+            "deadline": "18 December 2026"}
+
+
+def init(app_module):
+    global A
+    A = app_module
+    app = A.app
+    from flask import Response, abort, jsonify, render_template, request, session
+
+    def body():
+        data = request.get_json(silent=True)
+        return data if isinstance(data, dict) else abort(400, "Send JSON.")
+
+    def state(con, post):
+        """Everything the page needs: spec, both looks, saved templates."""
+        spec, tt, st, ttpl, stpl = None, None, None, 0, 0
+        if post:
+            got = unpack(post["design"])
+            if got:
+                spec, tt, st, ttpl, stpl = got
+            else:
+                spec = {"title": post["title"]}
+        if spec is None:
+            spec = example_spec()
+        if tt is None:
+            tt, ttpl = template_theme(con, THUMB)
+        if st is None:
+            st, stpl = template_theme(con, SOCIAL)
+        spec = clean_spec(spec)
+        if spec["image"]:
+            try:
+                spec["image_ar"] = round(image_ratio(con, spec["image"]), 4)
+            except DesignError:
+                spec["image"] = ""
+        return {"spec": spec, "themes": {THUMB: tt, SOCIAL: st}, "tpl": {THUMB: ttpl, SOCIAL: stpl},
+                "defaults": {THUMB: default_template(con, THUMB), SOCIAL: default_template(con, SOCIAL)},
+                "templates": [{"id": r["id"], "name": r["name"], "layout": r["layout"], "theme": clean_theme(r["layout"], json.loads(r["theme"] or "{}"))}
+                              for r in list_templates(con)],
+                "fields": {k: [list(f) for f in v] for k, v in THEME_FIELDS.items()},
+                "builtin": {k: clean_theme(k) for k in LAYOUTS},
+                "post": {"id": post["id"], "title": post["title"]} if post else None}
+
+    def parse(data):
+        spec = clean_spec(data.get("spec"))
+        th = data.get("themes") if isinstance(data.get("themes"), dict) else {}
+        return spec, clean_theme(THUMB, th.get(THUMB)), clean_theme(SOCIAL, th.get(SOCIAL))
+
+    @app.get("/admin/designer", endpoint="designer_page")
+    @A.admin_required
+    def designer_page():
+        con = A.db()
+        post = None
+        if request.args.get("post", type=int):
+            post = con.execute("SELECT * FROM posts WHERE id=?", (request.args.get("post", type=int),)).fetchone() or abort(404)
+        return render_template("designer.html", data=state(con, post), layouts=LAYOUTS)
+
+    @app.post("/admin/designer/preview", endpoint="designer_preview")
+    @A.admin_required
+    def designer_preview():
+        spec, tt, st = parse(body())
+        spec_title = spec["title"] or "Your scholarship title"
+        spec["title"] = spec_title
+        return jsonify(thumb=svg(THUMB, spec, tt), social=svg(SOCIAL, spec, st))
+
+    @app.post("/admin/designer/render", endpoint="designer_render")
+    @A.admin_required
+    def designer_render():
+        data = body()
+        layout = data.get("layout") if data.get("layout") in LAYOUTS else THUMB
+        spec, tt, st = parse(data)
+        if not spec["title"]:
+            return jsonify(error="Write a title first."), 400
+        scale = 2.0 if data.get("scale") == 2 else 1.0
+        img = render(layout, spec, tt if layout == THUMB else st, media_loader(A.db()), scale)
+        raw = to_png(img)
+        slug = re.sub(r"[^a-z0-9]+", "-", spec["title"].lower()).strip("-")[:50] or "design"
+        name = f"{slug}-{'thumbnail' if layout == THUMB else 'social'}.png"
+        return Response(raw, mimetype="image/png", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/admin/designer/upload", endpoint="designer_upload")
+    @A.admin_required
+    def designer_upload():
+        f = request.files.get("file")
+        if not f:
+            return jsonify(error="No file received."), 400
+        try:
+            flat = A.flatten_image(f.stream)
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        con = A.db()
+        name, ratio = store_picture(con, flat)
+        con.commit()
+        return jsonify(image=name, image_ar=round(ratio, 4))
+
+    @app.post("/admin/designer/flag", endpoint="designer_flag")
+    @A.admin_required
+    def designer_flag():
+        con = A.db()
+        try:
+            name, ratio = flag_picture(con, body().get("country"))
+        except DesignError as e:
+            con.rollback()
+            return jsonify(error=str(e)), 400
+        con.commit()
+        return jsonify(image=name, image_ar=round(ratio, 4))
+
+    @app.post("/admin/designer/template", endpoint="designer_template")
+    @A.admin_required
+    def designer_template():
+        data = body()
+        layout = data.get("layout")
+        name = " ".join(str(data.get("name") or "").split())[:60]
+        if layout not in LAYOUTS or not name:
+            return jsonify(error="Give the template a name."), 400
+        con = A.db()
+        theme = json.dumps(clean_theme(layout, data.get("theme")))
+        old = next((r for r in list_templates(con, layout) if r["name"].lower() == name.lower()), None)
+        if old:
+            con.execute("UPDATE design_templates SET theme=? WHERE id=?", (theme, old["id"]))
+            tid = old["id"]
+        else:
+            if len(list_templates(con, layout)) >= MAX_TEMPLATES:
+                return jsonify(error=f"You can keep {MAX_TEMPLATES} templates per kind. Delete one first."), 400
+            tid = con.execute("INSERT INTO design_templates(name, layout, theme, created_at) VALUES(?,?,?,?) RETURNING id",
+                              (name, layout, theme, A.now_utc().isoformat())).fetchone()["id"]
+        con.commit()
+        return jsonify(templates=state(con, None)["templates"], id=tid)
+
+    @app.post("/admin/designer/template/<int:tid>/delete", endpoint="designer_template_delete")
+    @A.admin_required
+    def designer_template_delete(tid):
+        con = A.db()
+        row = con.execute("SELECT * FROM design_templates WHERE id=?", (tid,)).fetchone() or abort(404)
+        con.execute("DELETE FROM design_templates WHERE id=?", (tid,))
+        if default_template(con, row["layout"]) == tid:
+            A.set_setting(con, f"design_default_{row['layout']}", "")
+        con.commit()
+        return jsonify(ok=True)
+
+    @app.post("/admin/designer/default", endpoint="designer_default")
+    @A.admin_required
+    def designer_default():
+        data = body()
+        layout = data.get("layout")
+        if layout not in LAYOUTS:
+            abort(400)
+        tid = int(data.get("id") or 0)
+        con = A.db()
+        if tid and not con.execute("SELECT 1 FROM design_templates WHERE id=? AND layout=?", (tid, layout)).fetchone():
+            abort(404)
+        A.set_setting(con, f"design_default_{layout}", str(tid or ""))
+        con.commit()
+        return jsonify(ok=True)
+
+    @app.post("/admin/designer/apply", endpoint="designer_apply")
+    @A.admin_required
+    def designer_apply():
+        """Draw the design again and put it on an existing post (website thumbnail + social picture)."""
+        data = body()
+        con = A.db()
+        post = con.execute("SELECT * FROM posts WHERE id=?", (int(data.get("post") or 0),)).fetchone() or abort(404)
+        spec, tt, st = parse(data)
+        tpl = data.get("tpl") if isinstance(data.get("tpl"), dict) else {}
+        try:
+            thumb, social, design = make_post_images(con, spec, tt, st, tpl.get(THUMB), tpl.get(SOCIAL))
+        except DesignError as e:
+            con.rollback()
+            return jsonify(error=str(e)), 400
+        con.execute("UPDATE posts SET thumb=?, social_image=?, design=? WHERE id=?", (thumb, social, design, post["id"]))
+        A.drop_media(con, (post["thumb"], post["social_image"], *design_image_names(post["design"])),
+                     keep=(thumb, social, *design_image_names(design)))
+        con.commit()
+        return jsonify(ok=True, message="Saved. The website shows the new thumbnail now. Posts already sent to social media are not changed.")
+
+    app.jinja_env.globals["design_svg"] = design_svg_for
+
+
+def design_svg_for(post, layout=THUMB, fit="meet"):
+    """Markup for a post's own design (inline SVG), or '' when the post uses an uploaded picture."""
+    from markupsafe import Markup
+    try:
+        text = post["design"]
+    except (KeyError, IndexError):
+        return ""
+    if not text:
+        return ""
+    out = post_svg(text, layout, post["title"], fit)
+    return Markup(out) if out else ""

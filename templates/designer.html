@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Designer - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="dz-wrap">
+  <form class="dz-side" id="dzSide" autocomplete="off" onsubmit="return false">
+    <input type="hidden" id="csrf" value="{{ csrf_token() }}">
+    <p class="hint">{% if data.post %}Editing the design of <b>{{ data.post.title }}</b>.{% else %}Design a thumbnail and a social post. The text below is an example: replace it.{% endif %}
+      Gemini fills the same fields automatically when it makes a post; you can change anything here afterwards.</p>
+
+    <h3>Words</h3>
+    <label>Title<input type="text" id="f_title" maxlength="200"></label>
+    <label>Short introduction <small class="hint">(social post)</small><textarea id="f_intro" maxlength="600"></textarea></label>
+    <label>Application deadline<input type="text" id="f_deadline" maxlength="80" placeholder="18 December 2026"></label>
+    <label>Website address at the bottom<input type="text" id="f_url" maxlength="80" placeholder="www.scholarhunt.site"></label>
+
+    <h3>Thumbnail rows</h3>
+    <div id="rows_facts"></div><button type="button" class="mini" data-add="facts">+ Add row</button>
+    <h3>Social post: Key details</h3>
+    <div id="rows_key_details"></div><button type="button" class="mini" data-add="key_details">+ Add row</button>
+    <label>Benefits <small class="hint">one per line</small><textarea id="f_benefits"></textarea></label>
+    <label>Fields <small class="hint">one per line</small><textarea id="f_fields"></textarea></label>
+
+    <h3>Flag or picture</h3>
+    <div class="dz-pic"><input type="text" id="flagCountry" placeholder="Country, e.g. Australia or au" style="flex:1;min-width:8rem"><button type="button" class="mini" id="flagBtn">Add flag</button></div>
+    <div class="dz-pic"><input type="file" id="picFile" accept="image/*"><button type="button" class="mini" id="picClear">Remove</button></div>
+    <div class="dz-pic" id="picPreview" hidden><img alt=""></div>
+
+    {% for key, info in layouts.items() %}
+    <h3>Look: {{ info.name }}</h3>
+    <div class="dz-colors" id="look_{{ key }}"></div>
+    <label>Template <select id="tpl_{{ key }}"></select></label>
+    <div class="dz-actions">
+      <button type="button" class="mini" data-save="{{ key }}">Save this look as template</button>
+      <button type="button" class="mini" data-default="{{ key }}">Use as default</button>
+      <button type="button" class="mini" data-delete="{{ key }}">Delete template</button>
+    </div>
+    {% endfor %}
+  </form>
+
+  <div class="dz-view">
+    <div class="dz-tabs" role="tablist">
+      {% for key, info in layouts.items() %}<button type="button" class="btn {{ 'on' if loop.first }}" data-tab="{{ key }}">{{ info.name }}</button>{% endfor %}
+    </div>
+    <div class="dz-stage" id="stage" data-layout="thumb"><p class="hint">Loading preview…</p></div>
+    <p class="dz-msg" id="msg" role="status"></p>
+    <div class="dz-actions">
+      <button type="button" class="btn gold" id="dlBtn">Download PNG</button>
+      <label class="check"><input type="checkbox" id="hires"> Large (2×)</label>
+      {% if data.post %}<button type="button" class="btn" id="applyBtn">Save to this post</button>{% endif %}
+    </div>
+    <p class="hint">The website thumbnail is drawn as sharp text on the site itself. The social post is made as a picture of the same design when it is posted.
+      {% if not data.post %}To use a design on a post, let Gemini create the post (it uses your default looks), or open a post and press “Designer”.{% endif %}</p>
+  </div>
+</div>
+<script id="dzdata" type="application/json">{{ data|tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='designer.js') }}"></script>{% endblock %}

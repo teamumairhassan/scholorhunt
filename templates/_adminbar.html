@@ -3,6 +3,7 @@
   <a class="btn ghost" href="{{ url_for('dashboard') }}">Queue &amp; posts</a>
   <a class="btn ghost" href="{{ url_for('comments_admin') }}">Comments</a>
   <a class="btn ghost" href="{{ url_for('library_page') }}">Image library</a>
+  <a class="btn ghost" href="{{ url_for('designer_page') }}">Designer</a>
   <a class="btn ghost" href="{{ url_for('settings') }}">Zernio keys &amp; settings</a>
   <a class="btn ghost" href="{{ url_for('connector_admin') }}">Gemini connector</a>
   <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn ghost">Log out</button></form>

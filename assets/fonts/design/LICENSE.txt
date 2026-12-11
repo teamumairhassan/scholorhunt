@@ -1,0 +1,3 @@
+Poppins (Indian Type Foundry) and Inter (Rasmus Andersson) are licensed under the SIL Open Font License 1.1
+(https://openfontlicense.org). The files here are Latin subsets of the original fonts and are used to draw the
+thumbnail and social media designs (designer.py). The web copies in public/static/fonts are the same subsets as WOFF2.
