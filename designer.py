@@ -37,10 +37,10 @@ LAYOUTS = {
 THEME_DEFAULTS = {
     THUMB: {"bg": "#FFFFFF", "bar": "#0C234D", "title": "#12125E", "text": "#111111", "accent": "#F5A623",
             "deadline": "#A8182A", "title_upper": True, "show_bar": True, "show_logo": True, "show_image": True,
-            "show_url": True, "title_scale": 1.0, "text_scale": 1.0},
+            "show_url": True, "title_scale": 1.0, "text_scale": 1.0, "moves": {}},
     SOCIAL: {"bg": "#FFFFFF", "title": "#0A1C46", "text": "#111111", "accent": "#F5A623", "pill": "#0A1C46",
              "pill_text": "#FFFFFF", "divider": "#D5D8DE", "deadline": "#A8182A", "title_upper": False,
-             "show_logo": True, "show_image": True, "show_url": False, "title_scale": 1.0, "text_scale": 1.0},
+             "show_logo": True, "show_image": True, "show_url": False, "title_scale": 1.0, "text_scale": 1.0, "moves": {}},
 }
 # (key, label, kind) - the admin page builds its controls from this list
 THEME_FIELDS = {
@@ -67,7 +67,17 @@ def clean_theme(layout, raw=None):
     out = {}
     for key, default in base.items():
         value = raw.get(key, default)
-        if isinstance(default, bool):
+        if isinstance(default, dict):  # parts the admin dragged: {"title": [dx, dy], ...}
+            moves = {}
+            for part, off in (value.items() if isinstance(value, dict) else []):
+                try:
+                    dx, dy = (max(-MOVE_LIMIT, min(MOVE_LIMIT, float(v))) for v in off)
+                except (TypeError, ValueError):
+                    continue
+                if re.fullmatch(r"[a-z_]{1,20}", str(part)) and (dx or dy) and len(moves) < 12:
+                    moves[str(part)] = [round(dx, 1), round(dy, 1)]
+            out[key] = moves
+        elif isinstance(default, bool):
             out[key] = value if isinstance(value, bool) else str(value).lower() in ("1", "true", "on", "yes")
         elif isinstance(default, float):
             try:
@@ -268,6 +278,32 @@ def _icon(kind, cx, cy, fill, ink):
             _line(cx - 4.5, cy + 1, cx + 4.5, cy + 1, ink, 1.8), _line(cx - 4.5, cy + 6, cx + 1, cy + 6, ink, 1.8)]
 
 
+def _tag(items, start, name):
+    """Mark the shapes added since `start` as one movable part of the design (the admin can drag it)."""
+    for it in items[start:]:
+        it.setdefault("g", name)
+
+
+MOVE_LIMIT = 700
+
+
+def apply_moves(scene, moves):
+    """Shift the parts the admin dragged. moves = {part: [dx, dy]} in design units."""
+    for it in scene["items"]:
+        dx, dy = moves.get(it.get("g"), (0, 0))
+        if not (dx or dy):
+            continue
+        for k in ("x", "cx", "x1", "x2"):
+            if k in it:
+                it[k] += dx
+        for k in ("y", "cy", "y1", "y2"):
+            if k in it:
+                it[k] += dy
+        if "pts" in it:
+            it["pts"] = [(x + dx, y + dy) for x, y in it["pts"]]
+    return scene
+
+
 def _spread(rest, gaps, cap):
     """Share spare height out over the gaps, at most `cap` extra for each; returns (extra_per_gap, left_over)."""
     if rest <= 0 or not gaps:
@@ -302,6 +338,7 @@ def scene_thumb(spec, th):
         x = cx - (sum(p[1] for p in parts) + gap * (len(parts) - 1)) / 2
         for src, w, h in parts:
             items.append(_img(src, x, head_top + (band - h) / 2, w, h))
+            items[-1]["g"] = "logo" if src[0] == "logo" else "image"
             x += w + gap
         head_bottom = head_top + band
     top = head_bottom + (20 if parts else 40)
@@ -338,10 +375,13 @@ def scene_thumb(spec, th):
     free = (mid_bottom - top) - (h_title + gap1 + h_rows)
     extra, left_over = _spread(free, 1 if rows else 0, 22)
     y = top + min(left_over / 2, 26)
+    mark = len(items)
     for i, line in enumerate(t_lines):
         lh = ts * 1.19
         items.append(_txt(cx, _baseline(y + i * lh, lh, F, 700, ts), line, F, 700, ts, th["title"], "middle"))
+    _tag(items, mark, "title")
     y += h_title + gap1 + extra
+    mark = len(items)
     for row in rows:
         pitch = bs * 1.86
         base0 = y + pitch / 2 + 0.35 * bs
@@ -353,10 +393,13 @@ def scene_thumb(spec, th):
                 items.append(_txt(x, base, text, F, weight, bs, th["text"]))
                 x += width(text, F, weight, bs)
         y += pitch + (len(row) - 1) * bs * 1.34
+    _tag(items, mark, "facts")
     for i, line in enumerate(d_lines):
         items.append(_txt(cx, d_base_last - (len(d_lines) - 1 - i) * ds * 1.3, line, F, 700, ds, th["deadline"], "middle"))
+        items[-1]["g"] = "deadline"
     if show_url:
         items.append(_txt(cx, url_base, url, F, 400, us, th["text"], "middle"))
+        items[-1]["g"] = "url"
     return {"w": W, "h": H, "items": items}
 
 
@@ -429,19 +472,25 @@ def scene_social(spec, th):
 
     if logo_h:
         items.append(_img(("logo",), 540 - logo_h * logo_ratio() / 2, 26, logo_h * logo_ratio(), logo_h))
+        items[-1]["g"] = "logo"
     y = top_stack
+    mark = len(items)
     for i, line in enumerate(t_lines):
         lh = ts * 1.1
         items.append(_txt(540, _baseline(y + i * lh, lh, F, 700, ts), line, F, 700, ts, th["title"], "middle"))
+    _tag(items, mark, "title")
     y += h_title
+    mark = len(items)
     if i_lines:
         y += 14
         for line in i_lines:
             lh = intro_size * 1.5
             items.append(_txt(tx, _baseline(y, lh, F, 400, intro_size), line, F, 400, intro_size, th["text"]))
             y += lh
+    _tag(items, mark, "intro")
     y += gaps + extra if blocks else 0
     for n, b in enumerate(blocks):
+        mark = len(items)
         label_size = 27 * max(0.85, sc)
         lw = width(b["name"], F, 700, label_size)
         label_x = 45 + pill_h + 10 * sc
@@ -468,6 +517,7 @@ def scene_social(spec, th):
             if has_image and n == 0:
                 iw, ih = ratio_w, ratio_h
                 items.append(_img(("media", spec["image"]), img_x + (img_w - iw) / 2, body_top + 6, iw, ih, border=th["pill"]))
+                items[-1]["g"] = "image"
                 y = max(y, body_top + ih + 6)
         elif b["kind"] == "list":
             for row in b["rows"]:
@@ -487,18 +537,20 @@ def scene_social(spec, th):
                         for k, line in enumerate(b["grid"][c][r]):
                             items.append(_txt(txx, base0 + k * fs * 1.3, line, F, 400, fs, th["text"]))
                 y += pitch + (nlines - 1) * fs * 1.3
+        _tag(items, mark, {"doc": "key_details", "star": "benefits", "book": "fields"}[b["icon"]])
         if n < len(blocks) - 1:
             ly = y + gaps + extra
             items.append(_line(45, ly, 1035 if not has_image else 700, ly, th["divider"], 2))
             y += 2 * gaps + 2 * extra
     if show_url:
         items.append(_txt(540, H - 28, url, F, 400, 22 * th["text_scale"], th["text"], "middle"))
+        items[-1]["g"] = "url"
     return {"w": W, "h": H, "items": items}
 
 
 def build(layout, spec, theme=None):
     spec, th = clean_spec(spec), clean_theme(layout, theme)
-    return (scene_thumb if layout == THUMB else scene_social)(spec, th)
+    return apply_moves((scene_thumb if layout == THUMB else scene_social)(spec, th), th["moves"])
 
 
 # ------------------------------------------------------------------ drawing: SVG (website)
@@ -507,7 +559,7 @@ def _n(v):
     return f"{v:.2f}".rstrip("0").rstrip(".")
 
 
-def svg(layout, spec, theme=None, label="", fit="meet", extra_class=""):
+def svg(layout, spec, theme=None, label="", fit="meet", extra_class="", editable=False):
     """Inline <svg> with real text. fit='slice' fills a box and crops like object-fit: cover."""
     scene = build(layout, spec, theme)
     W, H = scene["w"], scene["h"]
@@ -516,26 +568,27 @@ def svg(layout, spec, theme=None, label="", fit="meet", extra_class=""):
            f'aria-label="{escape(label or clean_spec(spec)["title"], True)}" xmlns="http://www.w3.org/2000/svg">']
     for it in scene["items"]:
         t = it["t"]
+        g = f' data-g="{it["g"]}"' if editable and it.get("g") else ""
         if t == "rect":
-            extra = f' rx="{_n(it["rx"])}"' if it["rx"] else ""
+            extra = g + f' rx="{_n(it["rx"])}"' if it["rx"] else ""
             if it["stroke"]:
                 extra += f' stroke="{it["stroke"]}" stroke-width="{_n(it["sw"] or 2)}"'
             out.append(f'<rect x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" fill="{it["fill"]}"{extra}/>')
         elif t == "circle":
-            out.append(f'<circle cx="{_n(it["cx"])}" cy="{_n(it["cy"])}" r="{_n(it["r"])}" fill="{it["fill"]}"/>')
+            out.append(f'<circle cx="{_n(it["cx"])}" cy="{_n(it["cy"])}" r="{_n(it["r"])}" fill="{it["fill"]}"{g}/>')
         elif t == "poly":
-            out.append('<polygon points="' + " ".join(f"{_n(x)},{_n(y)}" for x, y in it["pts"]) + f'" fill="{it["fill"]}"/>')
+            out.append('<polygon points="' + " ".join(f"{_n(x)},{_n(y)}" for x, y in it["pts"]) + f'" fill="{it["fill"]}"{g}/>')
         elif t == "line":
             out.append(f'<line x1="{_n(it["x1"])}" y1="{_n(it["y1"])}" x2="{_n(it["x2"])}" y2="{_n(it["y2"])}" '
-                       f'stroke="{it["stroke"]}" stroke-width="{_n(it["sw"])}" stroke-linecap="round"/>')
+                       f'stroke="{it["stroke"]}" stroke-width="{_n(it["sw"])}" stroke-linecap="round"{g}/>')
         elif t == "text":
             anchor = ' text-anchor="middle"' if it["anchor"] == "middle" else ""
             out.append(f'<text x="{_n(it["x"])}" y="{_n(it["y"])}" font-family="{CSS_FAMILY[it["family"]]}" '
-                       f'font-weight="{it["weight"]}" font-size="{_n(it["size"])}" fill="{it["fill"]}"{anchor}>{escape(it["s"])}</text>')
+                       f'font-weight="{it["weight"]}" font-size="{_n(it["size"])}" fill="{it["fill"]}"{anchor}{g}>{escape(it["s"])}</text>')
         elif t == "img":
             href = LOGO_URL if it["src"][0] == "logo" else f"/media/{it['src'][1]}"
             out.append(f'<image href="{href}" x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" '
-                       f'preserveAspectRatio="none"/>')
+                       f'preserveAspectRatio="none"{g}/>')
             if it.get("border"):
                 out.append(f'<rect x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" fill="none" '
                            f'stroke="{it["border"]}" stroke-width="2"/>')
@@ -836,6 +889,9 @@ def init(app_module):
         if st is None:
             st, stpl = template_theme(con, SOCIAL)
         spec = clean_spec(spec)
+        if not spec["url"]:
+            import connector
+            spec["url"] = connector.site_name(con)
         if spec["image"]:
             try:
                 spec["image_ar"] = round(image_ratio(con, spec["image"]), 4)
@@ -869,7 +925,7 @@ def init(app_module):
         spec, tt, st = parse(body())
         spec_title = spec["title"] or "Your scholarship title"
         spec["title"] = spec_title
-        return jsonify(thumb=svg(THUMB, spec, tt), social=svg(SOCIAL, spec, st))
+        return jsonify(thumb=svg(THUMB, spec, tt, editable=True), social=svg(SOCIAL, spec, st, editable=True))
 
     @app.post("/admin/designer/render", endpoint="designer_render")
     @A.admin_required

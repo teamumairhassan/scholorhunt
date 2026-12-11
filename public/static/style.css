@@ -318,3 +318,5 @@ svg.dz{display:block;width:100%;height:auto}
 .dz-stage[data-layout=social] svg.dz{max-width:34rem}.dz-actions{display:flex;gap:.5rem;flex-wrap:wrap}.dz-actions .btn{margin:0}
 .dz-msg{min-height:1.4rem;font-weight:600;color:#1d7a35}.dz-msg.bad{color:#b3261e}.dz-pic{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}.dz-pic img{max-height:3rem;border:1px solid var(--line)}
 @media(max-width:60rem){.dz-wrap{grid-template-columns:1fr}.dz-side{position:static;max-height:none}}
+
+.dz-stage svg [data-g]:hover{opacity:.82}

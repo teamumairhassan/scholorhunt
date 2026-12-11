@@ -128,7 +128,33 @@
     ['facts', 'key_details'].forEach(function (k) { spec[k] = (spec[k] || []).filter(function (r) { return r.label || r.value; }); });
     return {spec: spec, themes: S.themes};
   }
-  function show() { $('stage').innerHTML = S.svg[S.layout] || ''; $('stage').dataset.layout = S.layout; }
+  function show() { $('stage').innerHTML = S.svg[S.layout] || ''; $('stage').dataset.layout = S.layout; drag(); }
+  // drag any part of the preview (logo, title, rows, flag ...) to move it; the move is kept in the look
+  function drag() {
+    var svg = $('stage').querySelector('svg'); if (!svg) return;
+    svg.style.touchAction = 'none';
+    svg.querySelectorAll('[data-g]').forEach(function (n) { n.style.cursor = 'move'; });
+    svg.addEventListener('pointerdown', function (e) {
+      var part = e.target.getAttribute && e.target.getAttribute('data-g'); if (!part) return;
+      e.preventDefault(); svg.setPointerCapture(e.pointerId);
+      var k = svg.viewBox.baseVal.width / svg.getBoundingClientRect().width, x0 = e.clientX, y0 = e.clientY, dx = 0, dy = 0;
+      var nodes = svg.querySelectorAll('[data-g="' + part + '"]'), layout = S.layout;
+      function move(ev) {
+        dx = (ev.clientX - x0) * k; dy = (ev.clientY - y0) * k;
+        nodes.forEach(function (n) { n.setAttribute('transform', 'translate(' + dx + ' ' + dy + ')'); });
+      }
+      function up() {
+        svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up);
+        if (!dx && !dy) return;
+        var m = S.themes[layout].moves = S.themes[layout].moves || {}, old = m[part] || [0, 0];
+        m[part] = [Math.round((old[0] + dx) * 10) / 10, Math.round((old[1] + dy) * 10) / 10]; changed();
+      }
+      svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+    });
+  }
+  document.querySelectorAll('[data-reset]').forEach(function (b) {
+    b.addEventListener('click', function () { S.themes[b.dataset.reset].moves = {}; changed(); say('Positions reset.'); });
+  });
   function refresh() {
     var mine = ++ticket;
     api('/admin/designer/preview', payload()).then(json).then(function (r) {

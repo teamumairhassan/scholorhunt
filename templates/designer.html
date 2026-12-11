@@ -31,6 +31,7 @@
     <div class="dz-colors" id="look_{{ key }}"></div>
     <label>Template <select id="tpl_{{ key }}"></select></label>
     <div class="dz-actions">
+      <button type="button" class="mini" data-reset="{{ key }}">Reset moved parts</button>
       <button type="button" class="mini" data-save="{{ key }}">Save this look as template</button>
       <button type="button" class="mini" data-default="{{ key }}">Use as default</button>
       <button type="button" class="mini" data-delete="{{ key }}">Delete template</button>
@@ -42,6 +43,7 @@
     <div class="dz-tabs" role="tablist">
       {% for key, info in layouts.items() %}<button type="button" class="btn {{ 'on' if loop.first }}" data-tab="{{ key }}">{{ info.name }}</button>{% endfor %}
     </div>
+    <p class="hint"><b>Drag and drop:</b> click and drag any part of the preview (logo, flag, title, rows, deadline, headings) to move it. The move is saved with the look, so a saved template keeps your positions.</p>
     <div class="dz-stage" id="stage" data-layout="thumb"><p class="hint">Loading preview…</p></div>
     <p class="dz-msg" id="msg" role="status"></p>
     <div class="dz-actions">
