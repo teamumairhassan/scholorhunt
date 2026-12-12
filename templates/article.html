@@ -11,8 +11,8 @@
     <div class="content">{{ post.content_html|safe }}</div>
     {% if post.official_url or post.apply_url %}
     <div class="cta">
-      {% if post.official_url %}<a href="{{ post.official_url }}" target="_blank" rel="noopener noreferrer">Official Website</a>{% endif %}
-      {% if post.apply_url %}<a href="{{ post.apply_url }}" target="_blank" rel="noopener noreferrer">Apply Now</a>{% endif %}
+      {% if post.official_url %}<a href="{{ post.official_url }}" data-track="official" target="_blank" rel="noopener noreferrer">Official Website</a>{% endif %}
+      {% if post.apply_url %}<a href="{{ post.apply_url }}" data-track="apply" target="_blank" rel="noopener noreferrer">Apply Now</a>{% endif %}
     </div>
     {% endif %}
     {% set u = url_for('article', slug=post.slug, _external=True)|urlencode %}{% set t = post.title|urlencode %}
@@ -62,6 +62,10 @@
 {% endblock %}
 {% block scripts %}
 <script>
+document.querySelectorAll('.cta a[data-track]').forEach(a => a.addEventListener('click', () => {
+  try { const d = new FormData(); d.append('k', a.dataset.track); d.append('p', location.pathname);
+        navigator.sendBeacon('{{ url_for("track_click") }}', d); } catch (err) {}
+}));
 function counted() {
   fetch('{{ url_for("count_share", post_id=post.id) }}', {method: 'POST'});
   const c = document.getElementById('count'); c.textContent = +c.textContent + 1;

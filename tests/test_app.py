@@ -615,6 +615,60 @@ for _ in range(8):
 c.post("/admin/logout", data={"csrf": token()})
 c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "admin999"})
 assert c.get("/admin").status_code == 302
+# visitor analytics: counted on the server, no cookies, no IP stored; own visits, bots and Do Not Track are skipped
+_con = A.connect(); _con.execute("DELETE FROM login_attempts"); _con.commit(); _con.close()  # the lock-out test above
+c.post("/admin/login", data={"csrf": token(), "username": "admin", "password": "admin999"})
+assert c.get("/admin").status_code == 200
+av = A.app.test_client()
+UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+def visit(path, client=av, ua=UA, **headers):
+    return client.get(path, headers={"User-Agent": ua, "X-Vercel-IP-Country": "PK", "X-Vercel-IP-City": "Lahore",
+                                     "Accept-Language": "ur-PK,ur;q=0.9", **headers})
+_con = A.connect(); _con.execute("DELETE FROM visits"); _con.commit(); _con.close()
+PS = one("SELECT slug FROM posts WHERE status='published' AND apply_url<>'' ORDER BY id LIMIT 1") or one("SELECT slug FROM posts WHERE status='published' ORDER BY id LIMIT 1")
+PS = PS["slug"]
+before = one("SELECT COUNT(*) n FROM visits")["n"]
+visit("/", Referer="https://l.facebook.com/")
+visit("/post/" + PS, Referer="https://www.google.com/search?q=x")
+visit("/category/internships")
+visit("/", Referer="http://localhost/post/" + PS)  # click inside the site: not a new source
+visit("/", ua="Mozilla/5.0 (compatible; Googlebot/2.1)")
+visit("/", DNT="1")
+visit("/?partial=1")
+visit("/admin/login")
+assert c.get("/post/" + PS).status_code == 200  # the logged-in admin is not counted
+assert one("SELECT COUNT(*) n FROM visits")["n"] == before + 4
+row = one("SELECT * FROM visits WHERE path=? AND source='Google'", "/post/" + PS)
+assert row["country"] == "PK" and row["city"] == "Lahore" and row["device"] == "Mobile" and row["os"] == "iOS" \
+    and row["browser"] == "Safari" and row["lang"] == "ur" and len(row["vid"]) == 20 and "127.0.0.1" not in str(dict(row))
+assert one("SELECT source FROM visits WHERE path='/' ORDER BY id LIMIT 1")["source"] == "Facebook"
+assert one("SELECT COUNT(*) n FROM visits WHERE path='/' AND source=''")["n"] == 1
+slug = PS
+assert av.post("/t/click", data={"k": "apply", "p": "/post/" + slug}, headers={"User-Agent": UA}).status_code == 204
+av.post("/t/click", data={"k": "evil", "p": "/post/" + slug}, headers={"User-Agent": UA})
+av.post("/t/click", data={"k": "apply", "p": "/post/no-such-post"}, headers={"User-Agent": UA})
+assert one("SELECT COUNT(*) n FROM visits WHERE kind='apply'")["n"] == 1
+assert av.get("/admin/analytics").status_code == 302  # admin only
+for rng in ("1", "7", "30", "90", "bogus"):
+    page_ = c.get("/admin/analytics?range=" + rng)
+    assert page_.status_code == 200, rng
+html_ = c.get("/admin/analytics?range=7").get_data(as_text=True)
+assert "Pakistan" in html_ and "Facebook" in html_ and "Google" in html_ and "Mobile" in html_ and "iOS" in html_ \
+    and "Clicked Apply Now" in html_ and "Urdu" in html_ and "Internships" in html_
+rep = A.analytics.report(A.connect(), 7)
+assert rep["visitors"] == 1 and rep["views"] == 4 and rep["apply"] == 1 and rep["returning"] == 0
+con_ = A.connect()  # a visitor seen on an earlier day counts as returning; rows past the keep limit are deleted
+con_.execute("INSERT INTO visits(ts, day, vid, kind, path) VALUES('2020-01-01T00:00:00+00:00','2020-01-01','old','view','/')")
+con_.execute("INSERT INTO visits(ts, day, vid, kind, path) VALUES(?,?,?,'view','/')", (A.now_utc().isoformat(), A.datetime.now(A.BERLIN).date().isoformat(), row["vid"]))
+con_.commit()
+assert A.analytics.report(con_, 7)["returning"] == 0
+A.analytics.purge(con_)
+assert con_.execute("SELECT COUNT(*) n FROM visits WHERE vid='old'").fetchone()["n"] == 0
+con_.close()
+c.post("/admin/analytics/clear", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM visits")["n"] == 0
+assert "Do Not Track" in av.get("/page/privacy-policy").get_data(as_text=True)
+
 server.shutdown()
 
 print("ALL TESTS PASSED")

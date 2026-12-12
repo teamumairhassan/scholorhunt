@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS library(
   created_at TEXT NOT NULL, used_at TEXT, used_post_id INTEGER);
 CREATE TABLE IF NOT EXISTS design_templates(
   id {PK}, name TEXT NOT NULL, layout TEXT NOT NULL, theme TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS visits(
+  id {PK}, ts TEXT NOT NULL, day TEXT NOT NULL, vid TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL,
+  country TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '',
+  os TEXT NOT NULL DEFAULT '', browser TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS visits_day_idx ON visits(day, kind);
 """
 
 
@@ -165,8 +171,9 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log", "design_templates"):
+    for table in ("library", "comments", "email_log", "design_templates", "visits"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
+    con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
     for col in ("official_url", "apply_url"):
         try:
@@ -251,7 +258,7 @@ def csrf_token():
     return session["csrf"]
 
 
-CSRF_EXEMPT = {"unsubscribe", "confirm", "count_share", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
+CSRF_EXEMPT = {"unsubscribe", "confirm", "count_share", "track_click", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
 
 
 @app.before_request
@@ -858,6 +865,10 @@ def cron_queue():
         record_cron_call(f"error: {type(e).__name__}: {e}"[:300])
         raise
     record_cron_call("published post %s" % published if published else "checked, nothing due")
+    try:  # keep the visitor statistics to the last analytics.KEEP_DAYS days
+        analytics.purge(db())
+    except Exception:
+        app.logger.exception("Could not clean old visitor statistics")
     return jsonify(published=published)
 
 
@@ -1310,6 +1321,8 @@ import library  # noqa: E402  (image library for Gemini posts; adds its own rout
 library.init(sys.modules[__name__])
 import connector  # noqa: E402  (Gemini / MCP connector; adds its own routes)
 connector.init(sys.modules[__name__])
+import analytics  # noqa: E402  (visitor statistics + admin Analytics page; adds its own routes)
+analytics.init(sys.modules[__name__])
 
 
 if __name__ == "__main__":

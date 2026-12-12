@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Analytics - ScholarHunt{% endblock %}
+{% macro bars(rows, unit='') %}
+  {% for r in rows %}
+  <div class="abar"><span class="al" title="{{ r.label }}">{{ r.label }}</span><span class="at"><i style="width:{{ [r.pct, 1]|max if r.n else 0 }}%"></i></span><span class="av">{{ r.pct }}%<small>{{ r.n }}</small></span></div>
+  {% else %}<p class="empty">No data yet.</p>{% endfor %}
+{% endmacro %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <div class="a-head">
+    <h2>Visitor analytics</h2>
+    <div class="a-range">{% for k, label in ranges.items() %}<a class="mini {{ 'on' if k == rng }}" href="{{ url_for('analytics_page', range=k) }}">{{ label }}</a>{% endfor %}</div>
+  </div>
+  <p class="hint">Counted on the server for every public page. Not counted: you while logged in, bots, and visitors who send Do Not Track. IP addresses are never stored.</p>
+
+  <div class="kpis">
+    <div class="kpi"><small>Visitors</small><b>{{ visitors }}</b><span>{{ active_now }} active in the last 30 min</span></div>
+    <div class="kpi"><small>Page views</small><b>{{ views }}</b><span>{{ per_visitor }} per visitor</span></div>
+    <div class="kpi"><small>Returning visitors</small><b>{{ returning_pct }}%</b><span>{{ returning }} of {{ visitors }}</span></div>
+    <div class="kpi"><small>Apply Now clicks</small><b>{{ apply }}</b><span>{{ apply_rate }}% of article views</span></div>
+    <div class="kpi"><small>Official website clicks</small><b>{{ official }}</b><span>&nbsp;</span></div>
+  </div>
+
+  <h3>Visitors per day</h3>
+  {% if views %}
+  <svg class="a-chart" viewBox="0 0 720 160" preserveAspectRatio="none" role="img" aria-label="Visitors and page views per day">
+    {% for s in series %}
+    <g><title>{{ s.day }}: {{ s.v }} visitors, {{ s.pv }} page views</title>
+      <rect x="{{ s.x }}" y="{{ 158 - s.h_pv }}" width="{{ s.w }}" height="{{ s.h_pv }}" fill="#c9d6ee"/>
+      <rect x="{{ s.x }}" y="{{ 158 - s.h_v }}" width="{{ s.w }}" height="{{ s.h_v }}" fill="#0b2457"/></g>
+    {% endfor %}
+  </svg>
+  <div class="a-axis"><span>{{ first_day }}</span><span><i class="k1"></i>Visitors <i class="k2"></i>Page views (peak {{ top_pv }})</span><span>{{ last_day }}</span></div>
+  {% else %}<p class="empty">No visits recorded in this period yet. Open your website in a private window (not logged in) and refresh this page.</p>{% endif %}
+
+  <div class="a-cols">
+    <section><h3>Visitors by country</h3>{{ bars(countries) }}
+      {% if cities %}<p class="hint">Top cities: {% for c in cities %}{{ c.label }} ({{ c.n }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+      {% if views and not geo_known %}<p class="hint">No location yet. Country and city appear once the site runs on Vercel (they come from Vercel's headers).</p>{% endif %}</section>
+    <section><h3>Where visitors come from</h3>{{ bars(sources) }}</section>
+    <section><h3>Interest by category</h3>{{ bars(interest) }}<p class="hint">Article and category page views.</p></section>
+    <section><h3>Devices</h3>{{ bars(devices) }}</section>
+    <section><h3>Operating systems</h3>{{ bars(systems) }}</section>
+    <section><h3>Browsers</h3>{{ bars(browsers) }}</section>
+    <section><h3>Languages</h3>{{ bars(languages) }}</section>
+  </div>
+
+  <h3>Most viewed pages</h3>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Page</th><th>Views</th><th>Visitors</th><th>Apply</th><th>Official</th></tr>
+    {% for p in pages %}<tr><td><a href="{{ p.path }}">{{ p.label }}</a></td><td>{{ p.views }}</td><td>{{ p.people }}</td><td>{{ p.apply or '' }}</td><td>{{ p.official or '' }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">No data yet.</td></tr>{% endfor %}
+  </table></div>
+
+  <h3>Scholarships people click to apply for</h3>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Scholarship</th><th>Apply Now</th><th>Official website</th></tr>
+    {% for p in best_clicked %}<tr><td><a href="{{ p.path }}">{{ p.label }}</a></td><td>{{ p.apply }}</td><td>{{ p.official }}</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">No button clicks yet.</td></tr>{% endfor %}
+  </table></div>
+
+  <h3>Latest activity</h3>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Time (Berlin)</th><th>Action</th><th>Page</th><th>Place</th><th>Device</th><th>From</th></tr>
+    {% for r in recent %}<tr><td>{{ r.when }}</td><td>{{ r.action }}</td><td><a href="{{ r.path }}">{{ r.page }}</a></td><td>{{ r.place }}</td><td>{{ r.tech }}</td><td>{{ r.source }}</td></tr>
+    {% else %}<tr><td colspan="6" class="empty">No activity yet.</td></tr>{% endfor %}
+  </table></div>
+
+  <form class="a-clear" method="post" action="{{ url_for('analytics_clear') }}" onsubmit="return confirm('Delete ALL visitor statistics? This cannot be undone.')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <small>{{ total_rows }} records stored, deleted automatically after {{ keep_days }} days.</small>
+    <button class="mini">Delete all statistics</button>
+  </form>
+</div>
+{% endblock %}

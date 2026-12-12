@@ -1,7 +1,7 @@
 """Text of the public pages (/page/<slug>). Written in plain English.
 {email} is replaced by the contact email from Admin > Settings."""
 
-UPDATED = "December 5, 2026"
+UPDATED = "December 12, 2026"
 
 PAGES = {
 "about-us": ("About Us", """
@@ -66,12 +66,13 @@ PAGES = {
 <h2>1. Information We Collect</h2>
 <p><b>Your email address.</b> We only collect your email if you type it into our subscribe form.</p>
 <p><b>Basic technical data.</b> Like most websites, our hosting service may record things such as your IP address, browser type and the pages you open. This is used to keep the site running and safe.</p>
+<p><b>Visit statistics.</b> To see which scholarships people read, we count page views and clicks on the Apply Now and Official Website buttons. For this we keep the approximate country and city, the device, system, browser and language, the website you came from and a scrambled code made from your IP address and browser. We do not save your IP address itself, we do not use tracking cookies and we cannot tell who you are from this data. It is deleted automatically after 90 days. We do not count visitors who send a "Do Not Track" or "Global Privacy Control" signal.</p>
 <p>We do not ask for your phone number, your home address or any payment details.</p>
 
 <h2>2. How We Use It</h2>
 <ul>
 <li>To send you updates about new opportunities, if you subscribed.</li>
-<li>To keep the website working, safe and fast.</li>
+<li>To keep the website working, safe and fast, and to see which pages are useful.</li>
 <li>To answer your messages.</li>
 <li>To follow the law when we have to.</li>
 </ul>

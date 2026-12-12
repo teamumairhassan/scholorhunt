@@ -320,3 +320,21 @@ svg.dz{display:block;width:100%;height:auto}
 @media(max-width:60rem){.dz-wrap{grid-template-columns:1fr}.dz-side{position:static;max-height:none}}
 
 .dz-stage svg [data-g]:hover{opacity:.82}
+/* admin analytics */
+.a-head{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;justify-content:space-between}.a-head h2{margin:0}
+.a-range{display:flex;gap:.4rem;flex-wrap:wrap}.a-range .mini{text-decoration:none;display:inline-flex;align-items:center}.a-range .mini.on{background:var(--navy);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.75rem;margin:1rem 0 1.5rem}
+.kpi{border:1px solid var(--line);border-radius:.5rem;padding:.8rem 1rem;background:#f7f8fa}
+.kpi small{display:block;color:var(--grey);font-size:.78rem;font-weight:600}.kpi b{display:block;font-size:1.9rem;line-height:1.2;color:var(--navy)}.kpi span{font-size:.78rem;color:var(--grey)}
+.a-chart{width:100%;height:11rem;display:block;border-bottom:1px solid var(--line)}
+.a-axis{display:flex;justify-content:space-between;gap:.5rem;font-size:.78rem;color:var(--grey);margin-top:.25rem;flex-wrap:wrap}
+.a-axis i{display:inline-block;width:.7rem;height:.7rem;border-radius:2px;margin:0 .3rem 0 .6rem;vertical-align:-1px}.a-axis .k1{background:#0b2457}.a-axis .k2{background:#c9d6ee}
+.a-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 2.5rem}
+.abar{display:grid;grid-template-columns:minmax(5rem,9rem) 1fr 4.2rem;gap:.6rem;align-items:center;margin:.35rem 0;font-size:.9rem}
+.abar .al{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.abar .at{background:#eef1f6;border-radius:.25rem;height:.7rem;overflow:hidden}.abar .at i{display:block;height:100%;background:var(--navy);border-radius:.25rem}
+.abar .av{text-align:right;font-weight:600}.abar .av small{color:var(--grey);font-weight:400;margin-left:.35rem}
+.a-scroll{overflow-x:auto}.atable{width:100%;border-collapse:collapse;font-size:.88rem}
+.atable th,.atable td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}.atable th{color:var(--grey);font-size:.78rem;white-space:nowrap}
+.atable td:nth-child(n+2){white-space:nowrap}.atable td.empty{white-space:normal}
+.a-clear{display:flex;gap:1rem;align-items:center;justify-content:space-between;margin-top:1.5rem;flex-wrap:wrap}.a-clear small{color:var(--grey)}
+@media(max-width:800px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.a-cols{grid-template-columns:1fr}}
