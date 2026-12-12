@@ -266,7 +266,7 @@ def card_design(con, card, title, base_json=""):
     base = D.unpack(base_json)
     spec = dict(base[0]) if base else {}
     for key, value in card.items():
-        if value is not None and key not in ("image_url", "country", "country_code"):
+        if value is not None and key not in ("image_url", "country_code"):
             spec[key] = value
     if card.get("heading") or card.get("title"):
         spec["title"] = card.get("heading") or card.get("title")
@@ -330,6 +330,9 @@ IMAGE_PROPS = {
              "deadline (e.g. '18 December 2026'); intro = 1-3 sentences for the social post; key_details = 4-6 rows for the social post "
              "(Provider, Funding, Open to All Nationalities, Degree Level ...); benefits = 3-5 short lines; fields = up to 10 study fields; "
              "country_code = two-letter code of the host country (au, gb, de, us ...) which adds that country's flag. "
+             "FOR JOBS (category jobs) the card draws the NOW HIRING design instead: heading = job title, company, location, salary "
+             "(e.g. 'SAR 10,000 - 18,000 / month' or 'Not disclosed'), job_type (Full-time, Internship, Remote ...), deadline, country (name, shown top right), "
+             "country_code (flag). Optional key_details = extra rows. "
              "Example: {\"heading\":\"University of Sydney RTP Scholarship 2027\",\"facts\":[{\"label\":\"Organisation\",\"value\":\"University of Sydney\"},"
              "{\"label\":\"Degree Level Required\",\"value\":\"Master by Research and PhD\"},{\"label\":\"Host Country\",\"value\":\"Australia\"},"
              "{\"label\":\"Funding Type\",\"value\":\"Fully Funded with Living Stipend\"}],\"deadline\":\"18 December 2026\","
@@ -337,7 +340,9 @@ IMAGE_PROPS = {
              "\"benefits\":[\"AUD 44,293 annual living stipend\"],\"fields\":[\"Engineering\",\"Law\"],\"country_code\":\"au\"}. "
              "With update_post only the fields you send change. Optional: thumb_template / social_template = name of a template the user saved in Admin > Designer "
              "(see list_design_templates); image_url = a public picture used instead of the flag.",
-             "properties": {"heading": {"type": "string"}, "intro": {"type": "string"},
+             "properties": {"heading": {"type": "string"}, "intro": {"type": "string"}, "company": {"type": "string"},
+                            "location": {"type": "string"}, "salary": {"type": "string"}, "job_type": {"type": "string"},
+                            "kind": {"type": "string", "description": "'job' for the NOW HIRING design (automatic for category jobs)."},
                             "facts": {"type": "array", "items": {"type": "object", "properties": {
                                 "label": {"type": "string"}, "value": {"type": "string"}}, "required": ["label", "value"]}},
                             "key_details": {"type": "array", "items": {"type": "object", "properties": {
@@ -493,6 +498,8 @@ def t_create(a):
     args = dict(a)
     lib = library_images(con, a)
     args["_auto_card"] = not lib and not any(args.get(k) for k in ("card", "image_prompt", "image_url", "image_base64"))
+    if category == "jobs" and (args["_auto_card"] or isinstance(args.get("card"), dict)):  # job posts get the NOW HIRING design
+        args["card"] = {"kind": "job", **(args.get("card") or {})}
     design = ""
     if lib:
         thumb, social_image, lib_ids = lib

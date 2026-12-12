@@ -9,7 +9,15 @@
       Gemini fills the same fields automatically when it makes a post; you can change anything here afterwards.</p>
 
     <h3>Words</h3>
-    <label>Title<input type="text" id="f_title" maxlength="200"></label>
+    <label>Design type <select id="f_kind"><option value="">Scholarship</option><option value="job">Job (NOW HIRING)</option></select></label>
+    <div id="jobFields">
+      <label>Company<input type="text" id="f_company" maxlength="80"></label>
+      <label>Location<input type="text" id="f_location" maxlength="80" placeholder="Riyadh, Saudi Arabia"></label>
+      <label>Salary<input type="text" id="f_salary" maxlength="80" placeholder="SAR 10,000 - 18,000 / month or Not disclosed"></label>
+      <label>Job type<input type="text" id="f_job_type" maxlength="60" placeholder="Full-time, Internship, Remote"></label>
+      <label>Country (top right)<input type="text" id="f_country" maxlength="60" placeholder="Saudi Arabia"></label>
+    </div>
+    <label>Title (job title for jobs)<input type="text" id="f_title" maxlength="200"></label>
     <label>Short introduction <small class="hint">(social post)</small><textarea id="f_intro" maxlength="600"></textarea></label>
     <label>Application deadline<input type="text" id="f_deadline" maxlength="80" placeholder="18 December 2026"></label>
     <label>Website address at the bottom<input type="text" id="f_url" maxlength="80" placeholder="www.scholarhunt.site"></label>

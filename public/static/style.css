@@ -338,3 +338,4 @@ svg.dz{display:block;width:100%;height:auto}
 .atable td:nth-child(n+2){white-space:nowrap}.atable td.empty{white-space:normal}
 .a-clear{display:flex;gap:1rem;align-items:center;justify-content:space-between;margin-top:1.5rem;flex-wrap:wrap}.a-clear small{color:var(--grey)}
 @media(max-width:800px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.a-cols{grid-template-columns:1fr}}
+.cta.cta-top{justify-content:flex-start;margin:1rem 0 .5rem}

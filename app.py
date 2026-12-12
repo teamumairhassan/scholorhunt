@@ -56,6 +56,7 @@ CATEGORIES = {
     "summer-schools": "Summer Schools",
     "conferences": "Conferences",
     "internships": "Internships",
+    "jobs": "Jobs",
 }
 
 SOCIALS = [  # (setting key, label, Font Awesome brand icon file, colour) - order of the Join Us icons
@@ -292,7 +293,7 @@ def nicedate(iso):
     return f"{d:%B} {d.day}, {d.year}"
 
 
-DEFAULT_DESC = ("ScholarHunt shares scholarships, fellowships, exchange programs, internships, summer schools and "
+DEFAULT_DESC = ("ScholarHunt shares scholarships, fellowships, exchange programs, internships, jobs, summer schools and "
                 "conferences from around the world, with deadlines and how to apply.")
 
 

@@ -15,11 +15,23 @@
   function json(r) { return r.json().catch(function () { return {error: 'The server did not answer. Try again.'}; }); }
 
   // ---- words
-  var text = {title: 'f_title', intro: 'f_intro', deadline: 'f_deadline', url: 'f_url'};
+  var text = {title: 'f_title', intro: 'f_intro', deadline: 'f_deadline', url: 'f_url', company: 'f_company', location: 'f_location',
+              salary: 'f_salary', job_type: 'f_job_type', country: 'f_country'};
   Object.keys(text).forEach(function (k) {
     $(text[k]).value = S.spec[k] || '';
     $(text[k]).addEventListener('input', function () { S.spec[k] = this.value; changed(); });
   });
+  function kindUi() { $('jobFields').style.display = S.spec.kind === 'job' ? '' : 'none'; }
+  $('f_kind').value = S.spec.kind === 'job' ? 'job' : '';
+  $('f_kind').addEventListener('change', function () {
+    S.spec.kind = this.value;
+    if (this.value === 'job' && !S.spec.company && !S.spec.location) {  // first time: show an example to replace
+      var ex = {company: 'Example Company', location: 'Riyadh, Saudi Arabia', salary: 'SAR 10,000 - 18,000 / month', job_type: 'Full-time', country: 'Saudi Arabia'};
+      Object.keys(ex).forEach(function (k) { S.spec[k] = ex[k]; $(text[k]).value = ex[k]; });
+    }
+    kindUi(); changed();
+  });
+  kindUi();
   ['benefits', 'fields'].forEach(function (k) {
     $('f_' + k).value = (S.spec[k] || []).join('\n');
     $('f_' + k).addEventListener('input', function () { S.spec[k] = this.value.split('\n'); changed(); });

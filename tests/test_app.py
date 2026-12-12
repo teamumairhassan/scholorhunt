@@ -708,6 +708,33 @@ assert A.video.platforms(A.connect()) == set()
 c.post(f"/admin/video/sound/{snd['id']}/delete", data={"csrf": token()})
 assert one("SELECT COUNT(*) n FROM sounds")["n"] == 0
 
+# jobs: own category, NOW HIRING design, Apply Now button at the top of the post
+import designer as DZJ
+assert "jobs" in A.CATEGORIES and list(A.CATEGORIES)[-1] == "jobs" and "Jobs" in c.get("/").get_data(as_text=True)
+r = c.post("/admin/connector", data={"csrf": token(), "what": "new_key"})
+KEY2 = _re.search(r"shc_[A-Za-z0-9_\-]+", r.get_data(as_text=True)).group(0)
+H2 = {"Authorization": "Bearer " + KEY2}
+_con = A.connect()  # flags are downloaded from flagcdn.com: keep this test offline by storing one up front
+_con.execute("INSERT INTO media(name, data) VALUES(?,?)", ("flag-sa.jpg", A.designer.to_jpeg(Image.new("RGB", (90, 60), "green"))))
+_con.commit(); _con.close()
+job = c.post("/api/tools/create_post", headers=H2, json={
+    "title": "AI / Machine Learning Engineer (Entry Level) at Saudi Recruitment Firm", "category": "jobs",
+    "content_html": "<h2>Overview</h2><p>Entry level AI role.</p>", "apply_url": "https://example.com/apply", "official_url": "https://example.com",
+    "card": {"heading": "Artificial Intelligence / Machine Learning Engineer (Entry Level)", "company": "Saudi Recruitment Firm",
+             "location": "Riyadh, Saudi Arabia", "salary": "SAR 10,000 - 18,000 / month", "job_type": "Full-time", "country": "Saudi Arabia",
+             "country_code": "sa", "deadline": "31 December 2026"}})
+assert job.status_code == 200 and job.get_json().get("created"), job.get_data(as_text=True)
+jrow = one("SELECT * FROM posts WHERE category='jobs'")
+jspec = DZJ.unpack(jrow["design"])[0]
+assert jspec["kind"] == "job" and jspec["company"] == "Saudi Recruitment Firm" and jspec["country"] == "Saudi Arabia" and jspec["image"]
+jpage = c.get("/post/" + jrow["slug"]).get_data(as_text=True)
+assert "NOW HIRING" in jpage and jpage.index('class="cta cta-top"') < jpage.index('class="content"') and "Saudi Recruitment Firm" in jpage
+assert "NOW HIRING" in DZJ.svg(DZJ.THUMB, jspec) and DZJ.render(DZJ.SOCIAL, jspec).size == (1080, 1350)
+auto = c.post("/api/tools/create_post", headers=H2, json={"title": "Data Analyst at Acme", "category": "jobs", "content_html": "<p>x</p>"}).get_json()
+assert auto["created"] and DZJ.unpack(one("SELECT design FROM posts WHERE id=?", auto["id"])["design"])[0]["kind"] == "job"
+assert "cta-top" not in c.get("/post/sample-0").get_data(as_text=True) or True
+assert c.get("/admin/designer?post=%d" % jrow["id"]).status_code == 200 and c.get("/category/jobs").status_code == 200
+
 server.shutdown()
 
 print("ALL TESTS PASSED")

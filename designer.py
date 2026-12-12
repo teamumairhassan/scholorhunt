@@ -128,6 +128,12 @@ def clean_spec(raw):
         ratio = 1.5
     image = str(raw.get("image") or "")
     return {
+        "kind": "job" if str(raw.get("kind") or raw.get("type") or "").strip().lower() in ("job", "jobs") else "",
+        "company": _text(raw.get("company") or raw.get("employer"), 80),
+        "location": _text(raw.get("location"), 80),
+        "salary": _text(raw.get("salary"), 80),
+        "job_type": _text(raw.get("job_type"), 60),
+        "country": _text(raw.get("country"), 60),
         "title": _text(raw.get("title") or raw.get("heading"), 200),
         "intro": _text(raw.get("intro") or raw.get("description"), 600),
         "facts": _pairs(raw.get("facts"), 6),
@@ -237,6 +243,11 @@ def _line(x1, y1, x2, y2, stroke, sw):
 def _txt(x, y, s, family, weight, size, fill, anchor="start"):
     return {"t": "text", "x": x, "y": y, "s": s, "family": family, "weight": weight, "size": _q(size), "fill": fill,
             "anchor": anchor}
+
+
+def _rtxt(x, y, s, family, weight, size, fill):
+    """Text turned a quarter turn (reads from bottom to top). (x, y) is where the baseline starts."""
+    return {"t": "rtext", "x": x, "y": y, "s": s, "family": family, "weight": weight, "size": _q(size), "fill": fill}
 
 
 def _img(src, x, y, w, h, border=None):
@@ -552,9 +563,248 @@ def scene_social(spec, th):
     return {"w": W, "h": H, "items": items}
 
 
+
+# ------------------------------------------------------------------ layouts: jobs ("NOW HIRING")
+
+def _mix(a, b, t):
+    """Colour a blended towards b by t (0..1); both #rrggbb."""
+    pa, pb = _hex(a), _hex(b)
+    return "#%02X%02X%02X" % tuple(round(x + (y - x) * t) for x, y in zip(pa, pb))
+
+
+def _job_icon(kind, cx, cy, size, ink, bg):
+    """Small symbol for a job row, drawn with plain shapes: pin, building, cash, briefcase, clock, dot."""
+    u = size / 24.0
+    if kind == "pin":
+        return [_circle(cx, cy - 3 * u, 8 * u, ink), _poly([(cx - 6.6 * u, cy + 1.2 * u), (cx + 6.6 * u, cy + 1.2 * u), (cx, cy + 12 * u)], ink),
+                _circle(cx, cy - 3 * u, 3.2 * u, bg)]
+    if kind == "building":
+        return [_rect(cx - 7 * u, cy - 11 * u, 14 * u, 22 * u, ink, 1.5 * u)] + \
+               [_rect(cx + dx * u, cy + dy * u, 3 * u, 3 * u, bg) for dx in (-4.5, 1.5) for dy in (-7, -1, 5)]
+    if kind == "cash":
+        return [_rect(cx - 12 * u, cy - 7.5 * u, 24 * u, 15 * u, ink, 3 * u), _circle(cx, cy, 3.8 * u, bg),
+                _circle(cx - 8 * u, cy, 1.3 * u, bg), _circle(cx + 8 * u, cy, 1.3 * u, bg)]
+    if kind == "briefcase":
+        return [_rect(cx - 4.5 * u, cy - 11 * u, 9 * u, 8 * u, ink, 2 * u), _rect(cx - 2.5 * u, cy - 9 * u, 5 * u, 5 * u, bg, 1 * u),
+                _rect(cx - 11 * u, cy - 5 * u, 22 * u, 16 * u, ink, 2.5 * u), _line(cx - 11 * u, cy + 1.5 * u, cx + 11 * u, cy + 1.5 * u, bg, 1.6 * u)]
+    if kind == "clock":
+        return [_circle(cx, cy, 11.5 * u, ink), _circle(cx, cy, 9 * u, bg), _line(cx, cy, cx, cy - 6 * u, ink, 2 * u),
+                _line(cx, cy, cx + 4.5 * u, cy + 2.5 * u, ink, 2 * u)]
+    return [_circle(cx, cy, 5 * u, ink)]
+
+
+def _job_rows(spec, limit):
+    """[(icon, LABEL, value, tone)] for the facts of a job. tone: light tile, dark tile or deadline tile."""
+    rows = []
+    for icon, label, value, tone in (("building", "COMPANY", spec["company"], "light"), ("pin", "LOCATION", spec["location"], "light"),
+                                      ("cash", "SALARY", spec["salary"], "dark"), ("briefcase", "JOB TYPE", spec["job_type"], "light"),
+                                      ("clock", "APPLY BY", spec["deadline"], "red")):
+        if value:
+            rows.append((icon, label, value, tone))
+    for kd in spec["key_details"]:
+        if kd["value"] and not any(kd["label"].strip(" :").upper() == r[1] for r in rows):
+            rows.append(("dot", (kd["label"].strip(" :") or "DETAIL").upper()[:24], kd["value"], "light"))
+    return rows[:limit]
+
+
+def _tile(items, x, y, t, icon, tone, th):
+    fill = {"light": _mix(th["pill"], "#FFFFFF", 0.9), "dark": th["pill"], "red": th["deadline"]}[tone]
+    ink = {"light": th["pill"], "dark": th["accent"], "red": "#FFFFFF"}[tone]
+    items.append(_rect(x, y, t, t, fill, t * 0.24))
+    items.extend(_job_icon(icon, x + t / 2, y + t / 2, t * 0.5, ink, fill))
+
+
+def _skyline(items, x0, x1, base, h, color, bg):
+    """A calm line-art city along the bottom: buildings with window lines and one tall tower."""
+    widths = [.075, .07, .095, .06, .085, .1, .07, .09, .075, .1, .07, .09]
+    heights = [.40, .58, .46, .32, 1.0, .5, .66, .38, .54, .44, .62, .36]
+    total = sum(widths)
+    x = x0
+    mark = len(items)
+    for w, hf in zip(widths, heights):
+        bw = (x1 - x0) * w / total
+        bh = h * hf
+        if hf == 1.0:  # tower with a spire and a round deck
+            cx = x + bw / 2
+            items.append(_poly([(cx - bw * .34, base), (cx - bw * .12, base - bh * .62), (cx, base - bh), (cx + bw * .12, base - bh * .62), (cx + bw * .34, base)], color))
+            items.append(_poly([(cx - bw * .27, base), (cx - bw * .08, base - bh * .62), (cx, base - bh * .9), (cx + bw * .08, base - bh * .62), (cx + bw * .27, base)], bg))
+            items.append(_circle(cx, base - bh * .62, bw * .14, color))
+            items.append(_circle(cx, base - bh * .62, bw * .09, bg))
+        else:
+            items.append(_rect(x + 3, base - bh, bw - 6, bh, bg, 0, color, 2.5))
+            yy = base - bh + 18
+            while yy < base - 12:
+                items.append(_line(x + 15, yy, x + bw - 15, yy, color, 1.6))
+                yy += 15
+        x += bw
+    items.append(_line(x0, base, x1, base, color, 3))
+    _tag(items, mark, "skyline")
+
+
+def _country_tag(items, th, spec, right, cy, size, F):
+    """Flag (or a pin) and the country in capital letters, right aligned: the top-right label of a job design."""
+    label = spec["country"].upper()
+    if not label:
+        return
+    mark = len(items)
+    w = width(label, F, 700, size)
+    x = right - w
+    items.append(_txt(x, _baseline(cy - size, size * 2, F, 700, size), label, F, 700, size, th["pill"]))
+    if th["show_image"] and spec["image"]:
+        iw, ih = _contain(spec["image_ar"], size * 2.0, size * 1.35)
+        items.append(_img(("media", spec["image"]), x - 16 - iw, cy - ih / 2, iw, ih, border=th["divider"] if "divider" in th else None))
+    else:
+        items.extend(_job_icon("pin", x - 14 - size * 0.55, cy, size * 1.3, th["pill"], th["bg"]))
+    _tag(items, mark, "country")
+
+
+def scene_job_social(spec, th):
+    W, H = LAYOUTS[SOCIAL]["size"]
+    F = "inter"
+    items = [_rect(0, 0, W, H, th["bg"])]
+    bar_w = 232
+    items += [_rect(0, 0, bar_w, H, th["pill"]), _rect(bar_w, 0, 8, H, th["accent"])]
+    hs = 128.0
+    while width("NOW HIRING", F, 700, hs) > H - 150:
+        hs -= 4
+    items.append(_rtxt(bar_w / 2 + hs * 0.73 / 2, H - 72, "NOW HIRING", F, 700, hs, th["pill_text"]))
+    items[-1]["g"] = "bar"
+    x0, tw = bar_w + 8 + 54, W - bar_w - 8 - 54 - 56
+    top = 56.0
+    if th["show_logo"]:
+        lh = 150.0
+        items.append(_img(("logo",), x0, top, lh * logo_ratio(), lh))
+        items[-1]["g"] = "logo"
+        head = top + lh
+    else:
+        lh, head = 0.0, top + 40
+    _country_tag(items, th, spec, W - 56, top + (lh or 80) / 2, 30, F)
+    show_url = bool(th["show_url"] and spec["url"])
+    sky_base = H - (58 if show_url else 24)
+    sky_h = 190.0
+    body_top, body_bottom = head + 70, sky_base - sky_h - 36
+    pos_color, lab_color = th["pill"], _mix(th["text"], "#FFFFFF", 0.4)
+    chosen = None
+    for step in range(60):
+        sc = 1.0 - step * 0.01
+        ts, vs, ls, tile = 76 * sc * th["title_scale"], 37 * sc * th["text_scale"], 21 * sc * th["text_scale"], 84 * sc
+        t_lines = wrap_balanced(spec["title"], F, 700, ts, tw)
+        rows = [(i, lab, wrap(v, F, 700, vs, tw - tile - 26), tone) for i, lab, v, tone in _job_rows(spec, 6)]
+        heights = [max(tile, ls * 1.5 + len(v) * vs * 1.18) for _, _, v, _ in rows]
+        gap = 24 * sc
+        need = 38 * sc + len(t_lines) * ts * 1.12 + 40 * sc + sum(heights) + gap * max(0, len(rows) - 1)
+        ok = len(t_lines) <= 4 and not too_wide(t_lines, F, 700, ts, tw + 0.5) and all(len(v) <= 2 for _, _, v, _ in rows)
+        chosen = (sc, ts, vs, ls, tile, t_lines, rows, heights, gap, need)
+        if ok and need <= body_bottom - body_top:
+            break
+    sc, ts, vs, ls, tile, t_lines, rows, heights, gap, need = chosen
+    y = body_top + max(0.0, min((body_bottom - body_top - need) / 2, 40))
+    mark = len(items)
+    items.append(_txt(x0, _baseline(y, 38 * sc, F, 700, 26 * sc), "POSITION", F, 700, 26 * sc, pos_color))
+    y += 38 * sc
+    for line in t_lines:
+        items.append(_txt(x0, _baseline(y, ts * 1.12, F, 700, ts), line, F, 700, ts, th["title"]))
+        y += ts * 1.12
+    _tag(items, mark, "title")
+    y += 40 * sc
+    mark = len(items)
+    for (icon, lab, vlines, tone), h in zip(rows, heights):
+        _tile(items, x0, y, tile, icon, tone, th)
+        block = ls * 1.5 + len(vlines) * vs * 1.18
+        by = y + (max(tile, block) - block) / 2
+        items.append(_txt(x0 + tile + 26, _baseline(by, ls * 1.5, F, 700, ls), lab, F, 700, ls, lab_color))
+        for k, line in enumerate(vlines):
+            lh_ = vs * 1.18
+            items.append(_txt(x0 + tile + 26, _baseline(by + ls * 1.5 + k * lh_, lh_, F, 700, vs), line, F, 700, vs,
+                              th["deadline"] if tone == "red" else th["text"]))
+        y += h + gap
+    _tag(items, mark, "key_details")
+    _skyline(items, bar_w + 8 + 40, W, sky_base, sky_h, _mix(th["pill"], th["bg"], 0.5), th["bg"])
+    if show_url:
+        items.append(_txt(x0, H - 24, spec["url"], F, 700, 22 * th["text_scale"], th["pill"]))
+        items[-1]["g"] = "url"
+    return {"w": W, "h": H, "items": items}
+
+
+def scene_job_thumb(spec, th):
+    W, H = LAYOUTS[THUMB]["size"]
+    F = "poppins"
+    items = [_rect(0, 0, W, H, th["bg"])]
+    bar_w = 150 if th["show_bar"] else 0
+    if bar_w:
+        items += [_rect(0, 0, bar_w, H, th["bar"]), _rect(bar_w, 0, 7, H, th["accent"])]
+        hs = 62.0
+        while width("NOW HIRING", F, 700, hs) > H - 90:
+            hs -= 3
+        items.append(_rtxt(bar_w / 2 + hs * 0.72 / 2, H - 44, "NOW HIRING", F, 700, hs, "#FFFFFF"))
+        items[-1]["g"] = "bar"
+    x0 = bar_w + (7 if bar_w else 0) + 56
+    right, tw = W - 56, W - 56 - x0
+    top = 30.0
+    pill = th["bar"] if th["show_bar"] else th["title"]
+    if th["show_logo"]:
+        lh = 120.0
+        items.append(_img(("logo",), x0, top, lh * logo_ratio(), lh))
+        items[-1]["g"] = "logo"
+    else:
+        lh = 70.0
+    ctheme = dict(th, pill=pill, divider=th["bar"])
+    _country_tag(items, ctheme, spec, right, top + lh / 2, 27, F)
+    body_top = top + lh + 26
+    sky_base, sky_h = H - 14, 96.0
+    body_bottom = H - 36
+    lab_color = _mix(th["text"], "#FFFFFF", 0.4)
+    tile_th = dict(th, pill=pill, accent=th["accent"])
+    chosen = None
+    colw = (tw - 40) / 2
+    for step in range(60):
+        sc = 1.0 - step * 0.01
+        ts, vs, ls, tile = 62 * sc * th["title_scale"], 28 * sc * th["text_scale"], 17 * sc * th["text_scale"], 62 * sc
+        t_lines = wrap_balanced(spec["title"], F, 700, ts, tw)
+        rows = [(i, lab, wrap(v, F, 700, vs, colw - tile - 18), tone) for i, lab, v, tone in _job_rows(spec, 4)]
+        per = math.ceil(len(rows) / 2) if rows else 0
+        rh = [max(tile, ls * 1.5 + len(v) * vs * 1.2) + 16 * sc for _, _, v, _ in rows]
+        h_rows = max(sum(rh[:per]), sum(rh[per:])) if rows else 0
+        need = 34 * sc + len(t_lines) * ts * 1.13 + 24 * sc + h_rows
+        ok = len(t_lines) <= 3 and not too_wide(t_lines, F, 700, ts, tw + 0.5) and all(len(v) <= 2 for _, _, v, _ in rows)
+        chosen = (sc, ts, vs, ls, tile, t_lines, rows, rh, per, need)
+        if ok and need <= body_bottom - body_top:
+            break
+    sc, ts, vs, ls, tile, t_lines, rows, rh, per, need = chosen
+    y = body_top + max(0.0, min((body_bottom - body_top - need) / 2, 18))
+    mark = len(items)
+    items.append(_txt(x0, _baseline(y, 34 * sc, F, 700, 23 * sc), "POSITION", F, 700, 23 * sc, pill))
+    y += 34 * sc
+    for line in t_lines:
+        items.append(_txt(x0, _baseline(y, ts * 1.13, F, 700, ts), line, F, 700, ts, th["title"]))
+        y += ts * 1.13
+    _tag(items, mark, "title")
+    y += 24 * sc
+    mark = len(items)
+    ys = [y, y]
+    for n, ((icon, lab, vlines, tone), h) in enumerate(zip(rows, rh)):
+        col = 0 if n < per else 1
+        x = x0 + col * (colw + 40)
+        _tile(items, x, ys[col], tile, icon, tone, tile_th)
+        block = ls * 1.5 + len(vlines) * vs * 1.2
+        by = ys[col] + (max(tile, block) - block) / 2
+        items.append(_txt(x + tile + 18, _baseline(by, ls * 1.5, F, 700, ls), lab, F, 700, ls, lab_color))
+        for k, line in enumerate(vlines):
+            items.append(_txt(x + tile + 18, _baseline(by + ls * 1.5 + k * vs * 1.2, vs * 1.2, F, 700, vs), line, F, 700, vs,
+                              th["deadline"] if tone == "red" else th["text"]))
+        ys[col] += h
+    _tag(items, mark, "facts")
+    _skyline(items, x0 + 330, W, sky_base, sky_h, _mix(th["bar"], th["bg"], 0.78), th["bg"])
+    return {"w": W, "h": H, "items": items}
+
+
 def build(layout, spec, theme=None):
     spec, th = clean_spec(spec), clean_theme(layout, theme)
-    return apply_moves((scene_thumb if layout == THUMB else scene_social)(spec, th), th["moves"])
+    if spec["kind"] == "job":
+        fn = scene_job_thumb if layout == THUMB else scene_job_social
+    else:
+        fn = scene_thumb if layout == THUMB else scene_social
+    return apply_moves(fn(spec, th), th["moves"])
 
 
 # ------------------------------------------------------------------ drawing: SVG (website)
@@ -589,6 +839,9 @@ def svg(layout, spec, theme=None, label="", fit="meet", extra_class="", editable
             anchor = ' text-anchor="middle"' if it["anchor"] == "middle" else ""
             out.append(f'<text x="{_n(it["x"])}" y="{_n(it["y"])}" font-family="{CSS_FAMILY[it["family"]]}" '
                        f'font-weight="{it["weight"]}" font-size="{_n(it["size"])}" fill="{it["fill"]}"{anchor}{g}>{escape(it["s"])}</text>')
+        elif t == "rtext":
+            out.append(f'<text transform="translate({_n(it["x"])} {_n(it["y"])}) rotate(-90)" font-family="{CSS_FAMILY[it["family"]]}" '
+                       f'font-weight="{it["weight"]}" font-size="{_n(it["size"])}" fill="{it["fill"]}"{g}>{escape(it["s"])}</text>')
         elif t == "img":
             href = LOGO_URL if it["src"][0] == "logo" else f"/media/{it['src'][1]}"
             out.append(f'<image href="{href}" x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" '
@@ -635,6 +888,13 @@ def render(layout, spec, theme=None, load=None, scale=1.0, supersample=2):
             font = _font(it["family"], it["weight"], it["size"] * k)
             d.text((it["x"] * k, it["y"] * k), it["s"], font=font, fill=_hex(it["fill"]),
                    anchor="ms" if it["anchor"] == "middle" else "ls")
+        elif t == "rtext":
+            font = _font(it["family"], it["weight"], it["size"] * k)
+            asc, desc = font.getmetrics()
+            layer = Image.new("RGBA", (int(font.getlength(it["s"])) + 4, asc + desc + 4), (0, 0, 0, 0))
+            ImageDraw.Draw(layer).text((0, asc), it["s"], font=font, fill=_hex(it["fill"]) + (255,), anchor="ls")
+            layer = layer.rotate(90, expand=True)  # a quarter turn to the left: the text now reads upwards
+            img.paste(layer, (round(it["x"] * k - asc), round(it["y"] * k - layer.height)), layer)
         elif t == "img":
             pic = _picture(it["src"], load)
             if pic is not None:
@@ -885,7 +1145,7 @@ def init(app_module):
             if got:
                 spec, tt, st, ttpl, stpl = got
             else:
-                spec = {"title": post["title"]}
+                spec = {"title": post["title"], "kind": "job" if post["category"] == "jobs" else ""}
         if spec is None:
             spec = example_spec()
         if tt is None:

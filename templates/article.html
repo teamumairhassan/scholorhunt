@@ -8,6 +8,7 @@
     {% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="" fetchpriority="high">{% endif %}
     <h1>{{ post.title }}</h1>
     <time>{{ (post.published_at or post.created_at)|nicedate }}</time>
+    {% if post.apply_url %}<div class="cta cta-top"><a href="{{ post.apply_url }}" data-track="apply" target="_blank" rel="noopener noreferrer">Apply Now</a></div>{% endif %}
     <div class="content">{{ post.content_html|safe }}</div>
     {% if post.official_url or post.apply_url %}
     <div class="cta">
