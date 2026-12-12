@@ -353,6 +353,8 @@ def published(category=None, query=None, offset=0, limit=PER_PAGE):
     if category:
         sql += " AND category=?"
         args.append(category)
+    elif not query:  # the Latest list mixes everything except jobs: vacancies only live in the Jobs section
+        sql += " AND category<>'jobs'"
     if query:
         sql += " AND LOWER(title) LIKE ?"
         args.append(f"%{query.lower()}%")
@@ -435,9 +437,9 @@ def article(slug):
     recent, _ = published(limit=8)
     related = db().execute("SELECT * FROM posts WHERE status='published' AND id<>? AND category=? "
                            "ORDER BY published_at DESC, id DESC LIMIT 3", (post["id"], post["category"])).fetchall()
-    if len(related) < 3:  # fill up with the latest posts from other categories
+    if len(related) < 3 and post["category"] != "jobs":  # fill up with the latest posts from other categories (never jobs)
         have = [post["id"]] + [r["id"] for r in related]
-        more = db().execute(f"SELECT * FROM posts WHERE status='published' AND id NOT IN ({','.join('?' * len(have))}) "
+        more = db().execute(f"SELECT * FROM posts WHERE status='published' AND category<>'jobs' AND id NOT IN ({','.join('?' * len(have))}) "
                             "ORDER BY published_at DESC, id DESC LIMIT ?", (*have, 3 - len(related))).fetchall()
         related = list(related) + list(more)
     comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
@@ -732,6 +734,9 @@ def post_to_social(con, post_id):
         msg += " The video did not finish: " + " | ".join(r[1] for r in vbad)
     elif vresults:
         msg += " The video was sent too."
+    if not tiktok and any(a["platform"] == "tiktok" and a["id"] not in set(json.loads(k["disabled"]))
+                          for k in keys for a in json.loads(k["accounts"])):
+        msg += " TikTok was skipped: choose a privacy level for TikTok in Admin > Settings."
     return msg + vnote
 
 
@@ -1373,6 +1378,8 @@ import connector  # noqa: E402  (Gemini / MCP connector; adds its own routes)
 connector.init(sys.modules[__name__])
 import analytics  # noqa: E402  (visitor statistics + admin Analytics page; adds its own routes)
 analytics.init(sys.modules[__name__])
+import storage  # noqa: E402  (database usage page; adds its own admin page)
+storage.init(sys.modules[__name__])
 import video  # noqa: E402  (reel-style video: image + sound; adds its own admin page)
 video.init(sys.modules[__name__])
 

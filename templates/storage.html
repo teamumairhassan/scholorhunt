@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Storage - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Storage</h2>
+  <p class="hint">Everything lives in your database ({{ r.backend }}): posts, pictures, sounds and visit statistics.</p>
+  <div class="st-meter" role="img" aria-label="{{ r.pct }} percent used"><i class="{{ 'warn' if r.pct >= 80 }}" style="width:{{ [r.pct, 1]|max }}%"></i></div>
+  <p class="st-big"><b>{{ human(r.total) }}</b> used of {{ r.limit_mb }} MB <span class="hint">({{ r.pct }}%) · {{ human(r.free) }} free</span></p>
+  {% if r.pct >= 80 %}<p class="flash">The database is almost full. Delete unused pictures below, remove old posts you no longer need, or upgrade the database plan.</p>{% endif %}
+  {% if r.posts_left is not none %}<p class="hint">Each post uses about {{ human(r.per_post) }} of pictures, so roughly <b>{{ r.posts_left }}</b> more posts fit.</p>{% endif %}
+  <form method="post" action="{{ url_for('storage_limit') }}" class="a-clear">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Size of your database plan (MB) <small>Neon free plan = 512</small> <input type="number" name="limit_mb" value="{{ r.limit_mb }}" min="10" style="width:7rem"></label>
+    <button class="mini">Save</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>What takes the space</h2>
+  <div class="atable-wrap a-scroll"><table class="atable">
+    <tr><th>Pictures</th><th>Files</th><th>Size</th></tr>
+    <tr><td>Post thumbnails and social images</td><td>{{ r.groups.posts[0] }}</td><td>{{ human(r.groups.posts[1]) }}</td></tr>
+    <tr><td>Image library</td><td>{{ r.groups.library[0] }}</td><td>{{ human(r.groups.library[1]) }}</td></tr>
+    <tr><td>Country flags</td><td>{{ r.groups.flags[0] }}</td><td>{{ human(r.groups.flags[1]) }}</td></tr>
+    <tr><td><b>Unused pictures</b> (left over from edited or deleted posts)</td><td>{{ r.groups.unused[0] }}</td><td>{{ human(r.groups.unused[1]) }}</td></tr>
+    <tr><td>Sounds for videos</td><td>{{ r.sounds[0] }}</td><td>{{ human(r.sounds[1]) }}</td></tr>
+  </table></div>
+  {% if r.unused %}
+  <form method="post" action="{{ url_for('storage_clean') }}" class="a-clear" onsubmit="return confirm('Delete {{ r.unused|length }} unused pictures? Pictures used by posts are never touched.')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <small>{{ r.unused|length }} pictures ({{ human(r.unused_bytes) }}) are not used by any post, library entry or setting.</small>
+    <button class="mini">Delete unused pictures</button>
+  </form>
+  {% endif %}
+  <h3>By table</h3>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Table</th><th>Rows</th><th>Size</th><th>Share</th></tr>
+    {% for t in r.tables %}<tr><td>{{ t.name }}</td><td>{{ t.rows }}</td><td>{{ human(t.bytes) if t.bytes else '-' }}</td><td>{{ t.pct }}%</td></tr>{% endfor %}
+  </table></div>
+  <p class="hint">Table sizes include their indexes. Visitor statistics are deleted automatically after 90 days.</p>
+</div>
+{% endblock %}

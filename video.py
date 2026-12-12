@@ -19,7 +19,7 @@ import zernio
 
 A = None  # the app module, set by init()
 MAX_SECONDS = 60          # longest video (Reels / Shorts friendly)
-DEFAULT_PLATFORMS = ["facebook", "instagram"]
+DEFAULT_PLATFORMS = ["facebook", "instagram", "tiktok", "youtube"]
 AUDIO_EXT = (".mp3", ".m4a", ".aac", ".wav", ".ogg", ".opus")
 LABELS = {"facebook": "Facebook (Reel)", "instagram": "Instagram (Reel)", "tiktok": "TikTok", "youtube": "YouTube (Short)",
           "linkedin": "LinkedIn", "twitter": "X (Twitter)", "threads": "Threads", "bluesky": "Bluesky",

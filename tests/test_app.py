@@ -735,6 +735,23 @@ assert auto["created"] and DZJ.unpack(one("SELECT design FROM posts WHERE id=?",
 assert "cta-top" not in c.get("/post/sample-0").get_data(as_text=True) or True
 assert c.get("/admin/designer?post=%d" % jrow["id"]).status_code == 200 and c.get("/category/jobs").status_code == 200
 
+# jobs stay out of Latest, storage page works
+home_ = c.get("/").get_data(as_text=True)
+latest_ = home_.split('id="latest"')[1].split("</section>")[0] if 'id="latest"' in home_ else ""
+assert jrow["slug"] not in latest_
+import app as _A
+with _A.app.app_context():
+    _A.db().execute("UPDATE posts SET status='published', published_at=COALESCE(published_at, '2026-12-12 10:00:00') WHERE category='jobs'")
+    _A.db().commit()
+    _p, _ = _A.published()
+    assert all(r["category"] != "jobs" for r in _p) and any(r["category"] == "jobs" for r in _A.published("jobs")[0])
+assert av.get("/admin/storage").status_code == 302
+st_ = c.get("/admin/storage").get_data(as_text=True)
+assert "Storage" in st_ and "used of 512 MB" in st_ and "Unused pictures" in st_
+assert c.post("/admin/storage/limit", data={"csrf": token(), "limit_mb": "1024"}).status_code == 302
+assert "used of 1024 MB" in c.get("/admin/storage").get_data(as_text=True)
+assert c.post("/admin/storage/clean", data={"csrf": token()}).status_code == 302
+
 server.shutdown()
 
 print("ALL TESTS PASSED")

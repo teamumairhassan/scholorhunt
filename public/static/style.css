@@ -339,3 +339,4 @@ svg.dz{display:block;width:100%;height:auto}
 .a-clear{display:flex;gap:1rem;align-items:center;justify-content:space-between;margin-top:1.5rem;flex-wrap:wrap}.a-clear small{color:var(--grey)}
 @media(max-width:800px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.a-cols{grid-template-columns:1fr}}
 .cta.cta-top{justify-content:flex-start;margin:1rem 0 .5rem}
+.st-meter{height:1.1rem;background:#eef1f6;border-radius:999px;overflow:hidden;margin:1rem 0 .5rem}.st-meter i{display:block;height:100%;background:var(--navy);border-radius:999px}.st-meter i.warn{background:#A8182A}.st-big{font-size:1.15rem;margin:.25rem 0}
