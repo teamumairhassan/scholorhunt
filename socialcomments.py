@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 import secrets
+import time
 import re
 from datetime import timedelta
 
@@ -23,6 +24,8 @@ GEMINI_BASE = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.goog
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 FALLBACK_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash")  # tried when the first model times out or is gone
 MODES = {"off": "Off", "approve": "Gemini drafts, I approve each reply", "auto": "Gemini replies automatically when it is sure"}
+REPLY_DELAY = 50         # seconds an instant reply waits so it looks human (the Vercel function limit is 60 s)
+MENTION_PLATFORMS = ("instagram", "youtube", "tiktok", "threads")  # where a typed @name notifies the person
 MAX_AGE_DAYS = 7          # older comments are ignored
 DEFAULT_LIMIT = 50        # Gemini answers per day
 LISTING_CHARS = 4000
@@ -162,10 +165,10 @@ def ingest(con, k, zpost_id, account_id, platform, caption):
             continue
         answered = any((r.get("from") or {}).get("isOwner") for r in cm.get("replies") or [])
         title = site["title"] if site else caption[:80]
-        con.execute("INSERT INTO social_comments(key_id, account_id, platform, zpost_id, comment_id, author, message, created,"
-                    " post_title, post_id, caption, status, detail, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        con.execute("INSERT INTO social_comments(key_id, account_id, platform, zpost_id, comment_id, author, handle, message, created,"
+                    " post_title, post_id, caption, status, detail, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (k["id"], account_id, platform, zpost_id, cid, (frm.get("username") or frm.get("name") or "")[:80],
-                     msg[:2000], (cm.get("createdTime") or "")[:19].replace("T", " "), title[:200],
+                     (frm.get("username") or "").lstrip("@")[:60], msg[:2000], (cm.get("createdTime") or "")[:19].replace("T", " "), title[:200],
                      site["id"] if site else 0, caption[:1500], "skipped" if answered else "new",
                      "You had already replied." if answered else "", now_iso()))
         new += 0 if answered else 1
@@ -194,7 +197,7 @@ def sync(con, max_posts=15):
 
 
 # ---- drafting and sending ----
-def draft(con, row, timeout=25):
+def draft(con, row, timeout=25, wait_until=0):
     """Ask Gemini for a reply and store it. Returns the new status."""
     site = con.execute("SELECT * FROM posts WHERE id=?", (row["post_id"],)).fetchone() if row["post_id"] else None
     text, links = listing_text(con, site, row["caption"])
@@ -219,6 +222,8 @@ def draft(con, row, timeout=25):
                 (cat, reply, status, detail, now_iso(), row["id"]))
     con.commit()
     if status == "pending" and mode(con) == "auto":
+        if wait_until:  # instant replies: wait so the answer does not appear the same second
+            time.sleep(max(0, min(wait_until - time.time(), REPLY_DELAY)))
         send(con, row["id"], reply)
         return "replied"
     return status
@@ -235,8 +240,12 @@ def send(con, cid, text):
     text = (text or "").strip()
     if not row or not key or not text or row["status"] == "replied":
         return False
+    handle = row["handle"] if re.match(r"^[A-Za-z0-9._]{1,60}$", row["handle"] or "") else ""
+    if handle and row["platform"] in MENTION_PLATFORMS and not text.startswith("@"):
+        text = f"@{handle} {text}"  # the @name sends the person a notification
     try:
-        zernio.reply_comment(key["api_key"], row["zpost_id"], row["account_id"], row["comment_id"], text[:2000], f"sh-comment-{cid}")
+        zernio.reply_comment(key["api_key"], row["zpost_id"], row["account_id"], row["comment_id"], text[:2000], f"sh-comment-{cid}",
+                             mention_author=row["platform"] == "linkedin")
         con.execute("UPDATE social_comments SET status='replied', reply=?, detail='', updated_at=? WHERE id=?", (text, now_iso(), cid))
         ok = True
     except zernio.ZernioError as e:
@@ -301,7 +310,11 @@ def handle_event(con, payload):
                 break
     if not done:
         sync(con, 8)
+    base = A.public_base(con)
+    secret = setting(con, "zernio_webhook_secret")
     for row in con.execute("SELECT * FROM social_comments WHERE status='new' ORDER BY id LIMIT 3").fetchall():
+        if base and secret and trigger_delivery(base, secret, row["id"]):
+            continue  # a separate invocation drafts it, waits, and replies
         if day_budget_left(con) <= 0:
             break
         try:
@@ -309,6 +322,19 @@ def handle_event(con, payload):
         except GeminiError:
             break
     return "ok"
+
+
+def trigger_delivery(base, secret, cid):
+    """Start /api/zernio/deliver for one comment without waiting for it (that call lasts about a minute)."""
+    body = json.dumps({"id": cid}).encode()
+    sig = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    try:
+        requests.post(f"{base}/api/zernio/deliver", data=body, headers={"X-Signature": sig, "Content-Type": "application/json"}, timeout=(3, 1))
+    except requests.exceptions.ReadTimeout:
+        return True  # sent; it is still running, which is what we want
+    except requests.RequestException:
+        return False
+    return True
 
 
 def register_webhooks(con):
@@ -340,6 +366,9 @@ def register_webhooks(con):
 def run_cron(con):
     if not ready(con):
         return
+    con.execute("UPDATE social_comments SET status='new' WHERE status='working' AND updated_at < ?",
+                ((A.now_utc() - timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M:%S"),))
+    con.commit()
     sync(con)
     process(con, 5)
 
@@ -419,6 +448,32 @@ def init(app_module):
             handle_event(con, payload)
         except Exception:
             app.logger.exception("Comment webhook failed")  # the 15-minute check will catch up
+        return "", 204
+
+    @app.post("/api/zernio/deliver", endpoint="zernio_deliver")
+    def zernio_deliver():
+        """Runs for up to a minute: draft the reply, wait, send. Only our own webhook handler may call it."""
+        con = A.db()
+        secret = setting(con, "zernio_webhook_secret")
+        raw = request.get_data()
+        good = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest() if secret else ""
+        if not secret or not hmac.compare_digest((request.headers.get("X-Signature") or "").lower(), good):
+            A.abort(401)
+        started = time.time()
+        cid = int(json.loads(raw or b"{}").get("id", 0))
+        claimed = con.execute("UPDATE social_comments SET status='working', updated_at=? WHERE id=? AND status='new'", (now_iso(), cid))
+        con.commit()
+        if not claimed.rowcount:
+            return "", 204  # already being handled
+        row = con.execute("SELECT * FROM social_comments WHERE id=?", (cid,)).fetchone()
+        try:
+            if day_budget_left(con) > 0 and ready(con):
+                draft(con, row, timeout=20, wait_until=started + REPLY_DELAY)
+            else:
+                con.execute("UPDATE social_comments SET status='new' WHERE id=?", (cid,))
+        except GeminiError:
+            con.execute("UPDATE social_comments SET status='new' WHERE id=?", (cid,))  # the 15-minute check retries it
+        con.commit()
         return "", 204
 
     @app.post("/admin/social-comments/instant", endpoint="social_comments_instant")

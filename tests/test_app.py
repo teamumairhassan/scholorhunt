@@ -855,6 +855,23 @@ assert c.post("/api/zernio/webhook", data=evt, headers={"X-Zernio-Signature": "0
 n_rep = len([x for x in CALLS if x[0] == "comment-reply"])
 assert c.post("/api/zernio/webhook", data=evt, headers={"X-Zernio-Signature": _h.new(secret_.encode(), evt, _hl.sha256).hexdigest()}).status_code == 204
 assert one("SELECT status FROM social_comments WHERE comment_id='cm1'")["status"] == "replied" and len([x for x in CALLS if x[0] == "comment-reply"]) == n_rep + 1
+# the delayed delivery call: draft, wait, reply with the @name (Instagram, YouTube...) but not on Facebook
+SC.REPLY_DELAY = 0
+_c = A.connect()
+for cid_, plat_ in (("dl1", "instagram"), ("dl2", "facebook")):
+    _c.execute("INSERT INTO social_comments(key_id, account_id, platform, zpost_id, comment_id, author, handle, message, status, post_id, caption, updated_at) VALUES("
+               "(SELECT id FROM api_keys LIMIT 1), 'k1-facebook', ?, 'zp1', ?, 'Ali K', 'ali_k', 'Is IELTS required?', 'new', 0, 'x', '')", (plat_, cid_))
+_c.commit()
+ids_ = {r["comment_id"]: r["id"] for r in _c.execute("SELECT id, comment_id FROM social_comments WHERE comment_id IN ('dl1','dl2')")}
+_c.close()
+assert c.post("/api/zernio/deliver", data=json.dumps({"id": ids_["dl1"]}), headers={"X-Signature": "0" * 64}).status_code == 401
+before_ = len([x for x in CALLS if x[0] == "comment-reply"])
+for cid_ in ("dl1", "dl2", "dl1"):  # the third call is a duplicate and must do nothing
+    body_ = json.dumps({"id": ids_[cid_]}).encode()
+    assert c.post("/api/zernio/deliver", data=body_, headers={"X-Signature": _h.new(secret_.encode(), body_, _hl.sha256).hexdigest()}).status_code == 204
+sent_ = [x for x in CALLS if x[0] == "comment-reply"][before_:]
+assert len(sent_) == 2 and sent_[0][1]["message"].startswith("@ali_k ") and not sent_[1][1]["message"].startswith("@")
+assert one("SELECT status FROM social_comments WHERE comment_id='dl1'")["status"] == "replied"
 # cron runs it too, and Off means nothing happens
 c.post("/admin/social-comments/settings", data={"csrf": token(), "comment_mode": "off"})
 n_ = len(GEMINI_CALLS); _c = A.connect(); _c.execute("DELETE FROM social_comments"); _c.commit(); _c.close()

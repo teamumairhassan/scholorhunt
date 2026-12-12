@@ -159,9 +159,12 @@ def post_comments(key, post_id, account_id, limit=50):
     return data.get("comments", [])
 
 
-def reply_comment(key, post_id, account_id, comment_id, message, idem):
+def reply_comment(key, post_id, account_id, comment_id, message, idem, mention_author=False):
+    body = {"accountId": account_id, "commentId": comment_id, "message": message}
+    if mention_author:  # LinkedIn: starts the reply with an @mention of the commenter
+        body["mentionAuthor"] = True
     data = _check(requests.post(f"{BASE}/inbox/comments/{post_id}", headers=_headers(key, {"Idempotency-Key": idem}), timeout=60,
-                                json={"accountId": account_id, "commentId": comment_id, "message": message}))
+                                json=body))
     return (data.get("data") or {}).get("commentId", "")
 
 

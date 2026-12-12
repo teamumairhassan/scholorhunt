@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS sounds(
   id {PK}, name TEXT NOT NULL, data {BLOB} NOT NULL, seconds REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS social_comments(
   id {PK}, key_id INTEGER NOT NULL, account_id TEXT NOT NULL, platform TEXT NOT NULL, zpost_id TEXT NOT NULL,
-  comment_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', message TEXT NOT NULL, created TEXT NOT NULL DEFAULT '',
+  comment_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', handle TEXT NOT NULL DEFAULT '', message TEXT NOT NULL, created TEXT NOT NULL DEFAULT '',
   post_title TEXT NOT NULL DEFAULT '', post_id INTEGER NOT NULL DEFAULT 0, caption TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', reply TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT '', UNIQUE(account_id, comment_id));
@@ -188,6 +188,12 @@ def migrate(con):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
+    try:  # social_comments got a column for the @username
+        con.execute("SELECT handle FROM social_comments LIMIT 1")
+    except Exception:
+        con.rollback()
+        con.execute("ALTER TABLE social_comments ADD COLUMN handle TEXT NOT NULL DEFAULT ''")
+        con.commit()
     for col in ("official_url", "apply_url"):
         try:
             con.execute(f"SELECT {col} FROM posts LIMIT 1")
@@ -271,7 +277,7 @@ def csrf_token():
     return session["csrf"]
 
 
-CSRF_EXEMPT = {"zernio_webhook", "unsubscribe", "confirm", "count_share", "track_click", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
+CSRF_EXEMPT = {"zernio_webhook", "zernio_deliver", "unsubscribe", "confirm", "count_share", "track_click", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
 
 
 @app.before_request
