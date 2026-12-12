@@ -6,24 +6,25 @@ UPDATED = "December 12, 2026"
 PAGES = {
 "about-us": ("About Us", """
 <h2>Our Mission</h2>
-<p>ScholarHunt helps students and researchers find scholarships, fellowships, summer schools and conferences in one place. We want to make the search for funding simple, clear and free for everyone.</p>
+<p>ScholarHunt helps students, researchers and job seekers find scholarships, fellowships, internships, jobs, summer schools and conferences in one place. We want to make the search for funding simple, clear and free for everyone.</p>
 
 <h2>Who We Are</h2>
-<p>ScholarHunt is a website that shares study and research opportunities from universities, governments and other organisations around the world. Our goal is to save you time, so you do not have to search many websites to find what you need.</p>
+<p>ScholarHunt is a website that shares study, research and work opportunities from universities, governments, employers and other organisations around the world. Our goal is to save you time, so you do not have to search many websites to find what you need.</p>
 
 <h2>What You Will Find Here</h2>
 <ul>
 <li><b>BS and MS Scholarships</b> for bachelor's and master's students.</li>
 <li><b>PhD Scholarships</b> for doctoral studies.</li>
 <li><b>PostDoc Fellowships</b> for researchers after their PhD.</li>
+<li><b>Internships</b> and <b>Jobs</b> from around the world, including roles that offer visa or relocation support.</li>
 <li><b>Summer Schools</b> and <b>Conferences</b> to learn, travel and meet new people.</li>
 </ul>
 
 <h2>How We Work</h2>
-<p>Every article tells you the main things in simple words: who can apply, what is offered, the deadline and how to apply. We take our information from official sources. Please always check the official website before you apply, because dates and rules can change.</p>
+<p>Every article tells you the main things in simple words: who can apply, what is offered, the deadline and how to apply. For jobs we also show the employer, the place and the salary when it is published. We take our information from official sources. Please always check the official website before you apply, because dates and rules can change.</p>
 
 <h2>Join Our Community</h2>
-<p>Follow us on social media and <a href="/subscribe">subscribe</a> to get new opportunities as soon as we post them.</p>
+<p>Follow us on social media and <a href="/subscribe">subscribe</a> to get new opportunities as soon as we post them. If you ask a question in the comments of one of our social media posts, you may get a quick reply from our team or from our automatic assistant. The assistant only uses the information in our article and points you to the official source when it is not sure.</p>
 
 <p>Have a question or a suggestion? <a href="/page/contact-us">Contact us</a>.</p>
 """),
@@ -67,25 +68,26 @@ PAGES = {
 <p><b>Your email address.</b> We only collect your email if you type it into our subscribe form.</p>
 <p><b>Basic technical data.</b> Like most websites, our hosting service may record things such as your IP address, browser type and the pages you open. This is used to keep the site running and safe.</p>
 <p><b>Visit statistics.</b> To see which scholarships people read, we count page views and clicks on the Apply Now and Official Website buttons. For this we keep the approximate country and city, the device, system, browser and language, the website you came from and a scrambled code made from your IP address and browser. We do not save your IP address itself, we do not use tracking cookies and we cannot tell who you are from this data. It is deleted automatically after 90 days. We do not count visitors who send a "Do Not Track" or "Global Privacy Control" signal.</p>
+<p><b>Comments on our social media posts.</b> When you comment on a ScholarHunt post on Facebook, Instagram, YouTube, TikTok, LinkedIn or X, the platform passes your comment and your public username to us through our posting service. We use it only to answer you. We may use an AI service (Google Gemini) to write the reply. We send it the text of your comment and the text of our article, but not your name or username. Replies can be posted automatically and may start with your @username so that you get a notification. Please do not put personal data in a public comment.</p>
 <p>We do not ask for your phone number, your home address or any payment details.</p>
 
 <h2>2. How We Use It</h2>
 <ul>
 <li>To send you updates about new opportunities, if you subscribed.</li>
 <li>To keep the website working, safe and fast, and to see which pages are useful.</li>
-<li>To answer your messages.</li>
+<li>To answer your messages and your comments on our social media posts.</li>
 <li>To follow the law when we have to.</li>
 </ul>
 
 <h2>3. Sharing Your Information</h2>
 <p>We do not sell or rent your personal information. We may share it only with:</p>
 <ul>
-<li><b>Service providers</b> who help us run the website, such as our hosting company. They may only use it to give us their service.</li>
+<li><b>Service providers</b> who help us run the website, such as our hosting and database company (Vercel and Neon), our email sender (Resend), our social media posting service (Zernio) and our AI service for reply drafts (Google Gemini). They may only use the data to give us their service. Google may use the content sent through its free service to improve its products, which is why we do not send names.</li>
 <li><b>Authorities</b>, if the law requires it.</li>
 </ul>
 
 <h2>4. Social Media and Other Websites</h2>
-<p>Our pages have share buttons and links to social media and to official scholarship websites. These sites are not ours. They have their own privacy policies and may collect data about you when you use them. We are not responsible for what they do.</p>
+<p>When you comment on our social media accounts, the platform's own privacy policy applies too. Our pages have share buttons and links to social media and to official scholarship websites. These sites are not ours. They have their own privacy policies and may collect data about you when you use them. We are not responsible for what they do.</p>
 
 <h2>5. Cookies</h2>
 <p>Please read our <a href="/page/cookie-policy">Cookie Policy</a> to learn how we use cookies.</p>
@@ -115,6 +117,7 @@ PAGES = {
 
 <h2>2. Cookies We Use</h2>
 <p><b>Necessary cookies.</b> We use a small session cookie that helps our forms work safely and lets the site owner sign in to the admin area. The website cannot work properly without it.</p>
+<p>Our visit statistics do not use cookies at all (see the Privacy Policy).</p>
 <p>We do not use advertising cookies. We do not use cookies to track you across other websites.</p>
 
 <h2>3. Cookies From Other Websites</h2>
@@ -144,6 +147,12 @@ PAGES = {
 <h2>3. Links to Other Websites</h2>
 <p>Our articles link to other websites. We do not control them and are not responsible for what is on them. You use them at your own risk.</p>
 
+<h2>3a. Jobs and Internships</h2>
+<p>Jobs and internships on ScholarHunt are collected from public sources and from employers' own career pages. We are not the employer or a recruiter, we do not take applications and we cannot promise that a job is still open, that a visa will be given or that you will be hired. Salaries and benefits are those published by the employer and can change. A real employer never asks you to pay to apply. If someone does, do not pay and please tell us.</p>
+
+<h2>3b. Replies on Social Media</h2>
+<p>Some replies to comments on our social media posts are written with the help of AI. They can contain mistakes and are not official advice. Always check the official source linked in the article.</p>
+
 <h2>4. Limits of Responsibility</h2>
 <p>ScholarHunt is provided "as is". As far as the law allows, we are not responsible for any loss or problem that comes from using this website, from a mistake in our content, or from a decision you make because of it. This includes missed deadlines and rejected applications.</p>
 
@@ -159,7 +168,7 @@ PAGES = {
 <p>Welcome to ScholarHunt. By using this website, you agree to these terms. If you do not agree, please do not use the website.</p>
 
 <h2>1. What We Offer</h2>
-<p>ScholarHunt shares information about scholarships, fellowships, summer schools and conferences. We are an information website. We do not give out scholarships and we do not take applications for them.</p>
+<p>ScholarHunt shares information about scholarships, fellowships, internships, jobs, summer schools and conferences. We are an information website. We do not give out scholarships, we do not employ anyone and we do not take applications for them.</p>
 
 <h2>2. Using the Website</h2>
 <p>You agree to use ScholarHunt in a lawful and fair way. Please do not:</p>
@@ -176,7 +185,10 @@ PAGES = {
 <h2>4. No Guarantee</h2>
 <p>We work hard to be accurate, but we cannot promise that our information is always correct or current. You are responsible for checking eligibility, deadlines and conditions with the official provider. Please read our <a href="/page/disclaimer">Disclaimer</a>.</p>
 
-<h2>5. Links to Other Websites</h2>
+<h2>5. Comments and Social Media</h2>
+<p>Please be respectful when you comment on our social media posts. We may hide or delete spam, abuse and misleading comments. Replies from ScholarHunt may be written automatically with the help of AI and are for information only.</p>
+
+<h2>5a. Links to Other Websites</h2>
 <p>We link to websites that are not ours. We are not responsible for their content or rules.</p>
 
 <h2>6. Subscribing</h2>
