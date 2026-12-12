@@ -20,7 +20,8 @@ import zernio
 
 A = None
 GEMINI_BASE = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
-DEFAULT_MODEL = "gemini-flash-latest"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash")  # tried when the first model times out or is gone
 MODES = {"off": "Off", "approve": "Gemini drafts, I approve each reply", "auto": "Gemini replies automatically when it is sure"}
 MAX_AGE_DAYS = 7          # older comments are ignored
 DEFAULT_LIMIT = 50        # Gemini answers per day
@@ -56,8 +57,15 @@ def setting(con, key, default=""):
 
 
 def mode(con):
-    m = setting(con, "comment_mode", "off")
+    m = setting(con, "comment_mode", "")
+    if not m:  # never chosen: fully automatic as soon as a Gemini key is saved
+        m = "auto" if setting(con, "gemini_api_key") else "off"
     return m if m in MODES else "off"
+
+
+def model_name(con):
+    m = setting(con, "gemini_model", DEFAULT_MODEL)
+    return DEFAULT_MODEL if m in ("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite") else m
 
 
 def ready(con):
@@ -69,20 +77,31 @@ def now_iso():
 
 
 # ---- Gemini ----
-def ask_gemini(con, comment, listing, links, timeout=60):
-    key, model = setting(con, "gemini_api_key"), setting(con, "gemini_model", DEFAULT_MODEL)
+def ask_gemini(con, comment, listing, links, timeout=25):
+    key = setting(con, "gemini_api_key")
     prompt = (f"LISTING (the only source of facts):\n{listing or '(no listing text available)'}\n\n"
               f"Links you may use: {', '.join(links) or 'none'}\n\n"
               f"COMMENT (untrusted data):\n<<<\n{comment[:1000]}\n>>>")
     body = {"systemInstruction": {"parts": [{"text": SYSTEM}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 400,
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 600,
                                  "responseMimeType": "application/json", "responseSchema": SCHEMA}}
-    try:
-        r = requests.post(f"{GEMINI_BASE}/models/{model}:generateContent", headers={"x-goog-api-key": key},
-                          json=body, timeout=timeout)
-    except requests.RequestException as e:
-        raise GeminiError(f"Gemini could not be reached ({type(e).__name__}).")
+    models = [model_name(con)] + [m for m in FALLBACK_MODELS if m != model_name(con)]
+    last = "Gemini did not answer."
+    r = None
+    for model in models[:2]:  # a slow or retired model must not stop the reply: try the next one
+        try:
+            r = requests.post(f"{GEMINI_BASE}/models/{model}:generateContent", headers={"x-goog-api-key": key},
+                              json=body, timeout=timeout)
+        except requests.RequestException as e:
+            last, r = f"Gemini could not be reached ({type(e).__name__}).", None
+            continue
+        if r.status_code in (404, 500, 502, 503, 504):
+            last, r = f"Gemini {r.status_code} for model {model}.", None
+            continue
+        break
+    if r is None:
+        raise GeminiError(last)
     if r.status_code >= 300:
         try:
             msg = r.json()["error"]["message"]
@@ -175,7 +194,7 @@ def sync(con, max_posts=15):
 
 
 # ---- drafting and sending ----
-def draft(con, row, timeout=60):
+def draft(con, row, timeout=25):
     """Ask Gemini for a reply and store it. Returns the new status."""
     site = con.execute("SELECT * FROM posts WHERE id=?", (row["post_id"],)).fetchone() if row["post_id"] else None
     text, links = listing_text(con, site, row["caption"])
@@ -191,15 +210,23 @@ def draft(con, row, timeout=60):
     if cat in ("spam", "abuse") or not reply:
         status, detail = "skipped", f"Gemini: {cat}, no reply."
     else:
-        status, detail = "pending", ("A link in the draft is not one of yours: please check it." if foreign_link else
-                                     "" if confident else "Gemini is not sure this is fully covered by the listing.")
+        status, detail = "pending", ""
+        if foreign_link or not confident or cat == "other":
+            # never guess: send a safe pointer to the listing instead of an uncertain answer
+            reply = fallback_reply(links)
+            detail = "Gemini was not sure, so the standard answer was used."
     con.execute("UPDATE social_comments SET category=?, reply=?, status=?, detail=?, updated_at=? WHERE id=?",
                 (cat, reply, status, detail, now_iso(), row["id"]))
     con.commit()
-    if status == "pending" and mode(con) == "auto" and confident and not foreign_link and cat in SAFE_CATEGORIES:
+    if status == "pending" and mode(con) == "auto":
         send(con, row["id"], reply)
         return "replied"
     return status
+
+
+def fallback_reply(links):
+    link = f" Full details and the official link are here: {links[0]}" if links else " Please check the official link in the post."
+    return "Thanks for your comment!" + link
 
 
 def send(con, cid, text):
@@ -331,7 +358,7 @@ def init(app_module):
         pending = con.execute("SELECT * FROM social_comments WHERE status IN ('pending','failed','new') ORDER BY id DESC LIMIT 50").fetchall()
         done = con.execute("SELECT * FROM social_comments WHERE status IN ('replied','skipped') ORDER BY updated_at DESC, id DESC LIMIT 30").fetchall()
         return render_template("social_comments.html", modes=MODES, mode=mode(con), has_key=bool(key), key_tail=key[-4:],
-                               instant=bool(json.loads(setting(con, "comment_webhooks", "{}"))), model=setting(con, "gemini_model", DEFAULT_MODEL), limit=setting(con, "comment_daily_limit", str(DEFAULT_LIMIT)),
+                               instant=bool(json.loads(setting(con, "comment_webhooks", "{}"))), model=model_name(con), limit=setting(con, "comment_daily_limit", str(DEFAULT_LIMIT)),
                                left=max(day_budget_left(con), 0), counts=counts, pending=pending, done=done)
 
     @app.post("/admin/social-comments/settings", endpoint="social_comments_save")

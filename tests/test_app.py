@@ -43,6 +43,8 @@ class Fake(BaseHTTPRequestHandler):
         if ":generateContent" in self.path:
             GEMINI_CALLS.append(json.loads(body))
             txt = json.loads(body)["contents"][0]["parts"][0]["text"]
+            if "visa" in txt.lower():
+                return self.reply(200, {"candidates": [{"content": {"parts": [{"text": json.dumps({"category": "question", "reply": "Yes, a visa is guaranteed!", "confident": False})}]}}]})
             out = {"category": "spam", "reply": "", "confident": False} if "spam.example" in txt else \
                 {"category": "question", "reply": "IELTS is not stated in the listing. Please check the official link.", "confident": True}
             return self.reply(200, {"candidates": [{"content": {"parts": [{"text": json.dumps(out)}]}}]})
@@ -808,10 +810,34 @@ c.post("/admin/social-comments/settings", data={"csrf": token(), "comment_mode":
 _c = A.connect(); _c.execute("DELETE FROM social_comments WHERE comment_id='cm1'"); _c.commit(); _c.close()
 c.post("/admin/social-comments/sync", data={"csrf": token()})
 assert one("SELECT status FROM social_comments WHERE comment_id='cm1'")["status"] == "replied"
+# not sure -> a safe standard answer is sent by itself (never a guess)
+_c = A.connect(); _c.execute("DELETE FROM social_comments WHERE comment_id='cm1'"); _c.execute("UPDATE social_comments SET message='x'"); _c.commit(); _c.close()
 # the daily limit stops Gemini
 with A.app.app_context():
     con_ = A.db(); A.set_setting(con_, "comment_daily_limit", "1"); con_.commit()
     assert SC.day_budget_left(con_) <= 0
+# an unsure Gemini answer becomes the standard pointer, sent automatically; a slow first model falls back to the next
+with A.app.app_context():
+    con_ = A.db()
+    con_.execute("INSERT INTO social_comments(key_id, account_id, platform, zpost_id, comment_id, message, status, post_id, caption, updated_at) VALUES("
+                 "(SELECT id FROM api_keys LIMIT 1), 'k1-facebook', 'facebook', 'zp1', 'cm9', 'Will I get a visa?', 'new', 0, 'x', '')"); con_.commit()
+    row_ = con_.execute("SELECT * FROM social_comments WHERE comment_id='cm9'").fetchone()
+    assert SC.draft(con_, row_) == "replied"
+    r9 = con_.execute("SELECT * FROM social_comments WHERE comment_id='cm9'").fetchone()
+    assert r9["status"] == "replied" and "guaranteed" not in r9["reply"] and r9["reply"].startswith("Thanks for your comment!")
+    con_.execute("DELETE FROM social_comments WHERE comment_id='cm9'"); con_.commit()
+    import requests as _rq
+    _real = _rq.post; _seen = []
+    def _flaky(url, **kw):
+        _seen.append(url)
+        if len(_seen) == 1:
+            raise _rq.exceptions.ReadTimeout("slow")
+        return _real(url, **kw)
+    SC.requests.post = _flaky
+    try:
+        assert SC.ask_gemini(con_, "Is IELTS required?", "listing", [])[0] == "question" and len(_seen) == 2 and _seen[0] != _seen[1]
+    finally:
+        SC.requests.post = _real
 # new-style Gemini keys contain dots
 c.post("/admin/social-comments/settings", data={"csrf": token(), "gemini_api_key": "AQ.FakeKeyForTestsOnly-0123456789abcdefghij", "comment_mode": "auto", "comment_daily_limit": "50"})
 assert one("SELECT value FROM settings WHERE key='gemini_api_key'")["value"].startswith("AQ.")

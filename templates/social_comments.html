@@ -30,9 +30,9 @@
     {% if has_key %}<label class="chk"><input type="checkbox" name="remove_key" value="1"> Remove the saved key</label>{% endif %}
     <label>What should happen with comments?
       <select name="comment_mode">{% for k, v in modes.items() %}<option value="{{ k }}" {{ 'selected' if k == mode }}>{{ v }}</option>{% endfor %}</select></label>
-    <label>Gemini model <input name="gemini_model" value="{{ model }}"></label>
+    <label>Gemini model <small>if it is slow or gone, the next one is tried automatically</small> <input name="gemini_model" value="{{ model }}"></label>
     <label>Most Gemini answers per day <input type="number" name="comment_daily_limit" value="{{ limit }}" min="1" max="1000"></label>
-    <p class="hint">Automatic mode only replies to clear questions and thanks that Gemini is sure about. Everything else waits here for you. On Google's free Gemini tier, the comment text may be used by Google to improve its products, so the commenter's name is never sent.</p>
+    <p class="hint">In automatic mode every comment is answered by itself. When Gemini is not sure, it sends a short standard answer that points to the listing; spam and abuse get no reply. On Google's free Gemini tier, the comment text may be used by Google to improve its products, so the commenter's name is never sent.</p>
     <button class="btn">Save</button>
   </form>
 </div>
