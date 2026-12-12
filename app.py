@@ -737,6 +737,16 @@ def post_to_social(con, post_id):
     if not tiktok and any(a["platform"] == "tiktok" and a["id"] not in set(json.loads(k["disabled"]))
                           for k in keys for a in json.loads(k["accounts"])):
         msg += " TikTok was skipped: choose a privacy level for TikTok in Admin > Settings."
+    # explain why YouTube / TikTok got no video
+    enabled = {a["platform"] for k in keys for a in json.loads(k["accounts"]) if a["id"] not in set(json.loads(k["disabled"]))}
+    why = []
+    for pf in ("youtube", "tiktok"):
+        if pf not in enabled:
+            why.append(f"{pf.capitalize()}: no connected account (connect it in Zernio, then press Refresh on Admin > Zernio keys)")
+        elif pf not in wanted:
+            why.append(f"{pf.capitalize()}: not ticked on Admin > Reels video")
+    if why:
+        msg += " No video for " + "; ".join(why) + "."
     return msg + vnote
 
 
