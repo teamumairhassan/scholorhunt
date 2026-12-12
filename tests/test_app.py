@@ -46,6 +46,9 @@ class Fake(BaseHTTPRequestHandler):
             out = {"category": "spam", "reply": "", "confident": False} if "spam.example" in txt else \
                 {"category": "question", "reply": "IELTS is not stated in the listing. Please check the official link.", "confident": True}
             return self.reply(200, {"candidates": [{"content": {"parts": [{"text": json.dumps(out)}]}}]})
+        if self.path.startswith("/webhooks/settings"):
+            CALLS.append(("webhook", json.loads(body)))
+            return self.reply(200, {"success": True, "webhook": {"_id": "wh1"}})
         if self.path.startswith("/inbox/comments/"):
             CALLS.append(("comment-reply", json.loads(body), self.headers.get("Idempotency-Key")))
             return self.reply(200, {"success": True, "data": {"commentId": "r1"}})
@@ -809,6 +812,23 @@ assert one("SELECT status FROM social_comments WHERE comment_id='cm1'")["status"
 with A.app.app_context():
     con_ = A.db(); A.set_setting(con_, "comment_daily_limit", "1"); con_.commit()
     assert SC.day_budget_left(con_) <= 0
+# new-style Gemini keys contain dots
+c.post("/admin/social-comments/settings", data={"csrf": token(), "gemini_api_key": "AQ.FakeKeyForTestsOnly-0123456789abcdefghij", "comment_mode": "auto", "comment_daily_limit": "50"})
+assert one("SELECT value FROM settings WHERE key='gemini_api_key'")["value"].startswith("AQ.")
+# instant replies: register the webhook, then a signed event answers within the request
+import hmac as _h, hashlib as _hl
+with A.app.app_context():
+    con_ = A.db(); A.set_setting(con_, "public_url", "https://scholarhunt.test"); con_.commit()
+c.post("/admin/social-comments/instant", data={"csrf": token()})
+wh_ = [x for x in CALLS if x[0] == "webhook"]
+assert wh_ and wh_[0][1]["events"] == ["comment.received"] and wh_[0][1]["url"] == "https://scholarhunt.test/api/zernio/webhook"
+secret_ = one("SELECT value FROM settings WHERE key='zernio_webhook_secret'")["value"]
+_c = A.connect(); _c.execute("DELETE FROM social_comments"); _c.commit(); _c.close()
+evt = json.dumps({"id": "e1", "event": "comment.received", "account": {"accountId": "k1-facebook"}, "post": {"id": "zp1", "content": "x /post/" + PS}}).encode()
+assert c.post("/api/zernio/webhook", data=evt, headers={"X-Zernio-Signature": "0" * 64}).status_code == 401
+n_rep = len([x for x in CALLS if x[0] == "comment-reply"])
+assert c.post("/api/zernio/webhook", data=evt, headers={"X-Zernio-Signature": _h.new(secret_.encode(), evt, _hl.sha256).hexdigest()}).status_code == 204
+assert one("SELECT status FROM social_comments WHERE comment_id='cm1'")["status"] == "replied" and len([x for x in CALLS if x[0] == "comment-reply"]) == n_rep + 1
 # cron runs it too, and Off means nothing happens
 c.post("/admin/social-comments/settings", data={"csrf": token(), "comment_mode": "off"})
 n_ = len(GEMINI_CALLS); _c = A.connect(); _c.execute("DELETE FROM social_comments"); _c.commit(); _c.close()

@@ -4,8 +4,11 @@ scholarship or job listing on the site, and publishes the reply after you approv
 Safety rules: comment text is untrusted (it is passed to Gemini as data); Gemini may only use the listing text;
 replies with links other than your own, spam, abuse and questions Gemini is unsure about always wait for you.
 """
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import re
 from datetime import timedelta
 
@@ -66,7 +69,7 @@ def now_iso():
 
 
 # ---- Gemini ----
-def ask_gemini(con, comment, listing, links):
+def ask_gemini(con, comment, listing, links, timeout=60):
     key, model = setting(con, "gemini_api_key"), setting(con, "gemini_model", DEFAULT_MODEL)
     prompt = (f"LISTING (the only source of facts):\n{listing or '(no listing text available)'}\n\n"
               f"Links you may use: {', '.join(links) or 'none'}\n\n"
@@ -77,7 +80,7 @@ def ask_gemini(con, comment, listing, links):
                                  "responseMimeType": "application/json", "responseSchema": SCHEMA}}
     try:
         r = requests.post(f"{GEMINI_BASE}/models/{model}:generateContent", headers={"x-goog-api-key": key},
-                          json=body, timeout=60)
+                          json=body, timeout=timeout)
     except requests.RequestException as e:
         raise GeminiError(f"Gemini could not be reached ({type(e).__name__}).")
     if r.status_code >= 300:
@@ -126,10 +129,34 @@ def listing_text(con, post, caption):
 
 
 # ---- fetching ----
+def ingest(con, k, zpost_id, account_id, platform, caption):
+    """Store the new comments of one social post. Returns how many need an answer. Raises ZernioError."""
+    cutoff = (A.now_utc() - timedelta(days=MAX_AGE_DAYS)).strftime("%Y-%m-%d")
+    new = 0
+    site = listing_for(con, caption)
+    for cm in zernio.post_comments(k["api_key"], zpost_id, account_id):
+        frm = cm.get("from") or {}
+        cid, msg = cm.get("id"), (cm.get("message") or "").strip()
+        if not cid or not msg or frm.get("isOwner") or (cm.get("createdTime") or "9999")[:10] < cutoff:
+            continue
+        if con.execute("SELECT 1 FROM social_comments WHERE account_id=? AND comment_id=?", (account_id, cid)).fetchone():
+            continue
+        answered = any((r.get("from") or {}).get("isOwner") for r in cm.get("replies") or [])
+        title = site["title"] if site else caption[:80]
+        con.execute("INSERT INTO social_comments(key_id, account_id, platform, zpost_id, comment_id, author, message, created,"
+                    " post_title, post_id, caption, status, detail, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (k["id"], account_id, platform, zpost_id, cid, (frm.get("username") or frm.get("name") or "")[:80],
+                     msg[:2000], (cm.get("createdTime") or "")[:19].replace("T", " "), title[:200],
+                     site["id"] if site else 0, caption[:1500], "skipped" if answered else "new",
+                     "You had already replied." if answered else "", now_iso()))
+        new += 0 if answered else 1
+    con.commit()
+    return new
+
+
 def sync(con, max_posts=15):
     """Store new comments from every Zernio key. Returns (new_count, [problems])."""
     new, problems = 0, []
-    cutoff = (A.now_utc() - timedelta(days=MAX_AGE_DAYS)).strftime("%Y-%m-%d")
     for k in con.execute("SELECT * FROM api_keys ORDER BY id").fetchall():
         enabled = {a["id"] for a in json.loads(k["accounts"]) if a["id"] not in set(json.loads(k["disabled"]))}
         try:
@@ -140,39 +167,20 @@ def sync(con, max_posts=15):
             continue
         for p in posts[:max_posts]:
             try:
-                comments = zernio.post_comments(k["api_key"], p["id"], p["accountId"])
+                new += ingest(con, k, p["id"], p["accountId"], p["platform"], p.get("content", ""))
             except zernio.ZernioError as e:
                 problems.append(f"{k['label']} / {p.get('platform')}: {e}")
-                continue
-            caption = p.get("content", "")
-            site = listing_for(con, caption)
-            for cm in comments:
-                frm = cm.get("from") or {}
-                cid, msg = cm.get("id"), (cm.get("message") or "").strip()
-                if not cid or not msg or frm.get("isOwner") or (cm.get("createdTime") or "9999")[:10] < cutoff:
-                    continue
-                if con.execute("SELECT 1 FROM social_comments WHERE account_id=? AND comment_id=?", (p["accountId"], cid)).fetchone():
-                    continue
-                answered = any((r.get("from") or {}).get("isOwner") for r in cm.get("replies") or [])
-                title = site["title"] if site else caption[:80]
-                con.execute("INSERT INTO social_comments(key_id, account_id, platform, zpost_id, comment_id, author, message, created,"
-                            " post_title, post_id, caption, status, detail, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                            (k["id"], p["accountId"], p["platform"], p["id"], cid, (frm.get("username") or frm.get("name") or "")[:80],
-                             msg[:2000], (cm.get("createdTime") or "")[:19].replace("T", " "), title[:200],
-                             site["id"] if site else 0, caption[:1500], "skipped" if answered else "new",
-                             "You had already replied." if answered else "", now_iso()))
-                new += 0 if answered else 1
         con.commit()
     return new, problems
 
 
 # ---- drafting and sending ----
-def draft(con, row):
+def draft(con, row, timeout=60):
     """Ask Gemini for a reply and store it. Returns the new status."""
     site = con.execute("SELECT * FROM posts WHERE id=?", (row["post_id"],)).fetchone() if row["post_id"] else None
     text, links = listing_text(con, site, row["caption"])
     try:
-        cat, reply, confident = ask_gemini(con, row["message"], text, links)
+        cat, reply, confident = ask_gemini(con, row["message"], text, links, timeout)
     except GeminiError as e:
         con.execute("UPDATE social_comments SET detail=?, updated_at=? WHERE id=?", (str(e), now_iso(), row["id"]))
         con.commit()
@@ -227,6 +235,81 @@ def process(con, limit=10):
     return drafted, replied, ""
 
 
+# ---- instant replies: Zernio calls us when a comment arrives ----
+def find_ids(obj, names):
+    """First string found under any of these key names, searching the whole payload."""
+    if isinstance(obj, dict):
+        for n in names:
+            if isinstance(obj.get(n), (str, int)) and obj.get(n):
+                return str(obj[n])
+        for v in obj.values():
+            r = find_ids(v, names)
+            if r:
+                return r
+    elif isinstance(obj, list):
+        for v in obj:
+            r = find_ids(v, names)
+            if r:
+                return r
+    return ""
+
+
+def handle_event(con, payload):
+    """A comment.received event: fetch that post's comments, then answer the new ones. Falls back to a full check."""
+    if not ready(con):
+        return "off"
+    account = find_ids(payload.get("account") or {}, ("accountId", "id", "_id")) or find_ids(payload, ("accountId",))
+    zpost = find_ids(payload.get("comment") or {}, ("postId", "platformPostId")) or find_ids(payload.get("post") or {}, ("id", "_id", "platformPostId", "postId")) or find_ids(payload, ("postId",))
+    keys = con.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
+    done = False
+    if account and zpost:
+        for k in keys:
+            acc = next((a for a in json.loads(k["accounts"]) if a["id"] == account and a["id"] not in set(json.loads(k["disabled"]))), None)
+            if acc:
+                try:
+                    ingest(con, k, zpost, account, acc["platform"], find_ids(payload.get("post") or {}, ("content", "caption", "text")))
+                    done = True
+                except zernio.ZernioError:
+                    pass
+                break
+    if not done:
+        sync(con, 8)
+    for row in con.execute("SELECT * FROM social_comments WHERE status='new' ORDER BY id LIMIT 3").fetchall():
+        if day_budget_left(con) <= 0:
+            break
+        try:
+            draft(con, row, timeout=15)
+        except GeminiError:
+            break
+    return "ok"
+
+
+def register_webhooks(con):
+    """Tell every Zernio key to call /api/zernio/webhook when a comment arrives. Returns (ok_count, [problems])."""
+    base = A.public_base(con)
+    if not base.startswith("https://"):
+        return 0, ["Set the public website address (https://...) in Admin > Settings first."]
+    secret = setting(con, "zernio_webhook_secret")
+    if not secret:
+        secret = secrets.token_hex(24)
+        A.set_setting(con, "zernio_webhook_secret", secret)
+    done = json.loads(setting(con, "comment_webhooks", "{}"))
+    ok, problems = 0, []
+    for k in con.execute("SELECT * FROM api_keys ORDER BY id").fetchall():
+        if str(k["id"]) in done:
+            ok += 1
+            continue
+        try:
+            wid = zernio.create_webhook(k["api_key"], "ScholarHunt comments", f"{base}/api/zernio/webhook", secret, ["comment.received"])
+            done[str(k["id"])] = wid
+            ok += 1
+        except zernio.ZernioError as e:
+            problems.append(f"{k['label']}: {e}")
+    A.set_setting(con, "comment_webhooks", json.dumps(done))
+    con.commit()
+    return ok, problems
+
+
 def run_cron(con):
     if not ready(con):
         return
@@ -248,7 +331,7 @@ def init(app_module):
         pending = con.execute("SELECT * FROM social_comments WHERE status IN ('pending','failed','new') ORDER BY id DESC LIMIT 50").fetchall()
         done = con.execute("SELECT * FROM social_comments WHERE status IN ('replied','skipped') ORDER BY updated_at DESC, id DESC LIMIT 30").fetchall()
         return render_template("social_comments.html", modes=MODES, mode=mode(con), has_key=bool(key), key_tail=key[-4:],
-                               model=setting(con, "gemini_model", DEFAULT_MODEL), limit=setting(con, "comment_daily_limit", str(DEFAULT_LIMIT)),
+                               instant=bool(json.loads(setting(con, "comment_webhooks", "{}"))), model=setting(con, "gemini_model", DEFAULT_MODEL), limit=setting(con, "comment_daily_limit", str(DEFAULT_LIMIT)),
                                left=max(day_budget_left(con), 0), counts=counts, pending=pending, done=done)
 
     @app.post("/admin/social-comments/settings", endpoint="social_comments_save")
@@ -257,7 +340,7 @@ def init(app_module):
         con = A.db()
         new_key = request.form.get("gemini_api_key", "").strip()
         if new_key:
-            if not re.match(r"^[A-Za-z0-9_\-]{20,80}$", new_key):
+            if not re.match(r"^[A-Za-z0-9_.\-]{20,200}$", new_key):
                 flash("That does not look like a Gemini API key (create one in Google AI Studio).")
                 return redirect(url_for("social_comments"))
             A.set_setting(con, "gemini_api_key", new_key)
@@ -288,6 +371,34 @@ def init(app_module):
         else:
             msg += " Add your Gemini API key to get draft replies."
         flash(msg + ((" Problems: " + " | ".join(problems)) if problems else ""))
+        return redirect(url_for("social_comments"))
+
+    @app.post("/api/zernio/webhook", endpoint="zernio_webhook")
+    def zernio_webhook():
+        con = A.db()
+        secret = setting(con, "zernio_webhook_secret")
+        raw = request.get_data()
+        sent = request.headers.get("X-Zernio-Signature") or request.headers.get("X-Late-Signature") or ""
+        good = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest() if secret else ""
+        if not secret or not hmac.compare_digest(sent.lower(), good):
+            A.abort(401)
+        try:
+            payload = json.loads(raw or b"{}")
+        except ValueError:
+            return "", 204
+        if payload.get("event") != "comment.received":
+            return "", 204
+        try:
+            handle_event(con, payload)
+        except Exception:
+            app.logger.exception("Comment webhook failed")  # the 15-minute check will catch up
+        return "", 204
+
+    @app.post("/admin/social-comments/instant", endpoint="social_comments_instant")
+    @A.admin_required
+    def social_comments_instant():
+        ok, problems = register_webhooks(A.db())
+        flash(f"Instant replies are on for {ok} Zernio key{'s' if ok != 1 else ''}." + ((" Problems: " + " | ".join(problems)) if problems else ""))
         return redirect(url_for("social_comments"))
 
     def get_row(cid):

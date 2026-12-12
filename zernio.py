@@ -163,3 +163,9 @@ def reply_comment(key, post_id, account_id, comment_id, message, idem):
     data = _check(requests.post(f"{BASE}/inbox/comments/{post_id}", headers=_headers(key, {"Idempotency-Key": idem}), timeout=60,
                                 json={"accountId": account_id, "commentId": comment_id, "message": message}))
     return (data.get("data") or {}).get("commentId", "")
+
+
+def create_webhook(key, name, url, secret, events):
+    data = _check(requests.post(f"{BASE}/webhooks/settings", headers=_headers(key), timeout=30,
+                                json={"name": name, "url": url, "secret": secret, "events": events}))
+    return (data.get("webhook") or {}).get("_id", "")

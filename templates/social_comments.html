@@ -13,6 +13,15 @@
   </form>
 </div>
 <div class="panel">
+  <h2>Instant replies</h2>
+  <p class="hint">Without this, new comments are picked up every 15 minutes. With it, Zernio tells your site the moment a comment arrives, and the reply goes out within seconds. Needs the website address saved in Admin &gt; Settings and a Gemini key.</p>
+  <form method="post" action="{{ url_for('social_comments_instant') }}" class="a-clear">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn">{{ 'Check instant replies setup' if instant else 'Turn on instant replies' }}</button>
+    {% if instant %}<small>On.</small>{% endif %}
+  </form>
+</div>
+<div class="panel">
   <h2>Settings</h2>
   <form method="post" action="{{ url_for('social_comments_save') }}" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
