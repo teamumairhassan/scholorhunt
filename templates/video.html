@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Reels video - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Reels video</h2>
+  <p class="hint">Along with the picture, every post can also go out as a short video: the same social image, same size, with a sound playing. Videos usually get more views than pictures. Tick the platforms that should also get the video.</p>
+  <form method="post" action="{{ url_for('video_platforms_save') }}" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {% for p in platforms %}
+    <label class="chk"><input type="checkbox" name="p_{{ p }}" value="1" {{ 'checked' if p in ticked }}> <b>{{ labels[p] }}</b>{% if p not in connected %} <em class="hint">(no connected account at the moment)</em>{% endif %}</label>
+    {% else %}<p class="empty">Add a Zernio key and connect accounts first (Zernio keys &amp; settings).</p>{% endfor %}
+    <p class="hint">Facebook and Instagram get a Reel, YouTube a Short. A platform that is not ticked only gets the picture. Untick everything to turn videos off.</p>
+    <button class="btn">Save</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Sound</h2>
+  <p class="hint">The sound with the tick is used for every new video. The video is as long as the sound (at most {{ max_seconds }} seconds, with a soft fade-out at the end).</p>
+  {% for s in sounds %}
+  <div class="c-admin">
+    <div class="info"><b>{{ s.name }}</b> · {{ s.seconds|round|int }} s {% if s.id == active_id %}<span class="hint"> ✓ in use</span>{% endif %}
+      <audio controls preload="none" src="{{ url_for('video_sound_play', sid=s.id) }}" style="display:block;margin-top:.4rem;max-width:100%"></audio></div>
+    {% if s.id != active_id %}<form method="post" action="{{ url_for('video_sound_action', sid=s.id, action='use') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Use this sound</button></form>{% endif %}
+    <form method="post" action="{{ url_for('video_sound_action', sid=s.id, action='delete') }}" onsubmit="return confirm('Delete this sound?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Delete</button></form>
+  </div>
+  {% else %}<p class="empty"><b>No sound yet, so no video is made.</b> Upload one below.</p>{% endfor %}
+  <form method="post" action="{{ url_for('video_sound_upload') }}" enctype="multipart/form-data" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Upload a new sound (MP3, M4A, WAV or OGG, up to 4 MB) <small>it is selected automatically</small><input type="file" name="sound" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" required></label>
+    <button class="btn">Upload sound</button>
+  </form>
+  <p class="hint">Only use sounds you have the right to use. Platforms can mute or remove videos with copyrighted music.</p>
+</div>
+{% if latest and sounds %}
+<div class="panel">
+  <h2>Preview</h2>
+  <p class="hint">Your newest post, "{{ latest.title }}", as a video with the sound in use (takes a few seconds to make).</p>
+  <details><summary class="mini" style="display:inline-block">Make preview</summary>
+    <video controls preload="none" style="max-width:100%;max-height:30rem;margin-top:.75rem" src="{{ url_for('video_preview', post_id=latest.id) }}"></video></details>
+</div>
+{% endif %}
+{% endblock %}

@@ -19,7 +19,11 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(ROOT, "assets", "fonts", "design")
-LOGO_FILE = os.path.join(ROOT, "public", "static", "logo-full.png")
+# On Vercel only assets/** is bundled into the function (public/ is served by the CDN, not readable by Python),
+# so the logo drawn into social images must live in assets/.
+LOGO_FILE = next((f for f in (os.path.join(ROOT, "assets", "logo-full.png"),
+                              os.path.join(ROOT, "public", "static", "logo-full.png")) if os.path.exists(f)),
+                 os.path.join(ROOT, "assets", "logo-full.png"))
 LOGO_URL = "/static/logo-full.png"
 
 FONT_FILES = {("poppins", 400): "Poppins-Regular.ttf", ("poppins", 700): "Poppins-Bold.ttf",

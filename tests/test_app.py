@@ -669,6 +669,45 @@ c.post("/admin/analytics/clear", data={"csrf": token()})
 assert one("SELECT COUNT(*) n FROM visits")["n"] == 0
 assert "Do Not Track" in av.get("/page/privacy-policy").get_data(as_text=True)
 
+# reel video: the post's picture + the active sound, sent to the ticked platforms as a second post
+import subprocess, video as VID
+_snd = os.path.join(tempfile.mkdtemp(), "tone.mp3")
+subprocess.run([VID.ffmpeg(), "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", _snd], check=True)
+assert av.get("/admin/video").status_code == 302 and c.get("/admin/video").status_code == 200
+n_before = len(CALLS)
+new_post("No Sound Post", "now")
+assert not [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "video"]  # no sound: picture only
+bad = c.post("/admin/video/sound", data={"csrf": token(), "sound": (io.BytesIO(b"not audio"), "x.mp3")}, content_type="multipart/form-data")
+assert one("SELECT COUNT(*) n FROM sounds")["n"] == 0
+c.post("/admin/video/sound", data={"csrf": token(), "sound": (open(_snd, "rb"), "tone.mp3")}, content_type="multipart/form-data")
+snd = one("SELECT id, seconds FROM sounds")
+assert snd and 5 < snd["seconds"] < 7 and A.get_setting(A.connect(), "video_sound") == str(snd["id"])
+c.post("/admin/video/platforms", data={"csrf": token(), "p_facebook": "1", "p_youtube": "1"})
+assert A.video.platforms(A.connect()) == {"facebook", "youtube"}
+n_before = len(CALLS)
+new_post("Video Post", "now")
+vids = [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "video"]
+assert sorted(x[1] for x in vids) == ["k1", "k2"], CALLS[n_before:]
+pl = {p["platform"]: p for p in vids[0][2]["platforms"]}
+assert set(pl) == {"facebook", "youtube"} and pl["facebook"]["platformSpecificData"] == {"contentType": "reel"} \
+    and pl["youtube"]["platformSpecificData"]["title"] == "Video Post"
+imgs = [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "image"]
+assert {p["platform"] for p in imgs[0][2]["platforms"]} == {"facebook", "twitter"}  # the picture still goes everywhere
+vid = one("SELECT id FROM posts WHERE title='Video Post'")["id"]
+assert one("SELECT COUNT(*) n FROM video_deliveries WHERE post_id=?", vid)["n"] == 2
+assert "(video)" in c.get("/admin").get_data(as_text=True)
+mp4 = c.get(f"/admin/video/preview/{vid}.mp4")
+assert mp4.status_code == 200 and mp4.mimetype == "video/mp4" and mp4.data[4:8] == b"ftyp"
+probe = subprocess.run([VID.ffmpeg(), "-i", "-", "-f", "null", "-"], input=mp4.data, capture_output=True).stderr.decode()
+img_size = Image.open(io.BytesIO(bytes(one("SELECT data FROM media WHERE name=(SELECT social_image FROM posts WHERE id=?)", vid)["data"]))).size
+assert "Video: h264" in probe and f"{img_size[0]}x{img_size[1]}" in probe, probe[-600:]  # same size as the picture
+assert "Audio: aac" in probe
+assert av.get(f"/admin/video/preview/{vid}.mp4").status_code == 302
+c.post("/admin/video/platforms", data={"csrf": token()})  # everything unticked = videos off
+assert A.video.platforms(A.connect()) == set()
+c.post(f"/admin/video/sound/{snd['id']}/delete", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM sounds")["n"] == 0
+
 server.shutdown()
 
 print("ALL TESTS PASSED")

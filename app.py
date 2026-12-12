@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS visits(
   os TEXT NOT NULL DEFAULT '', browser TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT '',
   source TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS visits_day_idx ON visits(day, kind);
+CREATE TABLE IF NOT EXISTS sounds(
+  id {PK}, name TEXT NOT NULL, data {BLOB} NOT NULL, seconds REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS video_deliveries(
+  post_id INTEGER NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
+  zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
+  PRIMARY KEY(post_id, key_id));
 """
 
 
@@ -171,7 +177,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log", "design_templates", "visits"):
+    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
@@ -623,7 +629,10 @@ def drop_media(con, names, keep=()):
 # ---------------------------------------------------------------- publishing
 
 def post_to_social(con, post_id):
-    """Send one post to every enabled account of every Zernio key, all at the same time."""
+    """Send one post to every enabled account of every Zernio key, all at the same time.
+
+    The picture goes to all accounts. Platforms ticked on the Reels video page also get a video (the same
+    picture with the active sound behind it), sent as a second post. A failed video never stops the picture."""
     post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
     keys = con.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
     public_url = get_setting(con, "public_url").rstrip("/")
@@ -632,23 +641,46 @@ def post_to_social(con, post_id):
     link = f"{public_url}/post/{post['slug']}" if public_url else ""
     text = richtext.to_plain(post["social_html"], bool(post["fancy"]))
     tiktok = get_setting(con, "tiktok_privacy")
-    seen, jobs = set(), []
-    for k in keys:
-        disabled = set(json.loads(k["disabled"]))
-        accounts = [a for a in json.loads(k["accounts"])
-                    if a["id"] not in disabled and a["id"] not in seen
-                    and a["platform"] not in zernio.UNSUPPORTED
-                    and (a["platform"] != "tiktok" or tiktok)]
-        seen.update(a["id"] for a in accounts)
-        old = con.execute("SELECT * FROM deliveries WHERE post_id=? AND key_id=?", (post_id, k["id"])).fetchone()
-        if accounts and not (old and old["status"] == "sent"):
-            jobs.append((dict(k), accounts, dict(old) if old else None))
 
+    def plan(table, allowed):
+        """[(key, accounts, old delivery row)] still to send, and every account id that was eligible."""
+        seen, jobs = set(), []
+        for k in keys:
+            disabled = set(json.loads(k["disabled"]))
+            accounts = [a for a in json.loads(k["accounts"])
+                        if a["id"] not in disabled and a["id"] not in seen
+                        and (a["platform"] in allowed if allowed is not None else a["platform"] not in zernio.UNSUPPORTED)
+                        and (a["platform"] != "tiktok" or tiktok)]
+            seen.update(a["id"] for a in accounts)
+            old = con.execute(f"SELECT * FROM {table} WHERE post_id=? AND key_id=?", (post_id, k["id"])).fetchone()
+            if accounts and not (old and old["status"] == "sent"):
+                jobs.append((dict(k), accounts, dict(old) if old else None))
+        return seen, jobs
+
+    seen, jobs = plan("deliveries", None)
     image = con.execute("SELECT data FROM media WHERE name=?", (post["social_image"],)).fetchone()
     image = bytes(image["data"]) if image else None
-    results = {}
 
-    def run(k, accounts, old):
+    # the video: only when platforms are ticked, a sound exists and the picture is there
+    sound, vjobs, vnote = video.active_sound(con), [], ""
+    wanted = video.platforms(con)
+    if wanted:
+        _, vjobs = plan("video_deliveries", wanted)
+        if vjobs and not sound:
+            vjobs, vnote = [], " No video was made because no sound has been uploaded (Admin > Reels video)."
+    clip, clip_error = None, ""
+    if vjobs:
+        try:
+            if image is None:
+                raise video.VideoError("The social media image is missing.")
+            clip = video.make_video(image, bytes(sound["data"]), os.path.splitext(sound["name"])[1].lower() or ".mp3")
+        except Exception as e:
+            app.logger.exception("Could not make the video")
+            clip_error = str(e)[:300]
+    results, vresults = {}, {}
+
+    def run(k, accounts, old, is_video=False):
+        out = vresults if is_video else results
         idem = old["idem"] if old else str(uuid.uuid4())
         payload = old["payload"] if old else None
         zid = (old or {}).get("zernio_post_id") or ""
@@ -659,35 +691,47 @@ def post_to_social(con, post_id):
                 if old and old["status"] == "failed" and (old["detail"] or "")[:1] == "4":
                     idem, payload = str(uuid.uuid4()), None  # rejected request: build a fresh one
                 if not payload:
-                    if image is None:
-                        raise zernio.ZernioError("The social media image is missing.")
-                    media_url = zernio.upload_media(k["api_key"], post["social_image"], image)
-                    payload = json.dumps(zernio.build_payload(accounts, text, link, post["title"], media_url, tiktok))
+                    if is_video:
+                        if clip is None:
+                            raise zernio.ZernioError(clip_error or "The video could not be made.")
+                        media_url = zernio.upload_media(k["api_key"], f"{post['slug']}.mp4", clip)
+                    else:
+                        if image is None:
+                            raise zernio.ZernioError("The social media image is missing.")
+                        media_url = zernio.upload_media(k["api_key"], post["social_image"], image)
+                    payload = json.dumps(zernio.build_payload(accounts, text, link, post["title"], media_url, tiktok, video=is_video))
                 status, detail, new_id = zernio.create_post(k["api_key"], json.loads(payload), idem)
-            results[k["id"]] = (status, detail, new_id or zid, idem, payload)
+            out[k["id"]] = (status, detail, new_id or zid, idem, payload)
         except Exception as e:  # network problems must never stop the website post
-            results[k["id"]] = ("failed", str(e)[:400], zid, idem, payload)
+            out[k["id"]] = ("failed", str(e)[:400], zid, idem, payload)
 
-    threads = [threading.Thread(target=run, args=job) for job in jobs]
+    threads = [threading.Thread(target=run, args=job) for job in jobs] \
+        + [threading.Thread(target=run, args=(*job, True)) for job in vjobs]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    for key_id, row in results.items():
-        con.execute("INSERT INTO deliveries(post_id,key_id,status,detail,zernio_post_id,idem,payload,updated_at) "
-                    "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(post_id,key_id) DO UPDATE SET status=excluded.status, "
-                    "detail=excluded.detail, zernio_post_id=excluded.zernio_post_id, idem=excluded.idem, "
-                    "payload=excluded.payload, updated_at=excluded.updated_at",
-                    (post_id, key_id, *row, now_utc().isoformat()))
+    for table, rows in (("deliveries", results), ("video_deliveries", vresults)):
+        for key_id, row in rows.items():
+            con.execute(f"INSERT INTO {table}(post_id,key_id,status,detail,zernio_post_id,idem,payload,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(post_id,key_id) DO UPDATE SET status=excluded.status, "
+                        "detail=excluded.detail, zernio_post_id=excluded.zernio_post_id, idem=excluded.idem, "
+                        "payload=excluded.payload, updated_at=excluded.updated_at",
+                        (post_id, key_id, *row, now_utc().isoformat()))
     con.commit()
     if not keys:
         return "Published on the website. No Zernio API key has been added, so nothing went to social media."
     if not jobs and not seen:
         return "Published on the website. No social account is enabled, so nothing went to social media."
     bad = [r for r in results.values() if r[0] != "sent"]
-    if bad:
-        return "Published on the website, but some social posts did not finish: " + " | ".join(r[1] for r in bad)
-    return "Published on the website and sent to your social accounts."
+    vbad = [r for r in vresults.values() if r[0] != "sent"]
+    msg = ("Published on the website, but some social posts did not finish: " + " | ".join(r[1] for r in bad)) if bad \
+        else "Published on the website and sent to your social accounts."
+    if vbad:
+        msg += " The video did not finish: " + " | ".join(r[1] for r in vbad)
+    elif vresults:
+        msg += " The video was sent too."
+    return msg + vnote
 
 
 def public_base(con):
@@ -1045,6 +1089,10 @@ def render_dashboard(checks=None):
     deliveries = {}
     for d in con.execute("SELECT d.*, k.label FROM deliveries d LEFT JOIN api_keys k ON k.id=d.key_id"):
         deliveries.setdefault(d["post_id"], []).append(d)
+    for d in con.execute("SELECT d.*, k.label FROM video_deliveries d LEFT JOIN api_keys k ON k.id=d.key_id"):
+        d = dict(d)
+        d["label"] = f"{d['label'] or 'removed key'} (video)"
+        deliveries.setdefault(d["post_id"], []).append(d)
     has_samples = con.execute(f"SELECT 1 FROM posts WHERE {SAMPLE_SQL}", SAMPLE_SLUGS).fetchone()
     per_day = queue_per_day(con)
     return render_template("dashboard.html", has_samples=has_samples, queue=queue_schedule(con, queued), done=done, deliveries=deliveries,
@@ -1190,6 +1238,7 @@ def post_action(post_id, action):
     if action == "delete":
         con.execute("DELETE FROM posts WHERE id=?", (post_id,))
         con.execute("DELETE FROM deliveries WHERE post_id=?", (post_id,))
+        con.execute("DELETE FROM video_deliveries WHERE post_id=?", (post_id,))
         drop_media(con, (post["thumb"], post["social_image"], *designer.design_image_names(post["design"])))
         flash("Deleted from the website. Anything already on social media stays there.")
     elif action == "now" and queued:
@@ -1323,6 +1372,8 @@ import connector  # noqa: E402  (Gemini / MCP connector; adds its own routes)
 connector.init(sys.modules[__name__])
 import analytics  # noqa: E402  (visitor statistics + admin Analytics page; adds its own routes)
 analytics.init(sys.modules[__name__])
+import video  # noqa: E402  (reel-style video: image + sound; adds its own admin page)
+video.init(sys.modules[__name__])
 
 
 if __name__ == "__main__":

@@ -12,6 +12,9 @@ LIMITS = {"twitter": 280, "bluesky": 300, "threads": 500, "pinterest": 500, "goo
           "instagram": 2200, "tiktok": 2200, "linkedin": 3000, "telegram": 1024}
 # These cannot take a plain image post.
 UNSUPPORTED = {"youtube": "needs a video", "whatsapp": "needs message templates"}
+# Platforms that can receive the reel-style video (image + sound) made by video.py. YouTube only takes videos,
+# so it is skipped for images but works here.
+VIDEO_PLATFORMS = ("facebook", "instagram", "tiktok", "youtube", "linkedin", "twitter", "threads", "bluesky", "snapchat", "telegram")
 
 
 class ZernioError(Exception):
@@ -53,7 +56,7 @@ def upload_media(key, filename, data):
                                json={"filename": filename, "contentType": ctype, "size": len(data)}))
     put = requests.put(pre["uploadUrl"], data=data, headers={"Content-Type": ctype}, timeout=TIMEOUT)
     if put.status_code >= 300:
-        raise ZernioError(f"Image upload failed ({put.status_code})")
+        raise ZernioError(f"File upload failed ({put.status_code})")
     return pre["publicUrl"]
 
 
@@ -79,7 +82,7 @@ def shorten(text, limit, link=""):
     return cut.rstrip() + "…" + tail
 
 
-def build_payload(accounts, text, link, title, media_url, tiktok_privacy):
+def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False):
     platforms = []
     for a in accounts:
         p = {"platform": a["platform"], "accountId": a["id"]}
@@ -91,9 +94,14 @@ def build_payload(accounts, text, link, title, media_url, tiktok_privacy):
                 p["customContent"] = custom
         if a["platform"] == "pinterest":
             p["platformSpecificData"] = {"title": title[:100], **({"link": link} if link else {})}
+        if video:
+            extra = {"facebook": {"contentType": "reel"}, "instagram": {"shareToFeed": True},
+                     "youtube": {"title": title[:100], "visibility": "public"}}.get(a["platform"])
+            if extra:
+                p["platformSpecificData"] = extra
         platforms.append(p)
     payload = {"content": f"{text}\n\n{link}" if link else text, "platforms": platforms,
-               "mediaItems": [{"type": "image", "url": media_url}], "publishNow": True}
+               "mediaItems": [{"type": "video" if video else "image", "url": media_url}], "publishNow": True}
     if tiktok_privacy and any(a["platform"] == "tiktok" for a in accounts):
         payload["tiktokSettings"] = {"privacy_level": tiktok_privacy, "content_preview_confirmed": True,
                                      "express_consent_given": True}
