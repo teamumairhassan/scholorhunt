@@ -1,4 +1,5 @@
-html{font-size:90%;-webkit-text-size-adjust:100%}
+html{font-size:94%;-webkit-text-size-adjust:100%}
+@media(min-width:1000px){html{font-size:100%}}
 :root{--navy:#0b2457;--gold:#fca50a;--blue:#1e73be;--ink:#111;--grey:#555;--line:#e3e6ea}
 *{box-sizing:border-box}
 body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:#fff;line-height:1.5}
