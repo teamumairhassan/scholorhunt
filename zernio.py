@@ -140,3 +140,26 @@ def create_post(key, payload, idempotency_key):
 
 def retry_post(key, post_id):
     return _outcome(requests.post(f"{BASE}/posts/{post_id}/retry", headers=_headers(key), timeout=TIMEOUT))
+
+
+# ---- comments (inbox) ----
+COMMENT_PLATFORMS = ("facebook", "instagram", "youtube", "linkedin", "threads", "tiktok", "twitter")
+
+
+def commented_posts(key, limit=20):
+    """Recent posts that have comments, across every account of this key."""
+    data = _check(requests.get(f"{BASE}/inbox/comments", headers=_headers(key), timeout=60,
+                               params={"minComments": 1, "limit": limit, "view": "summary"}))
+    return data.get("data", [])
+
+
+def post_comments(key, post_id, account_id, limit=50):
+    data = _check(requests.get(f"{BASE}/inbox/comments/{post_id}", headers=_headers(key), timeout=60,
+                               params={"accountId": account_id, "limit": limit}))
+    return data.get("comments", [])
+
+
+def reply_comment(key, post_id, account_id, comment_id, message, idem):
+    data = _check(requests.post(f"{BASE}/inbox/comments/{post_id}", headers=_headers(key, {"Idempotency-Key": idem}), timeout=60,
+                                json={"accountId": account_id, "commentId": comment_id, "message": message}))
+    return (data.get("data") or {}).get("commentId", "")

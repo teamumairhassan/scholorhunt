@@ -1,10 +1,12 @@
 """Run:  python tests/test_app.py   (uses a temporary SQLite file and a fake Zernio).
 Against Postgres:  TEST_DATABASE_URL=postgresql://user@host/db python tests/test_app.py   (tables are wiped first)."""
 import io, json, os, sys, tempfile, threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CALLS = []
+GEMINI_CALLS = []
+COMMENT_SLUG = "sample-0"
 MAILS = []
 
 
@@ -18,6 +20,14 @@ class Fake(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(data).encode())
 
     def do_GET(self):
+        if self.path.startswith("/inbox/comments/"):
+            return self.reply(200, {"comments": [
+                {"id": "cm1", "message": "Is IELTS required?", "createdTime": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z", "from": {"username": "ali", "isOwner": False}},
+                {"id": "cm2", "message": "Buy followers cheap http://spam.example", "createdTime": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z", "from": {"username": "bot", "isOwner": False}},
+                {"id": "cm3", "message": "our own", "createdTime": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z", "from": {"username": "us", "isOwner": True}}]})
+        if self.path.startswith("/inbox/comments"):
+            return self.reply(200, {"data": [{"id": "zp1", "platform": "facebook", "accountId": "k1-facebook",
+                                              "content": "Apply: https://x.test/post/" + COMMENT_SLUG, "commentCount": 3}]})
         key = self.headers["Authorization"].split()[1]
         if key == "bad":
             return self.reply(401, {"error": "Invalid API key"})
@@ -30,6 +40,15 @@ class Fake(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if ":generateContent" in self.path:
+            GEMINI_CALLS.append(json.loads(body))
+            txt = json.loads(body)["contents"][0]["parts"][0]["text"]
+            out = {"category": "spam", "reply": "", "confident": False} if "spam.example" in txt else \
+                {"category": "question", "reply": "IELTS is not stated in the listing. Please check the official link.", "confident": True}
+            return self.reply(200, {"candidates": [{"content": {"parts": [{"text": json.dumps(out)}]}}]})
+        if self.path.startswith("/inbox/comments/"):
+            CALLS.append(("comment-reply", json.loads(body), self.headers.get("Idempotency-Key")))
+            return self.reply(200, {"success": True, "data": {"commentId": "r1"}})
         if self.path.startswith("/emails"):  # fake Resend
             MAILS.append((self.path, self.headers["Authorization"], json.loads(body)))
             return self.reply(200, {"data": []})
@@ -50,6 +69,7 @@ class Fake(BaseHTTPRequestHandler):
 server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 os.environ["ZERNIO_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
+os.environ["GEMINI_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
 os.environ["RESEND_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 os.environ["SCHOLARHUNT_DATA"] = tempfile.mkdtemp()
@@ -751,6 +771,48 @@ assert "Storage" in st_ and "used of 512 MB" in st_ and "Unused pictures" in st_
 assert c.post("/admin/storage/limit", data={"csrf": token(), "limit_mb": "1024"}).status_code == 302
 assert "used of 1024 MB" in c.get("/admin/storage").get_data(as_text=True)
 assert c.post("/admin/storage/clean", data={"csrf": token()}).status_code == 302
+
+# AI comment manager
+COMMENT_SLUG = PS
+import socialcomments as SC
+assert av.get("/admin/social-comments").status_code == 302
+assert c.get("/admin/social-comments").status_code == 200
+with A.app.app_context():
+    con_ = A.db()
+    con_.execute("DELETE FROM api_keys"); con_.execute("INSERT INTO api_keys(label, api_key, accounts) VALUES('Zernio key','k1',?)",
+        (json.dumps([{"id": "k1-facebook", "platform": "facebook", "name": "u"}]),)); con_.commit()
+r_ = c.post("/admin/social-comments/settings", data={"csrf": token(), "gemini_api_key": "bad key!", "comment_mode": "approve"})
+assert "Gemini API key" in c.get("/admin/social-comments").get_data(as_text=True) and one("SELECT value FROM settings WHERE key='gemini_api_key'") is None
+GK = "AIzaSyTESTTESTTESTTESTTESTTESTTEST12345"
+c.post("/admin/social-comments/settings", data={"csrf": token(), "gemini_api_key": GK, "comment_mode": "approve", "gemini_model": "gemini-flash-latest", "comment_daily_limit": "5"})
+page_ = c.get("/admin/social-comments").get_data(as_text=True)
+assert GK not in page_ and "ends in 2345" in page_
+c.post("/admin/social-comments/sync", data={"csrf": token()})
+assert one("SELECT COUNT(*) n FROM social_comments")["n"] == 2  # the owner's own comment is ignored
+q_ = one("SELECT * FROM social_comments WHERE comment_id='cm1'")
+assert q_["status"] == "pending" and "IELTS" in q_["reply"] and q_["post_id"], dict(q_)
+assert one("SELECT status FROM social_comments WHERE comment_id='cm2'")["status"] == "skipped"
+sent_prompt = GEMINI_CALLS[0]["contents"][0]["parts"][0]["text"]
+assert "ali" not in sent_prompt and "Title:" in sent_prompt  # the commenter's name is not sent, the listing is
+assert not any(x[0] == "comment-reply" for x in CALLS)  # approve mode: nothing is posted yet
+c.post("/admin/social-comments/%d/send" % q_["id"], data={"csrf": token(), "reply": "Please check the official link."})
+rep_ = [x for x in CALLS if x[0] == "comment-reply"]
+assert rep_ and rep_[0][1]["commentId"] == "cm1" and rep_[0][1]["accountId"] == "k1-facebook" and one("SELECT status FROM social_comments WHERE id=?", q_["id"])["status"] == "replied"
+c.post("/admin/social-comments/sync", data={"csrf": token()})  # nothing new: no duplicates
+assert one("SELECT COUNT(*) n FROM social_comments")["n"] == 2
+# automatic mode answers a confident question by itself
+c.post("/admin/social-comments/settings", data={"csrf": token(), "comment_mode": "auto", "comment_daily_limit": "5"})
+_c = A.connect(); _c.execute("DELETE FROM social_comments WHERE comment_id='cm1'"); _c.commit(); _c.close()
+c.post("/admin/social-comments/sync", data={"csrf": token()})
+assert one("SELECT status FROM social_comments WHERE comment_id='cm1'")["status"] == "replied"
+# the daily limit stops Gemini
+with A.app.app_context():
+    con_ = A.db(); A.set_setting(con_, "comment_daily_limit", "1"); con_.commit()
+    assert SC.day_budget_left(con_) <= 0
+# cron runs it too, and Off means nothing happens
+c.post("/admin/social-comments/settings", data={"csrf": token(), "comment_mode": "off"})
+n_ = len(GEMINI_CALLS); _c = A.connect(); _c.execute("DELETE FROM social_comments"); _c.commit(); _c.close()
+assert c.get("/api/cron/queue", headers={"Authorization": "Bearer cron-test-secret"}).status_code == 200 and len(GEMINI_CALLS) == n_
 
 server.shutdown()
 

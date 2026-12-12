@@ -110,6 +110,12 @@ CREATE TABLE IF NOT EXISTS visits(
 CREATE INDEX IF NOT EXISTS visits_day_idx ON visits(day, kind);
 CREATE TABLE IF NOT EXISTS sounds(
   id {PK}, name TEXT NOT NULL, data {BLOB} NOT NULL, seconds REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS social_comments(
+  id {PK}, key_id INTEGER NOT NULL, account_id TEXT NOT NULL, platform TEXT NOT NULL, zpost_id TEXT NOT NULL,
+  comment_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', message TEXT NOT NULL, created TEXT NOT NULL DEFAULT '',
+  post_title TEXT NOT NULL DEFAULT '', post_id INTEGER NOT NULL DEFAULT 0, caption TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', reply TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT '', UNIQUE(account_id, comment_id));
 CREATE TABLE IF NOT EXISTS video_deliveries(
   post_id INTEGER NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
   zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
@@ -178,7 +184,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries"):
+    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "social_comments"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
@@ -929,6 +935,10 @@ def cron_queue():
         analytics.purge(db())
     except Exception:
         app.logger.exception("Could not clean old visitor statistics")
+    try:  # answer new social comments (only when a Gemini key is saved and the mode is not Off)
+        socialcomments.run_cron(db())
+    except Exception:
+        app.logger.exception("Could not process social comments")
     return jsonify(published=published)
 
 
@@ -1388,6 +1398,8 @@ import connector  # noqa: E402  (Gemini / MCP connector; adds its own routes)
 connector.init(sys.modules[__name__])
 import analytics  # noqa: E402  (visitor statistics + admin Analytics page; adds its own routes)
 analytics.init(sys.modules[__name__])
+import socialcomments  # noqa: E402  (AI replies to social comments; adds its own admin page)
+socialcomments.init(sys.modules[__name__])
 import storage  # noqa: E402  (database usage page; adds its own admin page)
 storage.init(sys.modules[__name__])
 import video  # noqa: E402  (reel-style video: image + sound; adds its own admin page)

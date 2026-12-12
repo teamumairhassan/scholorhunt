@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Social comments - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Social comments</h2>
+  <p class="hint">Reads the comments on your Facebook, Instagram, YouTube and other posts (through Zernio). Gemini drafts an answer using only the scholarship or job text on your site. Spam and abuse get no reply. Your key is stored on the server and never shown again.</p>
+  <p><b>{{ counts.get('pending', 0) }}</b> waiting for you · <b>{{ counts.get('replied', 0) }}</b> answered · <b>{{ counts.get('new', 0) }}</b> not drafted yet · Gemini answers left today: <b>{{ left }}</b></p>
+  <form method="post" action="{{ url_for('social_comments_sync') }}" class="a-clear">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn">Check for new comments now</button>
+    <small>This also runs automatically about every 15 minutes when the mode below is not Off.</small>
+  </form>
+</div>
+<div class="panel">
+  <h2>Settings</h2>
+  <form method="post" action="{{ url_for('social_comments_save') }}" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Gemini API key {% if has_key %}<small>saved (ends in {{ key_tail }}). Type a new one to replace it.</small>{% else %}<small>create one for free in Google AI Studio</small>{% endif %}
+      <input type="password" name="gemini_api_key" autocomplete="off" placeholder="{{ 'Key saved' if has_key else 'Paste your key' }}"></label>
+    {% if has_key %}<label class="chk"><input type="checkbox" name="remove_key" value="1"> Remove the saved key</label>{% endif %}
+    <label>What should happen with comments?
+      <select name="comment_mode">{% for k, v in modes.items() %}<option value="{{ k }}" {{ 'selected' if k == mode }}>{{ v }}</option>{% endfor %}</select></label>
+    <label>Gemini model <input name="gemini_model" value="{{ model }}"></label>
+    <label>Most Gemini answers per day <input type="number" name="comment_daily_limit" value="{{ limit }}" min="1" max="1000"></label>
+    <p class="hint">Automatic mode only replies to clear questions and thanks that Gemini is sure about. Everything else waits here for you. On Google's free Gemini tier, the comment text may be used by Google to improve its products, so the commenter's name is never sent.</p>
+    <button class="btn">Save</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Waiting for you</h2>
+  {% for c in pending %}
+  <div class="c-admin" style="display:block">
+    <div class="info"><b>{{ c.platform|capitalize }}</b> · {{ c.post_title }} <span class="hint">· {{ c.author }} · {{ c.created }}</span><br>
+      <i>{{ c.message }}</i>
+      {% if c.detail %}<br><small class="hint">{{ c.detail }}</small>{% endif %}</div>
+    <form method="post" action="{{ url_for('social_comment_action', cid=c.id, action='send') }}" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <textarea name="reply" rows="3" placeholder="{{ 'Write a reply' if not c.reply }}">{{ c.reply }}</textarea>
+      <div><button class="mini">Send reply</button></div>
+    </form>
+    <form method="post" action="{{ url_for('social_comment_action', cid=c.id, action='redraft') }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">New draft</button></form>
+    <form method="post" action="{{ url_for('social_comment_action', cid=c.id, action='skip') }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Skip</button></form>
+  </div>
+  {% else %}<p class="empty">Nothing is waiting.</p>{% endfor %}
+</div>
+<div class="panel">
+  <h2>Recently handled</h2>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Platform</th><th>Comment</th><th>Our reply</th><th>Result</th></tr>
+    {% for c in done %}<tr><td>{{ c.platform }}</td><td>{{ c.message[:120] }}</td><td>{{ c.reply[:160] }}</td><td>{{ 'Answered' if c.status == 'replied' else (c.detail or 'Skipped') }}</td></tr>
+    {% else %}<tr><td colspan="4">Nothing yet.</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endblock %}
