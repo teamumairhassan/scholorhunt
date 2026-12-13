@@ -97,6 +97,40 @@ def build(post, categories, base_url, to_email, secret, style="plain"):
     return subject, body, text, unsub
 
 
+def send_comment_reply(base_url, to_email, name, post, comment, reply, reply_to=None):
+    """Email the answer to someone's website comment. The only link in it is the post on our own website."""
+    e = html.escape
+    post_url = f"{base_url}/post/{post['slug']}"
+    logo, avatar = f"{base_url}/static/logo-header.png", f"{base_url}/static/author.jpg"
+    first = (name or "").strip().split(" ")[0] or "there"
+    font = "font-family:Arial,Helvetica,sans-serif;color:#1e1e1e;"
+    btn = "display:inline-block;background:#1d4ed8;color:#ffffff;font-size:16px;line-height:20px;text-decoration:none;padding:14px 26px;border-radius:2px;"
+    quote_text = e(comment[:400] + ("..." if len(comment) > 400 else "")).replace("\n", "<br>")
+    body = f"""<!doctype html>
+<html><body style="margin:0;padding:0;background:#ffffff;{font}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;{font}">
+<tr><td style="padding:0 0 22px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td style="padding-right:18px;"><a href="{e(base_url)}/"><img src="{e(logo)}" alt="ScholarHunt" height="56" style="display:block;height:56px;width:auto;border:0;"></a></td>
+<td style="font-size:17px;font-weight:bold;"><a href="{e(base_url)}/" style="color:#1e1e1e;text-decoration:none;">ScholarHunt</a></td></tr></table></td></tr>
+<tr><td style="padding:0 0 16px;font-size:24px;line-height:30px;font-weight:bold;">Our reply to your comment</td></tr>
+<tr><td style="padding:0 0 18px;font-size:16px;line-height:25px;">Hi {e(first)},<br><br>Thank you for your comment on <a href="{e(post_url)}" style="color:#1d4ed8;">{e(post['title'])}</a>.</td></tr>
+<tr><td style="padding:0 0 20px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-left:4px solid #d0d5dd;padding:6px 14px;font-size:15px;line-height:23px;color:#555555;">{quote_text}</td></tr></table></td></tr>
+<tr><td style="padding:0 0 30px;font-size:17px;line-height:27px;">{e(reply).replace(chr(10), '<br>')}</td></tr>
+<tr><td style="padding:0 0 30px;"><a href="{e(post_url)}" style="{btn}">Read the full post</a></td></tr>
+<tr><td style="padding:0 0 22px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e3e3e3;"><tr>
+<td width="76" valign="top" style="padding:18px 14px 0 0;"><img src="{e(avatar)}" alt="Engr. Umair Hassan" width="64" height="64" style="display:block;width:64px;height:64px;border-radius:50%;border:0;"></td>
+<td valign="top" style="padding-top:18px;font-size:14px;line-height:22px;color:#444444;"><b style="color:#1e1e1e;">Engr. Umair Hassan</b><br>Founder of ScholarHunt. Reply to this email if you have another question.</td></tr></table></td></tr>
+<tr><td style="font-size:12px;line-height:18px;color:#888888;">You get this because you left a comment on ScholarHunt.</td></tr>
+</table></td></tr></table></body></html>"""
+    text = (f"Hi {first},\n\nThank you for your comment on {post['title']}.\n\nYour comment:\n{comment[:400]}\n\n"
+            f"Our reply:\n{reply}\n\nRead the full post: {post_url}\n\nEngr. Umair Hassan\nFounder of ScholarHunt\n")
+    item = {"from": sender(), "to": [to_email], "subject": f"Re: your comment on {post['title']}"[:200], "text": text, "html": body}
+    if reply_to:
+        item["reply_to"] = reply_to
+    _post("/emails", item)
+
+
 def build_confirm(base_url, to_email, secret, style="plain"):
     """The 'please confirm your subscription' mail. Returns (subject, html, text)."""
     e = html.escape

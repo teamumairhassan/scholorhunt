@@ -513,3 +513,47 @@ def init(app_module):
         else:
             A.abort(404)
         return redirect(url_for("social_comments"))
+
+
+# ---- comments written on the website: answered by email ----
+MAX_AUTO_REPLIES_PER_ADDRESS = 2   # per 24 hours, so nobody can use the comment form to flood a stranger's inbox
+
+
+def reply_to_website_comment(con, cid):
+    """Answer a new website comment by email (Gemini, same rules as social comments). Never raises.
+    Returns a short note; the reply is also saved under the comment. Only when Gemini replies are on (Automatic)."""
+    try:
+        if not ready(con) or mode(con) != "auto" or day_budget_left(con) <= 0:
+            return "off"
+        import mailer
+        base = A.public_base(con)
+        row = con.execute("SELECT * FROM comments WHERE id=?", (cid,)).fetchone()
+        if not row or row["reply"] or not mailer.api_key() or not base:
+            return "skipped"
+        since = (A.now_utc() - timedelta(hours=24)).isoformat()
+        if con.execute("SELECT COUNT(*) n FROM comments WHERE email=? AND reply<>'' AND replied_at>=?",
+                       (row["email"], since)).fetchone()["n"] >= MAX_AUTO_REPLIES_PER_ADDRESS:
+            return "limit"
+        post = con.execute("SELECT * FROM posts WHERE id=?", (row["post_id"],)).fetchone()
+        if not post:
+            return "skipped"
+        text, links = listing_text(con, post, "")
+        cat, reply, confident = ask_gemini(con, row["body"], text, links, 15)
+        A.set_setting(con, "gemini_count", str(int(setting(con, "gemini_count", "0") or 0) + 1))
+        con.commit()
+        if cat in ("spam", "abuse") or not reply:
+            return "no reply needed"
+        allowed = set(links)
+        if any(u.rstrip(".,)") not in allowed for u in re.findall(r"https?://\S+", reply)) or not confident or cat == "other":
+            reply = fallback_reply(links)
+        mailer.send_comment_reply(base, row["email"], row["name"], post, row["body"], reply, A.get_setting(con, "contact_email") or None)
+        con.execute("UPDATE comments SET reply=?, replied_at=? WHERE id=?", (reply, A.now_utc().isoformat(), cid))
+        con.commit()
+        return "replied"
+    except Exception:
+        A.app.logger.exception("Could not answer the website comment by email")
+        try:
+            con.rollback()
+        except Exception:
+            pass
+        return "failed"

@@ -507,11 +507,13 @@ def post_comment(slug):
     if len(body) > 3000 or len(name) > 100 or len(email) > 200 or len(site) > 200:
         flash("Your comment is too long.")
         return redirect(back)
-    con.execute("INSERT INTO comments(post_id, name, email, website, body, created_at) VALUES(?,?,?,?,?,?)",
-                (post["id"], name, email, site, body, now_utc().isoformat()))
+    new_id = con.execute("INSERT INTO comments(post_id, name, email, website, body, created_at) VALUES(?,?,?,?,?,?) RETURNING id",
+                         (post["id"], name, email, site, body, now_utc().isoformat())).fetchone()["id"]
     con.commit()
     if f.get("notify"):
         add_subscriber(con, email)
+    if post["status"] == "published":  # Gemini answers by email to the address the visitor gave (when replies are on)
+        socialcomments.reply_to_website_comment(con, new_id)
     flash("Thank you, your comment is posted.")
     return redirect(back)
 
@@ -1132,7 +1134,18 @@ def comment_reply(cid):
     db().execute("UPDATE comments SET reply=?, replied_at=? WHERE id=?",
                  (reply, now_utc().isoformat() if reply else None, cid))
     db().commit()
-    flash("Reply saved. It now shows under the comment." if reply else "Reply removed.")
+    note = ""
+    if reply:  # the person also gets the reply by email
+        try:
+            c = db().execute("SELECT c.*, p.title, p.slug FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.id=?", (cid,)).fetchone()
+            base = public_base(db())
+            if c and base and mailer.api_key():
+                mailer.send_comment_reply(base, c["email"], c["name"], c, c["body"], reply, get_setting(db(), "contact_email") or None)
+                note = " It was also emailed to the commenter."
+        except Exception:
+            app.logger.exception("Could not email the comment reply")
+            note = " The email to the commenter could not be sent."
+    flash(("Reply saved. It now shows under the comment." + note) if reply else "Reply removed.")
     return redirect(url_for("comments_admin"))
 
 
