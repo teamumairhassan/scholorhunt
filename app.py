@@ -837,8 +837,8 @@ def email_subscribers(con, post_id, force=False):
 def publish(con, post_id):
     con.execute("UPDATE posts SET status='published', published_at=? WHERE id=?", (now_utc().isoformat(), post_id))
     con.commit()
+    mail = email_subscribers(con, post_id)  # first: subscribers hear about it at once, before the slower social posting
     message = post_to_social(con, post_id)
-    mail = email_subscribers(con, post_id)
     return f"{message} {mail}".strip()
 
 
@@ -888,6 +888,24 @@ def queue_decision(con, now):
                   "Every queued post was added today; posts go out from the next day on."), info
 
 
+def finish_pending_emails():
+    """A post of the last two days whose email run was cut short (many subscribers) gets the rest now. Never raises."""
+    try:
+        con = connect()
+        try:
+            if get_setting(con, "email_on_publish", "1") != "1" or not mailer.api_key():
+                return
+            since = (now_utc() - timedelta(days=2)).isoformat()
+            for r in con.execute("SELECT id FROM posts WHERE status='published' AND emailed_at IS NOT NULL AND published_at >= ? "
+                                 "AND slug NOT LIKE 'sample-%' AND EXISTS (SELECT 1 FROM subscribers s WHERE s.confirmed_at IS NOT NULL "
+                                 "AND s.email NOT IN (SELECT email FROM email_log WHERE post_id=posts.id)) ORDER BY id LIMIT 1", (since,)).fetchall():
+                email_subscribers(con, r["id"], force=True)
+        finally:
+            con.close()
+    except Exception:
+        app.logger.exception("Finishing the subscriber emails failed")
+
+
 def run_due_queue(now=None):
     """Publish one queued post for each publishing slot of the German day that has arrived.
 
@@ -896,6 +914,7 @@ def run_due_queue(now=None):
     one post goes out per call, and if slots were missed they are caught up with a gap between posts.
     """
     now = (now or now_utc()).astimezone(BERLIN)
+    finish_pending_emails()
     con = connect()
     try:
         con.lock()  # prevents two processes taking the same item
@@ -909,8 +928,8 @@ def run_due_queue(now=None):
         set_setting(con, "queue_last", stamp)
         con.execute("UPDATE posts SET status='published', published_at=? WHERE id=?", (stamp, row["id"]))
         con.commit()
+        mail = email_subscribers(con, row["id"])  # first: subscribers hear about it at once
         message = post_to_social(con, row["id"])
-        mail = email_subscribers(con, row["id"])
         app.logger.warning("Queue: post %s. %s %s", row["id"], message, mail)
         return row["id"]
     finally:
