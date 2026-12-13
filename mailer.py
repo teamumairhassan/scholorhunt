@@ -51,22 +51,12 @@ def excerpt(content_html, limit=300):
 
 
 def build(post, categories, base_url, to_email, secret, style="plain"):
-    """Return (subject, html, text, unsubscribe_url) for one recipient.
-
-    Deliberately plain, like a short personal note: no images, no buttons, few links. Gmail files mail that
-    looks like an advertisement under Promotions; mail that looks like a note from a person stays in Primary.
-    """
+    """Return (subject, html, text, unsubscribe_url) for one recipient: always the illustrated newsletter
+    (logo, title, byline with the founder's photo, thumbnail, excerpt, Read More / Comment buttons, founder box)."""
     e = html.escape
     post_url = f"{base_url}/post/{post['slug']}"
     unsub = f"{base_url}/unsubscribe?e={quote(to_email)}&t={unsubscribe_token(secret, to_email)}"
     summary = excerpt(post["content_html"], 300)
-    if style != "rich":  # plain text only: no HTML, no image, no unsubscribe header: reads like a personal mail
-        text = (f"Hi,\n\nNew on ScholarHunt: {post['title']}\n\n{summary}\n\n"
-                f"Details and how to apply:\n{post_url}\n\n"
-                f"Reply to this email if you have any question.\n\nUmair\nScholarHunt\n\n"
-                f"P.S. If this landed in Promotions, please move it to Primary so you do not miss the next one.\n\n"
-                f"--\nTo stop these emails: {unsub}\n")
-        return post["title"], None, text, unsub
     image = f"{base_url}/media/{quote(post['thumb'])}"
     logo = f"{base_url}/static/logo-header.png"
     avatar = f"{base_url}/static/author.jpg"
@@ -93,6 +83,10 @@ def build(post, categories, base_url, to_email, secret, style="plain"):
 <tr><td style="padding:0 0 22px;"><a href="{e(post_url)}"><img src="{e(image)}" alt="{e(title)}" width="528" style="display:block;width:100%;max-width:528px;height:auto;border:0;"></a></td></tr>
 <tr><td style="padding:0 0 34px;font-size:17px;line-height:28px;">{e(summary)}</td></tr>
 <tr><td style="padding:0 0 34px;"><a href="{e(post_url)}" style="{btn}">Read More</a>&nbsp;&nbsp;<a href="{e(post_url)}#comments" style="{btn}">Comment</a></td></tr>
+<tr><td style="padding:0 0 26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e3e3e3;"><tr>
+<td width="76" valign="top" style="padding:18px 14px 0 0;"><img src="{e(avatar)}" alt="Engr. Umair Hassan" width="64" height="64" style="display:block;width:64px;height:64px;border-radius:50%;border:0;"></td>
+<td valign="top" style="padding-top:18px;font-size:14px;line-height:22px;color:#444444;"><b style="color:#1e1e1e;">Engr. Umair Hassan</b><br>Founder of ScholarHunt. We share scholarships, fellowships, internships and jobs from around the world to help students study and grow internationally.</td>
+</tr></table></td></tr>
 <tr><td style="padding:0 0 10px;font-size:14px;line-height:22px;color:#555555;">You can also reply to this email to leave a comment.</td></tr>
 <tr><td style="font-size:12px;line-height:18px;color:#888888;">You get this because you subscribed on ScholarHunt. <a href="{e(unsub)}" style="color:#888888;">Unsubscribe</a></td></tr>
 </table></td></tr></table></body></html>"""
