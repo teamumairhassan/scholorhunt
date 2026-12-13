@@ -401,7 +401,7 @@ def t_overview(a):
             "0. The user keeps ready-made pictures in the image library. If image_library.pairs_ready > 0, call next_library_pairs, "
             "write each post about the scholarship named in the pair's label, and pass its thumb_image_id and social_image_id to create_post "
             "(they are ticked as used, so the next call offers the next pair).",
-            "1. Before writing about an opportunity call check_duplicate (or list_posts with query).",
+            "1. First call list_posted and pick an opportunity that is not in it, then call check_duplicate (or list_posts with query) before writing.",
             "2. Write the article as clean HTML: <h2> headings, <p>, <ul><li>. Cover who can apply, benefits, eligibility, "
             "documents, how to apply and the deadline. Do not invent facts; use only what the official source says.",
             "3. Without library pictures call create_post with a FULL 'card' (best: heading, facts, deadline, intro, key_details, benefits, fields, "
@@ -431,6 +431,20 @@ def t_list(a):
     rows = con.execute(sql, (*args, limit, offset)).fetchall()
     total = con.execute(f"SELECT COUNT(*) n FROM posts WHERE {' AND '.join(where)}", args).fetchone()["n"]
     return {"total_matching": total, "returned": len(rows), "offset": offset, "posts": [brief(r) for r in rows]}
+
+
+def t_posted(a):
+    """Compact list of everything already on the site (title, category, date) so Gemini can skip repeats."""
+    con = A.db()
+    where, args = ["slug NOT LIKE 'sample-%'"], []
+    if a.get("category"):
+        where.append("category=?")
+        args.append(label_to_slug(a["category"]))
+    rows = con.execute(f"SELECT title, category, status, COALESCE(published_at, created_at) d FROM posts WHERE {' AND '.join(where)} "
+                       "ORDER BY id DESC LIMIT ?", (*args, max(1, min(int(a.get("limit") or 300), 1000)))).fetchall()
+    return {"count": len(rows), "already_posted": [f"{r['title']} | {r['category']} | {r['status']} | {str(r['d'])[:10]}" for r in rows],
+            "advice": "If the opportunity (same program, same round/year) is in this list, do NOT write about it again: pick another. "
+                      "Still call check_duplicate before create_post."}
 
 
 def t_check(a):
@@ -701,6 +715,9 @@ TOOLS = [
      obj({"status": {"type": "string", "enum": ["all", "queued", "published"]}, "category": {"type": "string"},
           "query": {"type": "string", "description": "Words that appear in the title."},
           "limit": {"type": "integer"}, "offset": {"type": "integer"}}), t_list),
+    ("list_posted", "FIRST STEP when looking for a new scholarship or job: one short line per post already on the site or in the queue "
+     "(title | category | status | date). Choose something that is NOT in this list.",
+     obj({"category": {"type": "string"}, "limit": {"type": "integer", "description": "Default 300, max 1000."}}), t_posted),
     ("check_duplicate", "ALWAYS call this before creating a post. Finds posts about the same opportunity by title or by the official/apply link.",
      obj({"title": {"type": "string"}, "official_url": {"type": "string"}, "apply_url": {"type": "string"}}), t_check),
     ("next_library_pairs", "Shows the next unused picture pairs (thumbnail + social picture) the user uploaded to the image library, "
@@ -761,7 +778,7 @@ def call_tool(name, args):
 # ------------------------------------------------------------------ MCP + JSON API
 
 INSTRUCTIONS = ("ScholarHunt is a scholarship website. You can read, write, queue and publish posts like the admin. "
-                "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Always call check_duplicate before create_post. Never invent deadlines or eligibility: "
+                "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Before choosing a new scholarship or job call list_posted and skip anything already there; always call check_duplicate before create_post. Never invent deadlines or eligibility: "
                 "use the official source. Use action 'queue' unless the user asks to publish right now.")
 
 

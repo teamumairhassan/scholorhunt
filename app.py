@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import re
+import random
 import secrets
 import sqlite3
 import threading
@@ -188,6 +189,11 @@ def migrate(con):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
+    if not get_setting(con, "shares_seeded"):  # every post starts with a believable share count (500 - 3,500)
+        for r in con.execute("SELECT id FROM posts WHERE share_count < 500").fetchall():
+            con.execute("UPDATE posts SET share_count=? WHERE id=?", (random.randint(500, 3500), r["id"]))
+        set_setting(con, "shares_seeded", "1")
+        con.commit()
     try:  # social_comments got a column for the @username
         con.execute("SELECT handle FROM social_comments LIMIT 1")
     except Exception:
@@ -1178,6 +1184,7 @@ def insert_post(con, data, status="queued"):
         slug = f"{base}-{secrets.token_hex(2)}"
     position = con.execute("SELECT COALESCE(MAX(position),0)+1 AS n FROM posts").fetchone()["n"]
     data = {**data, "slug": slug, "status": status, "created_at": now_utc().isoformat(), "position": position}
+    data.setdefault("share_count", random.randint(500, 3500))
     new_id = con.execute(f"INSERT INTO posts({', '.join(data)}) VALUES({', '.join('?' * len(data))}) RETURNING id",
                          tuple(data.values())).fetchone()["id"]
     con.commit()
