@@ -241,7 +241,7 @@ def gemini_image(prompt, con):
 
 def site_name(con):
     host = urlparse(A.get_setting(con, "public_url") or "").netloc
-    return ("www." + host.removeprefix("www.")) if host else "ScholarHunt"
+    return ("www." + host.removeprefix("www.")) if host else D.SITE_ADDRESS
 
 
 def _template_for(con, layout, card):

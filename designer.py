@@ -119,6 +119,14 @@ def _lines(value, count, limit):
     return [t for t in (_text(x, limit) for x in (value if isinstance(value, list) else [])) if t][:count]
 
 
+SITE_ADDRESS = "www.scholarhunt.site"
+
+
+def _site_address(url):
+    """The website line on a picture: the bare brand name 'ScholarHunt' becomes the real address."""
+    return SITE_ADDRESS if (url or "").strip().lower() == "scholarhunt" else url
+
+
 def clean_spec(raw):
     """The scholarship details every design is made from. Accepts the Gemini 'card' too (heading, facts, deadline ...)."""
     raw = raw if isinstance(raw, dict) else {}
@@ -141,7 +149,7 @@ def clean_spec(raw):
         "benefits": _lines(raw.get("benefits"), 6, 120),
         "fields": _lines(raw.get("fields"), 12, 60),
         "deadline": _text(raw.get("deadline"), 80),
-        "url": _text(raw.get("url"), 80),
+        "url": _site_address(_text(raw.get("url"), 80)),
         "key_details_title": _text(raw.get("key_details_title"), 30) or "Key Details:",
         "benefits_title": _text(raw.get("benefits_title"), 30) or "Benefits:",
         "fields_title": _text(raw.get("fields_title"), 30) or "Fields:",
@@ -352,7 +360,7 @@ def scene_thumb(spec, th):
         gap = 70.0
         x = cx - (sum(p[1] for p in parts) + gap * (len(parts) - 1)) / 2
         for src, w, h in parts:
-            items.append(_img(src, x, head_top + (band - h) / 2, w, h))
+            items.append(_img(src, x, head_top + (band - h) / 2, w, h, border=None if src[0] == "logo" else "#B8BEC9"))
             items[-1]["g"] = "logo" if src[0] == "logo" else "image"
             x += w + gap
         head_bottom = head_top + band

@@ -35,7 +35,7 @@ footer a{color:#fff}footer a.home{color:var(--gold)}
 .count{display:flex;flex-direction:column;align-items:center;font-size:0.6875rem;color:var(--grey);line-height:1.1;padding:0 0.375rem}.count b{font-size:1.125rem;font-weight:400}
 .s{color:#fff;border:0;border-radius:0.25rem;padding:0.375rem 1.125rem;font-family:inherit;font-weight:600;font-size:0.8125rem;line-height:1.25rem;cursor:pointer}
 .fb{background:#4267b2}.wa{background:#25d366}.tg{background:#0088cc}.in{background:#0077b5}.x{background:#000}.more{background:#95d03a}
-.content{font-size:1.0625rem;line-height:1.9;overflow-wrap:anywhere}
+.content{font-size:1.1875rem;line-height:1.85;overflow-wrap:anywhere}
 .content h1,.content h2{font-size:1.625rem;line-height:1.35;margin:1.1em 0 .4em}.content h3{font-size:1.3125rem;margin:1em 0 .4em}
 .content table{border-collapse:collapse;display:block;overflow-x:auto}.content td,.content th{border:1px solid var(--line);padding:0.375rem 0.625rem}
 aside h3{font-size:1.3125rem;margin:0 0 1.25rem}aside ul{list-style:none;padding:0}aside li{margin-bottom:0.875rem;line-height:2}aside li a{color:var(--ink)}
@@ -113,7 +113,7 @@ body{overflow-x:hidden}
   .nav-admin{display:block;color:var(--gold)}
   .card h2{font-size:1.05rem;margin-top:.8rem}
   .article h1{font-size:1.75rem}
-  .content{font-size:1rem;line-height:1.75}
+  .content{font-size:1.0625rem;line-height:1.75}
   .content h1,.content h2{font-size:1.4rem}
   .content h3{font-size:1.2rem}
   .shares{gap:.4rem}
@@ -233,7 +233,7 @@ aside li a:hover,aside li a:focus-visible{transform:scale(1.06);color:var(--blue
 .related h2::after{display:none}
 .related-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.5rem}
 .related .thumb{display:block;overflow:hidden;border-radius:.2rem;margin-bottom:.5rem}
-.related .thumb img{width:100%;aspect-ratio:318/190;object-fit:cover;display:block;transition:transform .2s}
+.related .thumb img{width:100%;aspect-ratio:318/190;object-fit:contain;display:block;transition:transform .2s}
 .related .thumb:hover img{transform:scale(1.05)}
 .related .rt{display:block;color:var(--blue);text-decoration:underline;line-height:1.45;font-size:1.05rem}
 .related .rt:hover{color:var(--gold)}
@@ -301,7 +301,7 @@ form.inline{display:inline-block;margin:.5rem .5rem 0 0}.row-actions{display:fle
 @font-face{font-family:'SH Inter';src:url(fonts/Inter-Regular.woff2) format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:'SH Inter';src:url(fonts/Inter-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 svg.dz{display:block;width:100%;height:auto}
-.card svg.dz{aspect-ratio:318/170}.related .thumb svg.dz{aspect-ratio:318/190;transition:transform .2s}.related .thumb:hover svg.dz{transform:scale(1.05)}
+.card svg.dz{aspect-ratio:318/170}.related .thumb svg.dz{transition:transform .2s}.related .thumb:hover svg.dz{transform:scale(1.05)}
 .hero-svg{overflow:hidden}.hero-svg svg.dz{border-radius:.25rem}
 .card a:has(svg.dz){display:block;overflow:hidden;border-radius:.25rem}
 .card:hover svg.dz,.card a:focus-visible svg.dz{transform:scale(1.06);box-shadow:0 8px 18px #0003;filter:brightness(1.05)}
