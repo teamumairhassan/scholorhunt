@@ -14,6 +14,7 @@ Sign-in: either the connector key (Authorization: Bearer shc_...) or an OAuth to
 Tokens are signed with the site secret, so nothing but the key hash is stored.
 """
 import base64
+from datetime import timedelta
 import difflib
 import hashlib
 import hmac
@@ -383,6 +384,25 @@ def lib_json(r):
 
 # ------------------------------------------------------------------ tools
 
+CAPTION_TEMPLATE = """🎓 UM Postdoctoral Research Fellowship
+🏛️ Universiti Malaya | 📍 Kuala Lumpur, Malaysia 🇲🇾
+💎 What You Get
+      ▪️ 💰 RM8,000 monthly salary
+      ▪️ 🏥 Medical allowance + paid leave
+      ▪️ ⏳ Extendable up to 3 years
+🔑 Key Details
+     ▪️ 🏛️ Host University: Universiti Malaya
+     ▪️ 🌏 Host Country: Malaysia (Kuala Lumpur)
+     ▪️ 🎓 Degree Level: Postdoctoral
+     ▪️ 💵 Funding Type: Salaried Fellowship
+     ▪️ 🌍 Open to All Nationalities: Yes
+     ▪️ 🆓 Application Fee: None
+📅 Deadline: Open all year
+🔗More Details👇🏻
+{link}
+Apply Fast
+#UMPostdoctoralResearchFellowship #UniversitiMalaya #PostdoctoralFellowship2026 #PostdocMalaysia #KualaLumpur #FundedPostdoc"""
+
 def t_overview(a):
     con = A.db()
     counts = {r["category"]: r["n"] for r in con.execute(
@@ -401,9 +421,19 @@ def t_overview(a):
             "0. The user keeps ready-made pictures in the image library. If image_library.pairs_ready > 0, call next_library_pairs, "
             "write each post about the scholarship named in the pair's label, and pass its thumb_image_id and social_image_id to create_post "
             "(they are ticked as used, so the next call offers the next pair).",
-            "1. First call list_posted and pick an opportunity that is not in it, then call check_duplicate (or list_posts with query) before writing.",
-            "2. Write the article as clean HTML: <h2> headings, <p>, <ul><li>. Cover who can apply, benefits, eligibility, "
-            "documents, how to apply and the deadline. Do not invent facts; use only what the official source says.",
+            "1. First call list_posted (for jobs also list_posted with category jobs and hours 24) and pick an opportunity that is not in it, "
+            "then call check_duplicate (or list_posts with query) before writing. Target the WHOLE WORLD (every continent, not a few countries) and "
+            "ALL categories; choose a country, field and category that the lists show are under-represented. For jobs pick a different country and "
+            "field from the jobs of the last 24 hours. When the user says 'post 2 scholarships and 1 job', make exactly that many posts, "
+            "each one a different opportunity.",
+            "2. DEEP RESEARCH FIRST: open the official page of the opportunity and confirm every fact (organisation, who may apply, funding, "
+            "deadline, fees, documents, how to apply, links) from the official source, ideally a second source too. Never guess or copy from "
+            "aggregator sites; if a fact cannot be confirmed write 'Check the official website'. Wrong information misleads students, so stop and "
+            "skip the opportunity if it is closed, expired or not real. Then write the article as clean HTML: <h2> headings, <p>, <ul><li>, "
+            "AT LEAST 400 WORDS (overview, who can apply, benefits, eligibility, documents, step-by-step how to apply, deadline, tips).",
+            "2b. Social caption (social_text) in EXACTLY this layout (plain text, one item per line, emoji as shown; {link} is replaced by the post's "
+            "address on OUR website, never put the official or apply link here, people must come to ScholarHunt first; hashtags are plain #Words):\n"
+            + CAPTION_TEMPLATE + "\nFor jobs use the same layout with 💼 title, 🏢 company | 📍 location, 💎 What You Get (salary, benefits) and 🔑 Key Details (job type, experience, deadline).",
             "3. Without library pictures call create_post with a FULL 'card' (best: heading, facts, deadline, intro, key_details, benefits, fields, "
             "country_code - the site designs the thumbnail and the social picture from it), the two links (official_url, apply_url) and action 'queue'. "
             "Use action 'now' only when the user asks to publish immediately.",
@@ -440,11 +470,20 @@ def t_posted(a):
     if a.get("category"):
         where.append("category=?")
         args.append(label_to_slug(a["category"]))
+    if a.get("hours"):
+        cutoff = (A.now_utc() - timedelta(hours=max(1, min(int(a["hours"]), 24 * 90)))).isoformat()
+        where.append("created_at >= ?")
+        args.append(cutoff)
     rows = con.execute(f"SELECT title, category, status, COALESCE(published_at, created_at) d FROM posts WHERE {' AND '.join(where)} "
                        "ORDER BY id DESC LIMIT ?", (*args, max(1, min(int(a.get("limit") or 300), 1000)))).fetchall()
+    week = (A.now_utc() - timedelta(days=7)).isoformat()
+    mix = {r["category"]: r["n"] for r in con.execute(
+        "SELECT category, COUNT(*) n FROM posts WHERE slug NOT LIKE 'sample-%' AND created_at >= ? GROUP BY category", (week,))}
     return {"count": len(rows), "already_posted": [f"{r['title']} | {r['category']} | {r['status']} | {str(r['d'])[:10]}" for r in rows],
+            "posts_added_last_7_days_by_category": mix,
             "advice": "If the opportunity (same program, same round/year) is in this list, do NOT write about it again: pick another. "
-                      "Still call check_duplicate before create_post."}
+                      "Spread new posts over the whole world (every continent) and over all categories; prefer a category, country "
+                      "and field that is under-represented here. Still call check_duplicate before create_post."}
 
 
 def t_check(a):
@@ -491,6 +530,43 @@ def _social_default(title, content_html):
     return f"<p><strong>{escape(title)}</strong></p><p>" + escape(short).replace("\n", "<br>") + "</p>"
 
 
+_LABEL_EMOJI = (("provider", "🏛️"), ("organi", "🏛️"), ("host institution", "🏛️"), ("host country", "🌏"), ("country", "🌏"),
+                ("location", "📍"), ("degree", "🎓"), ("level", "🎓"), ("funding", "💵"), ("salary", "💰"), ("nationalit", "🌍"),
+                ("fee", "🆓"), ("duration", "⏳"), ("type", "📌"), ("company", "🏢"))
+
+
+def _flag(code):
+    code = (code or "").strip().upper()
+    return "".join(chr(0x1F1E6 + ord(c) - 65) for c in code) if re.fullmatch(r"[A-Z]{2}", code) else ""
+
+
+def _caption_from_card(title, card, category):
+    """Social caption in the site's template when Gemini gave a card but no social_text. {link} = the post on the website."""
+    card = card or {}
+    rows = [(str(x.get("label", "")).strip(), str(x.get("value", "")).strip()) for x in (card.get("key_details") or card.get("facts") or [])
+            if isinstance(x, dict) and x.get("value")]
+    org = card.get("company") or next((v for k, v in rows if re.search("provider|organi|institution|company", k, re.I)), "")
+    place = card.get("location") or card.get("country") or next((v for k, v in rows if re.search("country|location", k, re.I)), "")
+    head = [f"{'💼' if category == 'jobs' else '🎓'} {card.get('heading') or title}"]
+    who = " | ".join(x for x in (f"🏛️ {org}" if org else "", f"📍 {place} {_flag(card.get('country_code'))}".strip() if place else "") if x)
+    if who:
+        head.append(who)
+    out = head
+    if card.get("benefits"):
+        out += ["💎 What You Get"] + [f"      ▪️ ✅ {b}" for b in card["benefits"][:5]]
+    if rows:
+        out += ["🔑 Key Details"]
+        for k, v in rows[:7]:
+            emoji = next((e for key, e in _LABEL_EMOJI if key in k.lower()), "🔹")
+            out.append(f"     ▪️ {emoji} {k.rstrip(':')}: {v}")
+    if card.get("deadline"):
+        out.append(f"📅 Deadline: {card['deadline']}")
+    out += ["🔗More Details👇🏻", "{link}", "Apply Fast"]
+    tags = ["#" + re.sub(r"[^A-Za-z0-9]", "", w.title()) for w in re.findall(r"[A-Za-z0-9]+", title) if len(w) > 3 and not w.isdigit()][:6]
+    tags += ["#ScholarHunt"]
+    return "\n".join(out + [" ".join(dict.fromkeys(tags))])
+
+
 def t_create(a):
     con = A.db()
     title = " ".join((a.get("title") or "").split())[:200]
@@ -500,7 +576,12 @@ def t_create(a):
     content = A.richtext.sanitize(as_html(a.get("content_html") or a.get("content")))
     if not A.richtext.to_plain(content):
         raise ToolError("content_html is required (the article text).")
-    social = A.richtext.sanitize(as_html(a["social_text"])) if a.get("social_text") else A.richtext.sanitize(_social_default(title, content))
+    if a.get("social_text"):
+        social = A.richtext.sanitize(as_html(a["social_text"]))
+    elif isinstance(a.get("card"), dict) and a["card"]:
+        social = A.richtext.sanitize(as_html(_caption_from_card(title, a["card"], category)))
+    else:
+        social = A.richtext.sanitize(_social_default(title, content))
     official, apply_ = clean_url(a.get("official_url"), "official_url"), clean_url(a.get("apply_url"), "apply_url")
     action = (a.get("action") or "queue").lower()
     if action not in ("queue", "now"):
@@ -524,6 +605,10 @@ def t_create(a):
             "official_url": official, "apply_url": apply_, "design": design}
     new_id = A.insert_post(con, data)  # commits the post together with the reserved library pictures
     result = {"created": True, "id": new_id, "action": action}
+    words = len(A.richtext.to_plain(content, False).split())
+    if words < 400:
+        result["warning"] = (f"The article has only {words} words. Write at least 400 words (who can apply, benefits, eligibility, "
+                             "documents, how to apply, deadline, tips). Call update_post with a longer content_html now.")
     if lib:
         L.attach(con, lib_ids, new_id)
         con.commit()
@@ -717,7 +802,8 @@ TOOLS = [
           "limit": {"type": "integer"}, "offset": {"type": "integer"}}), t_list),
     ("list_posted", "FIRST STEP when looking for a new scholarship or job: one short line per post already on the site or in the queue "
      "(title | category | status | date). Choose something that is NOT in this list.",
-     obj({"category": {"type": "string"}, "limit": {"type": "integer", "description": "Default 300, max 1000."}}), t_posted),
+     obj({"category": {"type": "string"}, "hours": {"type": "integer", "description": "Only posts added in the last N hours (e.g. 24 for jobs)."},
+          "limit": {"type": "integer", "description": "Default 300, max 1000."}}), t_posted),
     ("check_duplicate", "ALWAYS call this before creating a post. Finds posts about the same opportunity by title or by the official/apply link.",
      obj({"title": {"type": "string"}, "official_url": {"type": "string"}, "apply_url": {"type": "string"}}), t_check),
     ("next_library_pairs", "Shows the next unused picture pairs (thumbnail + social picture) the user uploaded to the image library, "
@@ -778,7 +864,7 @@ def call_tool(name, args):
 # ------------------------------------------------------------------ MCP + JSON API
 
 INSTRUCTIONS = ("ScholarHunt is a scholarship website. You can read, write, queue and publish posts like the admin. "
-                "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Before choosing a new scholarship or job call list_posted and skip anything already there; always call check_duplicate before create_post. Never invent deadlines or eligibility: "
+                "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Before choosing a new scholarship or job call list_posted and skip anything already there; always call check_duplicate before create_post. Do deep research on the official source before every post, never invent deadlines or eligibility, write at least 400 words per article, use the caption layout from site_overview, target the whole world and all categories: "
                 "use the official source. Use action 'queue' unless the user asks to publish right now.")
 
 

@@ -39,7 +39,9 @@ Rules for the reply:
   check the official link. Never invent eligibility, funding, deadlines, salaries or promises of admission or hiring.
 - Reply in the language of the comment. Friendly, short (1-3 sentences, at most 300 characters), no hashtags, no emojis
   unless the comment uses them.
-- You may include only the official link or the ScholarHunt link given to you, and only when it helps.
+- When a link helps, give ONLY the ScholarHunt link you are given (the post on our website), so people read the full
+  details on our site first. Never write the official, apply or any other outside link, even if the person asks for it:
+  say the official link is inside the ScholarHunt post.
 - Do not ask for or repeat personal data (email, phone, passport, etc.).
 Classify the comment: question (asks something about the listing), thanks (praise or thanks), spam (ads, links,
 scams, unrelated promotion), abuse (insults, hate), other (anything else, for example a personal story or a very vague
@@ -145,7 +147,6 @@ def listing_text(con, post, caption):
     base = A.public_base(con)
     if base:
         links.append(f"{base}/post/{post['slug']}")
-    links += [u for u in (post["official_url"], post["apply_url"]) if u]
     body = richtext.to_plain(post["content_html"], False)
     return f"Title: {post['title']}\nCategory: {post['category']}\n{body}"[:LISTING_CHARS], links
 
@@ -230,7 +231,7 @@ def draft(con, row, timeout=25, wait_until=0):
 
 
 def fallback_reply(links):
-    link = f" Full details and the official link are here: {links[0]}" if links else " Please check the official link in the post."
+    link = f" Full details, requirements and the official link are in our post: {links[0]}" if links else " Please check the full details on ScholarHunt."
     return "Thanks for your comment!" + link
 
 

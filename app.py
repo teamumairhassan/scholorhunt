@@ -303,6 +303,18 @@ def admin_required(f):
     return inner
 
 
+def short_count(n):
+    """1234 -> '1.2k' (rounded down, so the number never looks bigger than it is)."""
+    n = int(n or 0)
+    if n < 1000:
+        return str(n)
+    t = n // 100 / 10
+    return (f"{t:.1f}".removesuffix(".0")) + "k"
+
+
+app.add_template_filter(short_count, "kcount")
+
+
 @app.template_filter("nicedate")
 def nicedate(iso):
     if not iso:

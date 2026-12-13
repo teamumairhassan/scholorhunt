@@ -83,12 +83,20 @@ def shorten(text, limit, link=""):
 
 
 def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False):
+    """A caption may hold {link}: the website address of the post goes there (and is not added again at the end).
+    Platforms with a short limit get the caption without it and the link at the end, as before."""
+    short_text = text.replace("{link}", "").rstrip()
+    if "{link}" in text:
+        text, link_tail = text.replace("{link}", link), ""
+    else:
+        link_tail = link
+    link, link_full = link_tail, link
     platforms = []
     for a in accounts:
         p = {"platform": a["platform"], "accountId": a["id"]}
         limit = LIMITS.get(a["platform"])
         if limit:
-            custom = shorten(text, limit, link)
+            custom = shorten(short_text, limit, link_full)
             full = f"{text}\n\n{link}" if link else text
             if custom != full:
                 p["customContent"] = custom
