@@ -823,7 +823,7 @@ def email_subscribers(con, post_id, force=False):
 
         sent, left, error = mailer.send_post(post, CATEGORIES, base, people, app.secret_key,
                                              get_setting(con, "contact_email") or None, done,
-                                             get_setting(con, "email_style", "plain"))
+                                             get_setting(con, "email_style", "rich"))
         if error:
             return f"Emailed {sent} subscriber(s), but then it stopped: {error}"
         if left:
@@ -1376,7 +1376,7 @@ def settings():
                 if not post:
                     raise ValueError("Publish a post first; the test email shows your newest post.")
                 mailer.send_one(post, CATEGORIES, base, to, app.secret_key, get_setting(con, "contact_email") or None,
-                                get_setting(con, "email_style", "plain"))
+                                get_setting(con, "email_style", "rich"))
                 flash(f"Test email sent to {to}. Check the inbox and the spam folder.")
             elif what == "password":
                 if not check_password_hash(get_setting(con, "password"), request.form.get("old", "")):
@@ -1398,7 +1398,7 @@ def settings():
                            public_url=get_setting(con, "public_url"),
                            contact_email=get_setting(con, "contact_email"),
                            email_on_publish=get_setting(con, "email_on_publish", "1") == "1",
-                           email_style=get_setting(con, "email_style", "plain"),
+                           email_style=get_setting(con, "email_style", "rich"),
                            mail_ready=bool(mailer.api_key()), mail_from=mailer.sender(),
                            tiktok_privacy=get_setting(con, "tiktok_privacy"),
                            socials=[(k, l, get_setting(con, "social_" + k) or SOCIAL_DEFAULTS[k]) for k, l, _, _ in SOCIALS],

@@ -584,7 +584,7 @@ assert "pending@example.com" not in [i["to"][0] for i in items]
 m = [i for i in items if i["to"] == ["a@example.com"]][0]
 assert m["from"] == "Umair from ScholarHunt <admin@scholarhunt.site>" and m["to"] == ["a@example.com"]
 assert m["subject"] == "Mail Test Scholarship" and "Fully funded PhD in Geneva" in m["text"]
-assert "html" not in m and "headers" not in m and "https://example.test/post/" in m["text"]  # plain text note
+assert m.get("html") and "Read More" in m["html"] and "#comments" in m["html"] and "https://example.test/post/" in m["text"]  # newsletter-style mail
 unsub = _re.search(r"https://example.test(/unsubscribe\?e=\S+)", m["text"]).group(1)
 rich = A.mailer.build(dict(one("SELECT * FROM posts WHERE id=?", mail_id)), A.CATEGORIES, "https://example.test", "a@example.com", "s", "rich")
 assert "/media/" in rich[1] and "script" not in rich[1].lower()

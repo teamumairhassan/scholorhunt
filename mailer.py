@@ -10,6 +10,7 @@ import html
 import os
 import re
 import time
+from datetime import datetime
 from urllib.parse import quote
 
 import requests
@@ -58,7 +59,7 @@ def build(post, categories, base_url, to_email, secret, style="plain"):
     e = html.escape
     post_url = f"{base_url}/post/{post['slug']}"
     unsub = f"{base_url}/unsubscribe?e={quote(to_email)}&t={unsubscribe_token(secret, to_email)}"
-    summary = excerpt(post["content_html"], 220)
+    summary = excerpt(post["content_html"], 300)
     if style != "rich":  # plain text only: no HTML, no image, no unsubscribe header: reads like a personal mail
         text = (f"Hi,\n\nNew on ScholarHunt: {post['title']}\n\n{summary}\n\n"
                 f"Details and how to apply:\n{post_url}\n\n"
@@ -67,27 +68,37 @@ def build(post, categories, base_url, to_email, secret, style="plain"):
                 f"--\nTo stop these emails: {unsub}\n")
         return post["title"], None, text, unsub
     image = f"{base_url}/media/{quote(post['thumb'])}"
+    logo = f"{base_url}/static/logo-header.png"
+    avatar = f"{base_url}/static/author.jpg"
     title = post["title"]
     subject = title
-    font = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:23px;color:#222222;"
+    try:
+        when = datetime.fromisoformat(str(post["published_at"] or post["created_at"]).replace("Z", "+00:00")).strftime("%B %-d, %Y")
+    except (ValueError, TypeError):
+        when = ""
+    font = "font-family:Arial,Helvetica,sans-serif;color:#1e1e1e;"
+    btn = "display:inline-block;background:#1d4ed8;color:#ffffff;font-size:16px;line-height:20px;text-decoration:none;padding:14px 26px;border-radius:2px;"
     body = f"""<!doctype html>
-<html><body style="margin:0;padding:16px;background:#ffffff;{font}">
-<div style="max-width:560px;{font}">
-<p style="margin:0 0 16px;">Hi,</p>
-<p style="margin:0 0 16px;">A new opportunity was just posted on ScholarHunt:</p>
-<p style="margin:0 0 16px;"><a href="{e(post_url)}" style="color:#1a0dab;font-weight:bold;">{e(title)}</a></p>
-<p style="margin:0 0 16px;"><a href="{e(post_url)}"><img src="{e(image)}" alt="{e(title)}" width="420" style="display:block;width:100%;max-width:420px;height:auto;border:0;border-radius:4px;"></a></p>
-<p style="margin:0 0 16px;">{e(summary)}</p>
-<p style="margin:0 0 16px;">You can read the full details and how to apply here:<br><a href="{e(post_url)}" style="color:#1a0dab;">{e(post_url)}</a></p>
-<p style="margin:0 0 16px;">If you have a question, just reply to this email.</p>
-<p style="margin:0 0 24px;">Umair<br>ScholarHunt</p>
-<p style="margin:0 0 8px;font-size:13px;line-height:20px;color:#666666;">P.S. If this email landed in Promotions, please drag it to your Primary tab so you do not miss the next one.</p>
-<p style="margin:0;font-size:12px;line-height:18px;color:#888888;">You get this because you subscribed on ScholarHunt. <a href="{e(unsub)}" style="color:#888888;">Unsubscribe</a></p>
-</div></body></html>"""
-    text = (f"Hi,\n\nA new opportunity was just posted on ScholarHunt:\n\n{title}\n\n{summary}\n\n"
-            f"You can read the full details and how to apply here:\n{post_url}\n\n"
-            f"If you have a question, just reply to this email.\n\nUmair\nScholarHunt\n\n"
-            f"P.S. If this email landed in Promotions, please drag it to your Primary tab so you do not miss the next one.\n\n"
+<html><body style="margin:0;padding:0;background:#ffffff;{font}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;"><tr><td align="center" style="padding:16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;{font}">
+<tr><td style="padding:0 0 22px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td style="padding-right:18px;"><a href="{e(base_url)}/"><img src="{e(logo)}" alt="ScholarHunt" height="56" style="display:block;height:56px;width:auto;border:0;"></a></td>
+<td style="font-size:17px;font-weight:bold;"><a href="{e(base_url)}/" style="color:#1e1e1e;text-decoration:none;">ScholarHunt</a></td>
+</tr></table></td></tr>
+<tr><td style="padding:0 0 18px;font-size:32px;line-height:38px;font-weight:bold;"><a href="{e(post_url)}" style="color:#1e1e1e;text-decoration:none;">{e(title)}</a></td></tr>
+<tr><td style="padding:0 0 26px;font-size:16px;line-height:24px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td style="padding-right:10px;"><img src="{e(avatar)}" alt="" width="36" height="36" style="display:block;width:36px;height:36px;border-radius:50%;border:0;"></td>
+<td style="font-size:16px;">By <b>Engr. Umair Hassan</b>{(' on ' + e(when)) if when else ''}</td></tr></table></td></tr>
+<tr><td style="padding:0 0 22px;"><a href="{e(post_url)}"><img src="{e(image)}" alt="{e(title)}" width="528" style="display:block;width:100%;max-width:528px;height:auto;border:0;"></a></td></tr>
+<tr><td style="padding:0 0 34px;font-size:17px;line-height:28px;">{e(summary)}</td></tr>
+<tr><td style="padding:0 0 34px;"><a href="{e(post_url)}" style="{btn}">Read More</a>&nbsp;&nbsp;<a href="{e(post_url)}#comments" style="{btn}">Comment</a></td></tr>
+<tr><td style="padding:0 0 10px;font-size:14px;line-height:22px;color:#555555;">You can also reply to this email to leave a comment.</td></tr>
+<tr><td style="font-size:12px;line-height:18px;color:#888888;">You get this because you subscribed on ScholarHunt. <a href="{e(unsub)}" style="color:#888888;">Unsubscribe</a></td></tr>
+</table></td></tr></table></body></html>"""
+    text = (f"{title}\n\nBy Engr. Umair Hassan{(' on ' + when) if when else ''}\n\n{summary}\n\n"
+            f"Read more: {post_url}\nComment: {post_url}#comments\n\n"
+            f"You can also reply to this email to leave a comment.\n\n"
             f"You get this because you subscribed on ScholarHunt. Unsubscribe: {unsub}\n")
     return subject, body, text, unsub
 
