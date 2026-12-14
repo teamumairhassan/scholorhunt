@@ -71,7 +71,6 @@ SOCIALS = [  # (setting key, label, Font Awesome brand icon file, colour) - orde
     ("threads", "Threads", "threads", "#000000"),
     ("pinterest", "Pinterest", "pinterest", "#e60023"),
     ("x", "X", "x-twitter", "#000000"),
-    ("whatsapp_group", "WhatsApp Group", "whatsapp", "#128c7e"),
 ]
 
 
@@ -432,7 +431,6 @@ SOCIAL_DEFAULTS = {  # placeholder links, used until you save real ones in Admin
     "threads": "https://www.threads.net/@scholarhunt",
     "pinterest": "https://www.pinterest.com/scholarhunt",
     "x": "https://x.com/scholarhunt",
-    "whatsapp_group": "https://chat.whatsapp.com/scholarhunt",
 }
 
 
