@@ -37,6 +37,7 @@
       <select name="tiktok_privacy"><option value="">Do not post to TikTok</option>
       {% for l in levels %}<option value="{{ l }}" {{ 'selected' if l==tiktok_privacy }}>{{ l.replace('_',' ').title() }}</option>{% endfor %}</select></label>
     <p class="hint">Choosing a TikTok visibility means you confirm the content preview and give TikTok's posting consent for each post sent from here.</p>
+    <label>Pinterest board ID (Pinterest needs a board for every pin)<input name="pinterest_board_id" value="{{ pinterest_board_id }}" placeholder="e.g. 1234567890123456789"></label>
     <h3>Social media links (shown in the Join Us section)</h3>
     <p class="hint">Paste the full link of each account. Leave a box empty to hide that icon.</p>
     {% for key, label, url in socials %}<label>{{ label }}<input type="url" name="social_{{ key }}" value="{{ url }}" placeholder="https://"></label>

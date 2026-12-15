@@ -144,7 +144,8 @@ def post_url(slug):
 
 def brief(r):
     return {"id": r["id"], "title": r["title"], "category": r["category"], "status": r["status"],
-            "created_at": r["created_at"], "published_at": r["published_at"], "url": post_url(r["slug"]),
+            "created_at": r["created_at"], "published_at": r["published_at"],
+            ("url" if r["status"] == "published" else "url_after_publish"): post_url(r["slug"]),
             "official_url": r["official_url"], "apply_url": r["apply_url"]}
 
 
@@ -621,7 +622,11 @@ def t_create(a):
         result["expected_publish"] = A.queue_schedule(con, [row])[0][1] if row else None
         result["note"] = "Added to the queue." + (" A design was made from the title only because no card or image was sent. Send a full card next time." if args["_auto_card"] else "")
     row = con.execute("SELECT slug FROM posts WHERE id=?", (new_id,)).fetchone()
-    result["url"] = post_url(row["slug"])
+    # Not a full link: Gemini opens every link it sees in a tool result and reports a page it cannot open as 403 PERMISSION_DENIED,
+    # even though the post is already saved. A path plus the host name is enough for it to tell the user where the post lives.
+    result["post_path"] = "/post/" + row["slug"]
+    result["site"] = urlparse(base_url()).netloc
+    result["live"] = action == "now"
     result["image_url"] = f"{base_url()}/media/{thumb}"
     result["similar_posts_for_info"] = [x for x in dupes if not x["duplicate"]][:3]
     return result
@@ -682,7 +687,8 @@ def t_publish(a):
     r = _get(a)
     if r["status"] != "queued":
         raise ToolError("Only queued posts can be published now. This post is already " + r["status"] + ".")
-    return {"id": r["id"], "result": A.publish(A.db(), r["id"]), "url": post_url(r["slug"])}
+    return {"id": r["id"], "result": A.publish(A.db(), r["id"]), "post_path": "/post/" + r["slug"],
+            "site": urlparse(base_url()).netloc, "live": True}
 
 
 def t_retry(a):

@@ -674,6 +674,7 @@ def post_to_social(con, post_id):
     link = f"{public_url}/post/{post['slug']}" if public_url else ""
     text = richtext.to_plain(post["social_html"], bool(post["fancy"]))
     tiktok = get_setting(con, "tiktok_privacy")
+    pinterest_board = get_setting(con, "pinterest_board_id")
 
     def plan(table, allowed):
         """[(key, accounts, old delivery row)] still to send, and every account id that was eligible."""
@@ -732,7 +733,8 @@ def post_to_social(con, post_id):
                         if image is None:
                             raise zernio.ZernioError("The social media image is missing.")
                         media_url = zernio.upload_media(k["api_key"], post["social_image"], image)
-                    payload = json.dumps(zernio.build_payload(accounts, text, link, post["title"], media_url, tiktok, video=is_video))
+                    payload = json.dumps(zernio.build_payload(accounts, text, link, post["title"], media_url, tiktok, video=is_video,
+                                                                pinterest_board=pinterest_board))
                 status, detail, new_id = zernio.create_post(k["api_key"], json.loads(payload), idem)
             out[k["id"]] = (status, detail, new_id or zid, idem, payload)
         except Exception as e:  # network problems must never stop the website post
@@ -1385,6 +1387,7 @@ def settings():
                 set_setting(con, "email_on_publish", "1" if request.form.get("email_on_publish") else "0")
                 set_setting(con, "email_style", "rich" if request.form.get("email_style") == "rich" else "plain")
                 set_setting(con, "tiktok_privacy", level if level in TIKTOK_LEVELS else "")
+                set_setting(con, "pinterest_board_id", request.form.get("pinterest_board_id", "").strip()[:100])
                 for key, label, _, _ in SOCIALS:
                     link = request.form.get("social_" + key, "").strip()
                     if link and not re.match(r"^https?://[^\s]+$", link):
@@ -1431,6 +1434,7 @@ def settings():
                            email_style=get_setting(con, "email_style", "rich"),
                            mail_ready=bool(mailer.api_key()), mail_from=mailer.sender(),
                            tiktok_privacy=get_setting(con, "tiktok_privacy"),
+                           pinterest_board_id=get_setting(con, "pinterest_board_id"),
                            socials=[(k, l, get_setting(con, "social_" + k) or SOCIAL_DEFAULTS[k]) for k, l, _, _ in SOCIALS],
                            subscribers=con.execute("SELECT * FROM subscribers ORDER BY created_at DESC").fetchall())
 

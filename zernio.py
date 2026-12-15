@@ -82,7 +82,7 @@ def shorten(text, limit, link=""):
     return cut.rstrip() + "…" + tail
 
 
-def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False):
+def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False, pinterest_board=""):
     """A caption may hold {link}: the website address of the post goes there (and is not added again at the end).
     Platforms with a short limit get the caption without it and the link at the end, as before."""
     short_text = text.replace("{link}", "").rstrip()
@@ -101,7 +101,8 @@ def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=
             if custom != full:
                 p["customContent"] = custom
         if a["platform"] == "pinterest":
-            p["platformSpecificData"] = {"title": title[:100], **({"link": link} if link else {})}
+            p["platformSpecificData"] = {"title": title[:100], **({"link": link} if link else {}),
+                                         **({"boardId": pinterest_board} if pinterest_board else {})}
         if video:
             extra = {"facebook": {"contentType": "reel"}, "instagram": {"shareToFeed": True},
                      "youtube": {"title": title[:100], "visibility": "public"}}.get(a["platform"])
