@@ -1463,6 +1463,8 @@ import storage  # noqa: E402  (database usage page; adds its own admin page)
 storage.init(sys.modules[__name__])
 import video  # noqa: E402  (reel-style video: image + sound; adds its own admin page)
 video.init(sys.modules[__name__])
+import social_insights  # noqa: E402  (platform insights from Zernio; adds the admin Social insights page)
+social_insights.init(sys.modules[__name__])
 
 
 if __name__ == "__main__":

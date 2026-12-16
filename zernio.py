@@ -181,3 +181,16 @@ def create_webhook(key, name, url, secret, events):
     data = _check(requests.post(f"{BASE}/webhooks/settings", headers=_headers(key), timeout=30,
                                 json={"name": name, "url": url, "secret": secret, "events": events}))
     return (data.get("webhook") or {}).get("_id", "")
+
+
+# ---- analytics ----
+def daily_metrics(key, from_date, to_date):
+    """Day-by-day sums plus a per-platform breakdown for every account of this key (dates as YYYY-MM-DD)."""
+    return _check(requests.get(f"{BASE}/analytics/daily-metrics", headers=_headers(key), timeout=60,
+                               params={"fromDate": from_date, "toDate": to_date}))
+
+
+def follower_stats(key, from_date, to_date):
+    """Follower counts and growth per account (needs the analytics access of the Zernio plan)."""
+    return _check(requests.get(f"{BASE}/accounts/follower-stats", headers=_headers(key), timeout=60,
+                               params={"fromDate": from_date, "toDate": to_date}))

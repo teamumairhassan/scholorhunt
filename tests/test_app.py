@@ -29,6 +29,15 @@ class Fake(BaseHTTPRequestHandler):
             return self.reply(200, {"data": [{"id": "zp1", "platform": "facebook", "accountId": "k1-facebook",
                                               "content": "Apply: https://x.test/post/" + COMMENT_SLUG, "commentCount": 3}]})
         key = self.headers["Authorization"].split()[1]
+        if self.path.startswith("/analytics/daily-metrics") and key != "bad":
+            return self.reply(200, {"dailyData": [{"date": datetime.now(timezone.utc).date().isoformat(), "postCount": 2, "platforms": {"facebook": 2},
+                                                   "metrics": {"impressions": 1200, "reach": 800, "likes": 40, "comments": 5, "shares": 3, "saves": 2, "clicks": 9, "views": 300}}],
+                                    "platformBreakdown": [{"platform": "facebook", "postCount": 2, "impressions": 1000, "reach": 700, "likes": 30, "comments": 5, "shares": 3, "saves": 2, "clicks": 9, "views": 100},
+                                                          {"platform": "threads", "postCount": 1, "impressions": 200, "reach": 100, "likes": 10, "comments": 0, "shares": 0, "saves": 0, "clicks": 0, "views": 200}],
+                                    "totals": {"postCount": 2, "impressions": 1200, "reach": 800, "likes": 40, "comments": 5, "shares": 3, "saves": 2, "clicks": 9, "views": 300}})
+        if self.path.startswith("/accounts/follower-stats") and key != "bad":
+            return self.reply(200, {"accounts": [{"platform": "facebook", "username": "scholarhunt", "currentFollowers": 1500, "growth": 25,
+                                                  "history": [{"date": "2026-12-01", "followers": 1475}, {"date": "2026-12-15", "followers": 1500}]}]})
         if key == "bad":
             return self.reply(401, {"error": "Invalid API key"})
         self.reply(200, {"accounts": [{"_id": f"{key}-{p}", "platform": p, "username": "u"}
@@ -780,6 +789,10 @@ assert c.post("/admin/storage/clean", data={"csrf": token()}).status_code == 302
 # AI comment manager
 COMMENT_SLUG = PS
 import socialcomments as SC
+assert av.get("/admin/social-insights").status_code == 302  # admin only
+_si = c.get("/admin/social-insights?range=7&refresh=1").get_data(as_text=True)
+assert "Social insights" in _si and "2,400" in _si and "Threads" in _si and "1,500" in _si and "si-chart" in _si, "social insights page"
+assert c.get("/admin/social-insights?range=bogus").status_code == 200
 assert av.get("/admin/social-comments").status_code == 302
 assert c.get("/admin/social-comments").status_code == 200
 with A.app.app_context():

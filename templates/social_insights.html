@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Social insights - ScholarHunt{% endblock %}
+{% macro chart(c, colour, name) %}
+<svg class="si-chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ name }} per day">
+  <defs><linearGradient id="g-{{ name|replace(' ', '') }}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{{ colour }}" stop-opacity=".28"/><stop offset="1" stop-color="{{ colour }}" stop-opacity="0"/></linearGradient></defs>
+  {% for g in c.grid %}<line x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}" stroke="#e3e6ea"/><text x="{{ c.left - 6 }}" y="{{ g.y + 4 }}" text-anchor="end" class="si-t">{{ g.label }}</text>{% endfor %}
+  <path d="{{ c.area }}" fill="url(#g-{{ name|replace(' ', '') }})"/>
+  <path d="{{ c.line }}" fill="none" stroke="{{ colour }}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  {% for d in c.dots %}<circle cx="{{ d.x }}" cy="{{ d.y }}" r="5" fill="{{ colour }}" fill-opacity="0" class="si-dot"><title>{{ d.tip }}</title></circle>{% endfor %}
+  {% for t in c.ticks %}<text x="{{ t.x }}" y="{{ c.base }}" text-anchor="middle" class="si-t">{{ t.label }}</text>{% endfor %}
+</svg>
+{% endmacro %}
+{% macro ring(segs, centre, sub) %}
+<div class="si-ring">
+  <svg viewBox="0 0 36 36" role="img" aria-label="{{ sub }}"><circle cx="18" cy="18" r="15.9155" fill="none" stroke="#eef1f6" stroke-width="5"/>
+    {% for s in segs %}<circle cx="18" cy="18" r="15.9155" fill="none" stroke="{{ s.colour }}" stroke-width="5" stroke-dasharray="{{ s.dash }}" stroke-dashoffset="{{ s.offset }}"><title>{{ s.label }}: {{ s.n }} ({{ s.pct }}%)</title></circle>{% endfor %}
+    <text x="18" y="18.6" text-anchor="middle" class="si-c">{{ centre }}</text><text x="18" y="23" text-anchor="middle" class="si-s">{{ sub }}</text></svg>
+  <ul>{% for s in segs %}<li><i style="background:{{ s.colour }}"></i>{{ s.label }}<b>{{ s.pct }}%</b></li>{% endfor %}</ul>
+</div>
+{% endmacro %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <div class="a-head">
+    <h2>Social insights</h2>
+    <div class="a-range">{% for k, label in ranges.items() %}<a class="mini {{ 'on' if k == rng }}" href="{{ url_for('social_insights_page', range=k) }}">{{ label }}</a>{% endfor %}
+      <a class="mini" href="{{ url_for('social_insights_page', range=rng, refresh=1) }}">Refresh</a></div>
+  </div>
+  <p class="hint">{{ range_text }} · all connected platforms together, compared with the {{ ranges[rng] }} before. Data comes from Zernio and the platforms update it with a delay (Instagram and TikTok can take up to a day); loaded {{ 'just now' if age < 1 else age ~ ' min ago' }}.</p>
+
+  {% if not has_keys %}<p class="empty">No Zernio key is saved yet. Add one under Zernio keys &amp; settings first.</p>{% endif %}
+  {% for e in errors %}<p class="si-err">Could not load: {{ e }}</p>{% endfor %}
+
+  <div class="kpis kpis6">
+    {% for label, value, ch in kpis %}
+    <div class="kpi"><small>{{ label }}</small><b>{{ '{:,}'.format(value) }}</b>
+      {% if ch %}<span class="si-ch {{ ch[1] }}">{{ '▲' if ch[1] == 'up' else '▼' if ch[1] == 'down' else '–' }} {{ ch[0] }}</span>{% else %}<span>&nbsp;</span>{% endif %}</div>
+    {% endfor %}
+  </div>
+  {% if rate is not none %}<p class="hint">Engagement rate: <b>{{ rate }}%</b> (engagements divided by impressions). Engagements are likes, comments, shares and saves.</p>{% endif %}
+
+  {% if not any_data and has_keys and not errors %}<p class="empty">No numbers yet for this period. Posts need a few hours to a day before the platforms report them, and X and some other platforms only report if analytics is switched on in your Zernio plan.</p>{% endif %}
+
+  <div class="si-grid2">
+    <section><h3>Impressions per day</h3>{{ chart(impr_chart, '#0b2457', 'Impressions') }}</section>
+    <section><h3>Engagements per day</h3>{{ chart(eng_chart, '#fca50a', 'Engagements') }}</section>
+  </div>
+  <section><h3>Reach per day</h3>{{ chart(reach_chart, '#1e73be', 'Reach') }}</section>
+
+  <div class="si-grid2">
+    <section><h3>Engagements by platform</h3>
+      {% if share %}{{ ring(share, '{:,}'.format(kpis[2][1]), 'engagements') }}{% else %}<p class="empty">No engagements yet.</p>{% endif %}</section>
+    <section><h3>What people do</h3>
+      {% if mix %}{{ ring(mix, '{:,}'.format(kpis[2][1]), 'actions') }}{% else %}<p class="empty">No likes, comments, shares or saves yet.</p>{% endif %}</section>
+  </div>
+
+  <h3>Platforms compared</h3>
+  {% if platforms %}
+  <div class="a-scroll"><table class="atable si-table">
+    <tr><th>Platform</th><th>Impressions</th><th></th><th>Reach</th><th>Views</th><th>Engagements</th><th>Eng. rate</th><th>Clicks</th><th>Posts</th></tr>
+    {% for p in platforms %}<tr><td><i class="si-dotc" style="background:{{ p.colour }}"></i><b>{{ p.label }}</b></td>
+      <td>{{ '{:,}'.format(p.impressions) }}</td><td class="si-bar"><span><i style="width:{{ p.w }}%;background:{{ p.colour }}"></i></span></td>
+      <td>{{ '{:,}'.format(p.reach) }}</td><td>{{ '{:,}'.format(p.views) }}</td><td>{{ '{:,}'.format(p.engagement) }}</td>
+      <td>{{ p.rate ~ '%' if p.rate is not none else '–' }}</td><td>{{ '{:,}'.format(p.clicks) }}</td><td>{{ p.posts }}</td></tr>{% endfor %}
+  </table></div>
+  {% else %}<p class="empty">No platform numbers for this period yet.</p>
+  {% if connected %}<p class="hint">Connected: {% for k, l, c in connected %}<span class="si-chip"><i style="background:{{ c }}"></i>{{ l }}</span>{% endfor %}</p>{% endif %}{% endif %}
+
+  <h3>Followers</h3>
+  {% if followers %}
+  <p class="hint">{{ '{:,}'.format(total_followers) }} followers in total across {{ followers|length }} account(s).</p>
+  <div class="si-fol">
+    {% for f in followers %}<div class="si-card" style="border-top-color:{{ f.colour }}">
+      <small>{{ f.label }}{% if f.name %} · {{ f.name }}{% endif %}</small>
+      <b>{{ '{:,}'.format(f.followers) if f.followers is not none else '–' }}</b>
+      {% if f.growth is not none %}<span class="si-ch {{ 'up' if f.growth > 0 else 'down' if f.growth < 0 else 'flat' }}">{{ '▲ +' ~ f.growth if f.growth > 0 else '▼ ' ~ f.growth if f.growth < 0 else '– 0' }} in this period</span>{% endif %}
+      {% if f.spark %}<svg viewBox="0 0 100 24" preserveAspectRatio="none" class="si-spark"><polyline points="{{ f.spark }}" fill="none" stroke="{{ f.colour }}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>{% endif %}
+    </div>{% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">No follower numbers available.</p>
+  {% for e in f_errors %}<p class="si-err">{{ e }}</p>{% endfor %}
+  <p class="hint">Follower statistics need the analytics access in your Zernio plan. Everything above works without it.</p>
+  {% endif %}
+</div>
+{% endblock %}
