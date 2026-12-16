@@ -219,7 +219,7 @@ def tool(name, args=None, headers=H):
 init = rpc("initialize", {"protocolVersion": "2025-03-26"})["result"]
 assert init["serverInfo"]["name"] == "scholarhunt" and "tools" in init["capabilities"]
 assert c.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=H).status_code == 202
-names = {t["name"] for t in rpc("tools/list")["result"]["tools"]}
+names = {t["name"] for t in rpc("tools/list", None, H)["result"]["tools"]}
 assert {"create_post", "check_duplicate", "list_posts", "set_posts_per_day", "get_queue", "delete_post"} <= names
 
 tool("set_posts_per_day", {"count": 8})
@@ -889,6 +889,30 @@ assert one("SELECT status FROM social_comments WHERE comment_id='dl1'")["status"
 c.post("/admin/social-comments/settings", data={"csrf": token(), "comment_mode": "off"})
 n_ = len(GEMINI_CALLS); _c = A.connect(); _c.execute("DELETE FROM social_comments"); _c.commit(); _c.close()
 assert c.get("/api/cron/queue", headers={"Authorization": "Bearer cron-test-secret"}).status_code == 200 and len(GEMINI_CALLS) == n_
+
+# ---------------------------------------------------------------- backlink emails
+H = {"Authorization": "Bearer " + _re.search(r"shc_[A-Za-z0-9_\-]+", c.post("/admin/connector", data={"csrf": token(), "what": "new_key"}).get_data(as_text=True)).group(0)}
+bt = lambda n, a=None: tool(n, a, H)
+assert {"list_backlink_emails", "send_backlink_emails"} <= {t["name"] for t in rpc("tools/list", None, H)["result"]["tools"]}
+assert bt("send_backlink_emails", {"emails": [{"email": "a@x.org", "subject": "Hi", "message": "m" * 60}]})[1] is True  # no RESEND_API_KEY
+os.environ["RESEND_API_KEY"] = "re_test"
+_c = A.connect(); A.set_setting(_c, "public_url", "https://example.test"); _c.commit(); _c.close()
+del MAILS[:]
+mail_ = lambda e, **k: {"email": e, "site_name": "Site", "subject": "Backlink request", "message": "Hello! " * 12, **k}
+out_, err_ = bt("send_backlink_emails", {"emails": [mail_("editor@uniblog.org"), mail_("info@uniblog.org"), mail_("bad-address"),
+                                                      mail_("me@gmail.com"), mail_("other@gmail.com"), mail_("x@example.test")]})
+assert err_ is False and out_["sent_count"] == 3, out_  # same-domain, invalid and our own site are skipped; gmail twice is fine
+assert len(MAILS) == 3 and MAILS[0][0] == "/emails" and MAILS[0][2]["to"] == ["editor@uniblog.org"]
+assert "Engr. Umair Hassan" in MAILS[0][2]["text"] and "no thanks" in MAILS[0][2]["text"]
+again_, _ = bt("send_backlink_emails", {"emails": [mail_("editor@uniblog.org")]})
+assert again_["sent_count"] == 0 and len(MAILS) == 3
+lst_, _ = bt("list_backlink_emails")
+assert lst_["already_contacted_count"] == 3 and {r["email"] for r in lst_["already_contacted"]} >= {"editor@uniblog.org", "me@gmail.com"}
+c.post("/admin/backlinks/mark", data={"csrf": token(), "emails": "old@somewhere.com\nOLD@somewhere.com"})
+assert bt("list_backlink_emails")[0]["already_contacted_count"] == 4
+page_ = c.get("/admin/backlinks").get_data(as_text=True)
+assert "editor@uniblog.org" in page_ and "Hello!" in page_ and "Backlink emails" in page_
+del os.environ["RESEND_API_KEY"]
 
 server.shutdown()
 

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Backlink emails - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Backlink emails ({{ rows|length }})</h2>
+  <p class="hint">{{ counts.sent }} sent{% if counts.failed %} · {{ counts.failed }} failed{% endif %}{% if counts.manual %} · {{ counts.manual }} marked as contacted{% endif %}.
+    To send more, ask Gemini: <i>"Use list_backlink_emails, find 20 new scholarship or student-community sites, write a friendly backlink request for each and send them with send_backlink_emails."</i>
+    Click a row to read the exact mail that was sent.</p>
+  <table class="tbl" style="width:100%;border-collapse:collapse;">
+    <tr style="text-align:left;"><th>Email address</th><th>Website</th><th>Status</th><th>Sent</th></tr>
+    {% for r in rows %}
+    <tr style="border-top:1px solid #e3e3e3;vertical-align:top;">
+      <td><b>{{ r.email }}</b>
+        {% if r.body %}<details><summary>{{ r.subject }}</summary><pre style="white-space:pre-wrap;font:inherit;margin:8px 0;">{{ r.body }}</pre></details>{% endif %}
+        {% if r.error %}<small style="color:#b42318;">{{ r.error }}</small>{% endif %}</td>
+      <td>{{ r.site_name or r.domain }}</td>
+      <td>{{ r.status }}</td>
+      <td>{{ r.sent_at|nicedate if r.sent_at else '' }}</td>
+    </tr>
+    {% else %}<tr><td colspan="4" class="empty">No emails yet.</td></tr>{% endfor %}
+  </table>
+</div>
+<div class="panel">
+  <h3>Already contacted somewhere else?</h3>
+  <p class="hint">Paste addresses (one per line) so Gemini never writes to them again.</p>
+  <form method="post" action="{{ url_for('backlinks_mark') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <textarea name="emails" rows="4" placeholder="editor@example.com"></textarea>
+    <button class="mini">Save as contacted</button>
+  </form>
+</div>
+{% endblock %}
