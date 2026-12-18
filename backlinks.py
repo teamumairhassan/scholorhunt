@@ -91,7 +91,7 @@ def t_send(a):
     if not isinstance(items, list) or not items:
         raise connector.ToolError("Send 'emails': a list of {email, site_name, subject, message}.")
     if not mailer.api_key():
-        raise connector.ToolError("RESEND_API_KEY is not set in Vercel, so nothing can be sent.")
+        raise connector.ToolError("RESEND_API_KEY is not set in the server environment, so nothing can be sent.")
     con = A.db()
     ensure_table(con)
     base, post = connector.base_url(), latest_post(con)

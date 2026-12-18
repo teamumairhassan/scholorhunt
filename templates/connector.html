@@ -39,7 +39,7 @@
   <p class="hint">Gemini can always send a "card": the site draws a sharp picture with your logo, heading, key facts and deadline, with no extra key. For free-form AI pictures paste a Gemini API key from Google AI Studio.</p>
   <form method="post" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="gemini">
-    <label>Gemini API key {% if has_gemini %}<small>{{ 'set in Vercel settings' if gemini_from_env else 'saved; paste a new one to replace it' }}</small>{% endif %}<input type="password" name="gemini_api_key" autocomplete="off" placeholder="{{ 'already saved' if has_gemini else 'AIza...' }}"></label>
+    <label>Gemini API key {% if has_gemini %}<small>{{ 'set in the server environment' if gemini_from_env else 'saved; paste a new one to replace it' }}</small>{% endif %}<input type="password" name="gemini_api_key" autocomplete="off" placeholder="{{ 'already saved' if has_gemini else 'AIza...' }}"></label>
     <label>Image model <small>leave empty for the default (gemini-2.5-flash-image)</small><input name="gemini_image_model" value="{{ model }}" placeholder="gemini-2.5-flash-image"></label>
     {% if has_gemini and not gemini_from_env %}<label class="check"><input type="checkbox" name="clear_gemini_key" value="1"> Remove the saved key</label>{% endif %}
     <button class="btn">Save</button>

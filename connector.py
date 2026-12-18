@@ -102,7 +102,8 @@ def authorized():
 
 
 def base_url():
-    return request.url_root.rstrip("/")
+    """Public address of the site. PUBLIC_URL (env) wins; otherwise what the proxy told us (needs BEHIND_PROXY=1)."""
+    return A.PUBLIC_URL or request.url_root.rstrip("/")
 
 
 def unauthorized():

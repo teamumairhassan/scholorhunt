@@ -37,6 +37,11 @@ DB = os.path.join(DATA, "scholarhunt.db")
 DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
 PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 ON_VERCEL = bool(os.environ.get("VERCEL"))
+# Behind a reverse proxy (nginx, Caddy, Cloudflare...) that terminates https: trust its X-Forwarded-* headers.
+# Set BEHIND_PROXY=1 on your own server. (Vercel is always treated as a proxy.)
+BEHIND_PROXY = ON_VERCEL or os.environ.get("BEHIND_PROXY", "").strip().lower() in ("1", "true", "yes", "on")
+# Optional fixed public address of the site, e.g. https://example.com . Used for connector/OAuth links when set.
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
 if PG:
     import psycopg
     from psycopg.rows import dict_row
@@ -255,12 +260,12 @@ def init_db():
 
 
 app = Flask(__name__, static_folder=os.path.join(ROOT, "public", "static"))
-if ON_VERCEL:  # trust the platform proxy for the real client address, https and host name
+if BEHIND_PROXY:  # trust the proxy for the real client address, https and host name
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.secret_key = init_db()
 app.config.update(MAX_CONTENT_LENGTH=4 * 1024 * 1024,  # Vercel rejects request bodies over 4.5 MB anyway
                   MAX_FORM_MEMORY_SIZE=4 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Lax",
-                  SESSION_COOKIE_SECURE=ON_VERCEL, PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
+                  SESSION_COOKIE_SECURE=BEHIND_PROXY or PUBLIC_URL.startswith("https://"), PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
 
 
 def db():
@@ -332,7 +337,7 @@ def site_url():
         saved = get_setting(db(), "public_url").rstrip("/")
     except Exception:
         saved = ""
-    return saved or request.url_root.rstrip("/")
+    return saved or PUBLIC_URL or request.url_root.rstrip("/")
 
 
 def jsonld(data):
@@ -558,7 +563,7 @@ def add_subscriber(con, email):
     if row and row["confirmed_at"]:
         return "confirmed"
     now = now_utc()
-    base = public_base(con) or request.url_root.rstrip("/")
+    base = public_base(con) or PUBLIC_URL or request.url_root.rstrip("/")
     if not mailer.api_key():
         con.execute("INSERT INTO subscribers(email, created_at, confirmed_at) VALUES(?,?,?) "
                     "ON CONFLICT(email) DO UPDATE SET confirmed_at=excluded.confirmed_at",
@@ -801,7 +806,7 @@ def email_subscribers(con, post_id, force=False):
         if not force and get_setting(con, "email_on_publish", "1") != "1":
             return ""
         if not mailer.api_key():
-            return "Subscribers were not emailed: RESEND_API_KEY is not set in Vercel."
+            return "Subscribers were not emailed: RESEND_API_KEY is not set in the server environment."
         base = public_base(con)
         if not base:
             return "Subscribers were not emailed: fill in the public website address in Admin > Settings."
@@ -1025,13 +1030,13 @@ def queue_check(now=None):
         last, result = get_setting(con, "cron_last_call"), get_setting(con, "cron_last_result")
         if not os.environ.get("CRON_SECRET"):
             out.append(("bad", "CRON_SECRET is not set on the website",
-                        "Add CRON_SECRET in Vercel (Settings, Environment Variables), then redeploy. Without it the queue runner is refused."))
+                        "Add CRON_SECRET to the server environment (or Vercel settings), then restart the app. Without it the queue runner is refused."))
         else:
             out.append(("ok", "CRON_SECRET is set on the website", ""))
         if not last:
             out.append(("bad", "The queue runner has never reached the site",
                         "GitHub repo, Settings, Secrets and variables, Actions: SITE_URL must be your full site address "
-                        "(https://...) and CRON_SECRET must equal the one in Vercel. Then Actions, Run post queue, Run workflow."))
+                        "(https://...) and CRON_SECRET must equal the one on the server. Then Actions, Run post queue, Run workflow."))
         else:
             age = (now_utc() - datetime.fromisoformat(last)).total_seconds() / 60
             lvl = "ok" if age <= 35 else "warn" if age <= 120 else "bad"
@@ -1399,7 +1404,7 @@ def settings():
                 if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", to):
                     raise ValueError("Enter a valid email address for the test.")
                 if not mailer.api_key():
-                    raise ValueError("RESEND_API_KEY is not set in Vercel.")
+                    raise ValueError("RESEND_API_KEY is not set in the server environment.")
                 base = public_base(con)
                 if not base:
                     raise ValueError("Fill in the public website address above first.")
@@ -1469,8 +1474,12 @@ import backlinks  # noqa: E402  (backlink outreach emails: Gemini tools + admin 
 backlinks.init(sys.modules[__name__])
 
 
+if os.environ.get("RUN_SCHEDULER", "").strip().lower() in ("1", "true", "yes", "on") and not ON_VERCEL:
+    start_scheduler()  # own server: the app runs the post queue itself (no cron needed); the DB lock prevents doubles
+
 if __name__ == "__main__":
-    start_scheduler()
+    if not os.environ.get("RUN_SCHEDULER"):
+        start_scheduler()
     port = int(os.environ.get("PORT", 5000))
     host = os.environ.get("HOST", "127.0.0.1")
     print(f"\n  ScholarHunt is running: http://localhost:{port}\n  Admin: http://localhost:{port}/admin\n")
