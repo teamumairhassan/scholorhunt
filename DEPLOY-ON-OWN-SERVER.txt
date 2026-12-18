@@ -1,0 +1,60 @@
+DEPLOY ON YOUR OWN SERVER (instead of Vercel)
+=============================================
+
+You need: a Linux server, Python 3.12, a Postgres database, a domain name pointing at the server.
+
+1. Get the code and install
+   git clone https://github.com/YOUR-USER/scholorhunt && cd scholorhunt
+   python3 -m venv .venv && . .venv/bin/activate
+   pip install -r requirements.txt
+
+2. Environment variables (put them in /etc/scholarhunt.env, one NAME=value per line)
+   DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME   your Postgres (without it the app uses a local SQLite file)
+   ADMIN_PASSWORD=a strong password                           your admin login (user name: admin)
+   CRON_SECRET=any long random text (20+ characters)
+   PUBLIC_URL=https://yourdomain.com                          no slash at the end. REQUIRED for the Gemini connector
+   BEHIND_PROXY=1                                             you use nginx / Caddy / Cloudflare in front (https)
+   RUN_SCHEDULER=1                                            the app publishes the queue itself, no cron needed
+   Optional: RESEND_API_KEY, GEMINI_API_KEY
+
+3. Run it with gunicorn (systemd service /etc/systemd/system/scholarhunt.service)
+   [Unit]
+   Description=ScholarHunt
+   After=network.target
+   [Service]
+   WorkingDirectory=/path/to/scholorhunt
+   EnvironmentFile=/etc/scholarhunt.env
+   ExecStart=/path/to/scholorhunt/.venv/bin/gunicorn -w 2 --threads 4 -t 120 -b 127.0.0.1:8000 app:app
+   Restart=always
+   [Install]
+   WantedBy=multi-user.target
+   Then:  systemctl daemon-reload && systemctl enable --now scholarhunt
+
+4. HTTPS in front (Gemini only talks to https://). Caddy is the simplest, /etc/caddy/Caddyfile:
+   yourdomain.com {
+       request_body { max_size 6MB }
+       reverse_proxy 127.0.0.1:8000
+   }
+   nginx instead:
+   server {
+       server_name yourdomain.com;   # add a certificate with certbot --nginx
+       client_max_body_size 6m;
+       location / {
+           proxy_pass http://127.0.0.1:8000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $remote_addr;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Forwarded-Host $host;
+           proxy_read_timeout 120s;
+       }
+   }
+
+5. Queue runner (pick ONE)
+   a) RUN_SCHEDULER=1 (step 2): the app checks the queue every 30 seconds itself. Nothing else to do.
+   b) Or leave RUN_SCHEDULER unset and add a cron job (crontab -e):
+      */5 * * * * curl -s -H "Authorization: Bearer YOUR_CRON_SECRET" https://yourdomain.com/api/cron/queue
+   The GitHub workflow in .github/workflows/queue.yml and vercel.json are not needed any more.
+
+6. Check
+   curl https://yourdomain.com/.well-known/oauth-protected-resource
+   It must show addresses starting with https://yourdomain.com . Then follow GEMINI-SETUP.txt (step 2 onwards).

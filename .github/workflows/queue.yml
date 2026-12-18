@@ -1,3 +1,4 @@
+# Only needed on Vercel. On your own server use RUN_SCHEDULER=1 or a server cron job (DEPLOY-ON-OWN-SERVER.txt).
 # Runs the post queue every 15 minutes (Vercel's free plan only allows one cron run a day).
 # Needs two repository secrets: SITE_URL (https://your-site.vercel.app) and CRON_SECRET (same value as in Vercel).
 name: Run post queue
