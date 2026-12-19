@@ -33,7 +33,10 @@
 </div>
 <div class="panel">
   <h2>Published</h2>
-  {% if has_samples %}<form method="post" action="{{ url_for('remove_samples') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Remove all sample posts</button></form>{% endif %}
+  {% if has_samples %}<div style="display:flex;gap:8px;flex-wrap:wrap">
+    <form method="post" action="{{ url_for('toggle_samples') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">{{ 'Show sample posts on the site' if samples_hidden else 'Hide sample posts from the site' }}</button></form>
+    <form method="post" action="{{ url_for('remove_samples') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="mini">Remove all sample posts</button></form></div>
+  {% if samples_hidden %}<p class="empty">Sample posts are hidden from visitors (still listed here).</p>{% endif %}{% endif %}
   {% for p in done %}
   <div class="row">
     <img src="{{ url_for('media', name=p.thumb) }}" alt="">

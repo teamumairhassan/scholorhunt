@@ -382,8 +382,17 @@ def inject():
 
 # ---------------------------------------------------------------- public site
 
+def samples_hidden(con=None):
+    return get_setting(con or db(), "hide_samples", "0") == "1"
+
+
+def hide_sql():
+    """SQL fragment that keeps sample posts off the public site while the admin has them hidden."""
+    return " AND slug NOT LIKE 'sample-%'" if samples_hidden() else ""
+
+
 def published(category=None, query=None, offset=0, limit=PER_PAGE):
-    sql, args = "SELECT * FROM posts WHERE status='published'", []
+    sql, args = "SELECT * FROM posts WHERE status='published'" + hide_sql(), []
     if category:
         sql += " AND category=?"
         args.append(category)
@@ -467,12 +476,14 @@ def article(slug):
     post = db().execute("SELECT * FROM posts WHERE slug=?", (slug,)).fetchone()
     if not post or (post["status"] != "published" and not session.get("admin")):
         abort(404)
+    if not session.get("admin") and re.match(r"sample-\d$", post["slug"]) and samples_hidden():
+        abort(404)
     recent, _ = published(limit=8)
-    related = db().execute("SELECT * FROM posts WHERE status='published' AND id<>? AND category=? "
-                           "ORDER BY published_at DESC, id DESC LIMIT 3", (post["id"], post["category"])).fetchall()
+    related = db().execute("SELECT * FROM posts WHERE status='published' AND id<>? AND category=?" + hide_sql() +
+                           " ORDER BY published_at DESC, id DESC LIMIT 3", (post["id"], post["category"])).fetchall()
     if len(related) < 3 and post["category"] != "jobs":  # fill up with the latest posts from other categories (never jobs)
         have = [post["id"]] + [r["id"] for r in related]
-        more = db().execute(f"SELECT * FROM posts WHERE status='published' AND category<>'jobs' AND id NOT IN ({','.join('?' * len(have))}) "
+        more = db().execute(f"SELECT * FROM posts WHERE status='published' AND category<>'jobs'{hide_sql()} AND id NOT IN ({','.join('?' * len(have))}) "
                             "ORDER BY published_at DESC, id DESC LIMIT ?", (*have, 3 - len(related))).fetchall()
         related = list(related) + list(more)
     comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
@@ -1182,7 +1193,7 @@ def render_dashboard(checks=None):
         deliveries.setdefault(d["post_id"], []).append(d)
     has_samples = con.execute(f"SELECT 1 FROM posts WHERE {SAMPLE_SQL}", SAMPLE_SLUGS).fetchone()
     per_day = queue_per_day(con)
-    return render_template("dashboard.html", has_samples=has_samples, queue=queue_schedule(con, queued), done=done, deliveries=deliveries,
+    return render_template("dashboard.html", has_samples=has_samples, samples_hidden=samples_hidden(con), queue=queue_schedule(con, queued), done=done, deliveries=deliveries,
                            per_day=per_day, slots=slot_label(per_day), max_per_day=MAX_PER_DAY, checks=checks,
                            using_default=check_password_hash(get_setting(con, "password"), "admin999"))
 
@@ -1307,6 +1318,17 @@ def remove_samples():
         drop_media(con, (row["thumb"],))
     con.commit()
     flash("Sample posts removed.")
+    return redirect(url_for("dashboard"))
+
+
+@app.post("/admin/toggle-samples")
+@admin_required
+def toggle_samples():
+    con = db()
+    hide = not samples_hidden(con)
+    set_setting(con, "hide_samples", "1" if hide else "0")
+    con.commit()
+    flash("Sample posts are now hidden from the public site." if hide else "Sample posts are visible on the public site again.")
     return redirect(url_for("dashboard"))
 
 
