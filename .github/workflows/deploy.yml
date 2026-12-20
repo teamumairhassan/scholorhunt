@@ -1,0 +1,24 @@
+name: Deploy via cPanel API
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull latest code on server
+        run: |
+          curl -sS --fail -G \
+            -H "Authorization: cpanel ${{ secrets.CPANEL_USER }}:${{ secrets.CPANEL_TOKEN }}" \
+            --data-urlencode "repository_root=/home/scholarhunt/scholarhunt-app" \
+            --data-urlencode "branch=main" \
+            "https://${{ secrets.CPANEL_HOST }}:2083/execute/VersionControl/update"
+
+      - name: Run deployment tasks
+        run: |
+          curl -sS --fail -G \
+            -H "Authorization: cpanel ${{ secrets.CPANEL_USER }}:${{ secrets.CPANEL_TOKEN }}" \
+            --data-urlencode "repository_root=/home/scholarhunt/scholarhunt-app" \
+            "https://${{ secrets.CPANEL_HOST }}:2083/execute/VersionControlDeployment/create"
