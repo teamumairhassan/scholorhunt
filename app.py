@@ -976,6 +976,10 @@ def start_scheduler():
                 run_due_queue()
             except Exception:
                 app.logger.exception("Queue check failed")
+            try:
+                emailcenter.run_all_ticks()  # own server: keeps running email campaigns going
+            except Exception:
+                app.logger.exception("Email campaign check failed")
             time.sleep(30)
     threading.Thread(target=loop, daemon=True).start()
 
@@ -1492,8 +1496,8 @@ import video  # noqa: E402  (reel-style video: image + sound; adds its own admin
 video.init(sys.modules[__name__])
 import social_insights  # noqa: E402  (platform insights from Zernio; adds the admin Social insights page)
 social_insights.init(sys.modules[__name__])
-import backlinks  # noqa: E402  (backlink outreach emails: Gemini tools + admin page)
-backlinks.init(sys.modules[__name__])
+import emailcenter  # noqa: E402  (Admin > Email: mailbox settings, inbox, compose, bulk campaigns)
+emailcenter.init(sys.modules[__name__])
 
 
 if os.environ.get("RUN_SCHEDULER", "").strip().lower() in ("1", "true", "yes", "on") and not ON_VERCEL:

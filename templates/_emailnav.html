@@ -1,0 +1,7 @@
+<div class="a-range" style="margin:0 0 1rem;">
+  <a class="mini {{ 'on' if tab=='home' }}" href="{{ url_for('email_home') }}">Overview &amp; campaigns</a>
+  <a class="mini {{ 'on' if tab=='inbox' }}" href="{{ url_for('email_inbox') }}">Inbox</a>
+  <a class="mini {{ 'on' if tab=='compose' }}" href="{{ url_for('email_compose') }}">Write email</a>
+  <a class="mini {{ 'on' if tab=='new' }}" href="{{ url_for('email_campaign_new') }}">New campaign</a>
+  <a class="mini {{ 'on' if tab=='settings' }}" href="{{ url_for('email_settings') }}">Settings</a>
+</div>

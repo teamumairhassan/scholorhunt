@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Inbox - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Mailbox</h2>
+  {% include "_emailnav.html" %}
+  {% if error %}<p class="flash" style="background:#fdecea;border-color:#f1b5ae;">Could not read the mailbox: {{ error }}. Check <a href="{{ url_for('email_settings') }}">Settings</a>.</p>{% endif %}
+  <form method="get" class="a-clear">
+    <label>Folder <select name="folder" onchange="this.form.submit()">{% for f in folders %}<option value="{{ f }}" {{ 'selected' if f==folder }}>{{ f }}</option>{% endfor %}</select></label>
+    <span class="hint">{{ total }} mail(s)</span> <a class="mini" href="{{ url_for('email_inbox', folder=folder) }}">Refresh</a>
+  </form>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>{{ 'To' if is_sent else 'From' }}</th><th>Subject</th><th>Date</th></tr>
+    {% for r in rows %}
+    <tr style="{{ 'font-weight:700;' if r.unread }}">
+      <td style="white-space:normal;">{{ r.to if is_sent else r['from'] }}</td>
+      <td style="white-space:normal;"><a href="{{ url_for('email_message', folder=folder, uid=r.uid) }}">{{ r.subject }}</a></td>
+      <td>{{ r.date[:25] }}</td>
+    </tr>
+    {% else %}<tr><td colspan="3" class="empty">{{ 'This folder is empty.' if not error }}</td></tr>{% endfor %}
+  </table></div>
+  {% if pages > 1 %}<p class="a-range">
+    {% if page > 1 %}<a class="mini" href="{{ url_for('email_inbox', folder=folder, page=page-1) }}">Newer</a>{% endif %}
+    <span class="hint">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="mini" href="{{ url_for('email_inbox', folder=folder, page=page+1) }}">Older</a>{% endif %}
+  </p>{% endif %}
+</div>
+{% endblock %}

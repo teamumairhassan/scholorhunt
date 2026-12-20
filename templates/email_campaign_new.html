@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}New campaign - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>New campaign</h2>
+  {% include "_emailnav.html" %}
+  <form method="post" enctype="multipart/form-data" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Campaign name <small>(only for you, e.g. "AU F-23 students")</small><input name="name" value="{{ v.name }}"></label>
+    <label>Excel or CSV file with the email addresses
+      <input type="file" name="list" accept=".xlsx,.xlsm,.csv,.txt" required></label>
+    <p class="hint">The file needs a column with email addresses (a header like "Email" is best). If it also has a "Name" column you can write <code>{name}</code> or <code>{first_name}</code> in the subject or message and each person gets their own name ("there" when no name is known). Duplicates and wrong addresses are removed automatically, and people you already emailed in an earlier campaign are skipped.</p>
+    <label>Subject<input name="subject" value="{{ v.subject }}" required placeholder="Your degree is almost over - what next?"></label>
+    <label>Message <small>(plain text; line breaks and emojis are kept)</small><textarea name="body" rows="18" required>{{ v.body }}</textarea></label>
+    <h3>Sending rhythm</h3>
+    <p class="hint">Send <b>chunk size</b> mails, then wait a random time between <b>wait from</b> and <b>wait to</b> minutes, then the next chunk, until the list is finished. Slow and irregular sending protects your address from being marked as spam.</p>
+    <label>Chunk size (mails per batch)<input type="number" name="chunk_size" value="{{ v.chunk_size }}" min="1" max="500" style="width:7rem"></label>
+    <label>Wait from (minutes)<input type="number" name="wait_min" value="{{ v.wait_min }}" min="0" max="1440" style="width:7rem"></label>
+    <label>Wait to (minutes)<input type="number" name="wait_max" value="{{ v.wait_max }}" min="0" max="1440" style="width:7rem"></label>
+    <label>Seconds between two mails inside a batch<input type="number" name="send_delay" value="{{ v.send_delay }}" min="0" max="120" style="width:7rem"></label>
+    <button class="btn">Load the list and continue</button>
+    <p class="hint">Nothing is sent yet. On the next page you check the numbers, send yourself a test, and press <b>Run automation</b>.</p>
+  </form>
+</div>
+{% endblock %}

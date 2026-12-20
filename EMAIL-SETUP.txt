@@ -1,0 +1,31 @@
+ADMIN > EMAIL
+=============
+
+1. Connect your address
+   Admin > Email > Settings. Type the address (e.g. umair@scholarhunt.site) and its password, press
+   "Fill in the cPanel values", then "Save and test connection". Both lines must say it works.
+   (cPanel values: server = your domain, SMTP port 465 and IMAP port 993, both SSL/TLS.)
+   If the test complains about the certificate, untick "Check the server's security certificate".
+   Then use Inbox (read and reply), Write email (single mails) and "Save and send test mail".
+
+2. Send to a big list (campaign)
+   Admin > Email > New campaign: upload an Excel (.xlsx) or CSV file with an Email column (and optionally a Name
+   column), write the subject and message ({name} and {first_name} are replaced per person), choose:
+     chunk size     mails per batch, e.g. 40
+     wait from/to   random pause between batches in minutes, e.g. 60 and 70
+     seconds between two mails inside a batch, e.g. 4
+   Check the numbers, send yourself a test, press "Run automation". The campaign page is the live dashboard.
+   Safety: duplicates, wrong addresses, the do-not-email list and people already mailed in an earlier campaign are
+   skipped; refused addresses are marked failed (Retry / download the list); too many problems in a row pause the
+   campaign by themselves; if your host says "too many mails per hour" the batch is retried 15 minutes later.
+
+3. Keep it running while the browser is closed
+   A batch is sent whenever one is due, but something must "knock" on the site:
+     * the campaign page does it every few seconds while it is open;
+     * add a cron job that calls  https://YOUR-SITE/api/cron/email  every minute with the header
+       Authorization: Bearer YOUR_CRON_SECRET
+       cPanel: Advanced > Cron Jobs, once per minute:
+       * * * * * curl -s -H "Authorization: Bearer YOUR_CRON_SECRET" https://scholarhunt.site/api/cron/email
+       (Vercel: use a free service such as cron-job.org with the same address and header.)
+     * own server with RUN_SCHEDULER=1: the site does it by itself.
+   The password is stored in the database in plain text, like the Zernio keys.

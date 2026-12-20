@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Email settings - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Email settings</h2>
+  {% include "_emailnav.html" %}
+  <p class="hint">Enter the values from cPanel &gt; Email Accounts &gt; <i>Connect Devices</i> (the page "Set Up Mail Client"). The password is the password of that email account. Everything is saved in your database like the Zernio keys, so never share the database login.</p>
+  <form method="post" class="stack" id="mailform">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <h3>Your email account</h3>
+    <label>Username (the full email address)<input name="username" id="f_username" value="{{ c.username }}" placeholder="umair@scholarhunt.site" autocomplete="off" required></label>
+    <label>Password {% if has_password %}<small>(saved, leave empty to keep it)</small>{% endif %}<input type="password" name="password" autocomplete="new-password" placeholder="{{ '••••••••' if has_password else '' }}"></label>
+    <p><button type="button" class="mini" id="fill">Fill in the cPanel values for this address</button> <span class="hint">Uses your domain as the server, SMTP 465 and IMAP 993 with SSL/TLS.</span></p>
+
+    <h3>Sending mail (outgoing, SMTP)</h3>
+    <label>Outgoing server<input name="smtp_host" id="f_smtp_host" value="{{ c.smtp_host }}" placeholder="scholarhunt.site"></label>
+    <label>SMTP port<input type="number" name="smtp_port" id="f_smtp_port" value="{{ c.smtp_port }}" style="width:7rem"></label>
+    <label>Security
+      <select name="smtp_security" id="f_smtp_security">{% for s, l in (('ssl','SSL/TLS (port 465, recommended)'),('starttls','STARTTLS (port 587)'),('none','None (not safe)')) %}<option value="{{ s }}" {{ 'selected' if c.smtp_security==s }}>{{ l }}</option>{% endfor %}</select></label>
+
+    <h3>Receiving mail (incoming, IMAP)</h3>
+    <label>Incoming server<input name="imap_host" id="f_imap_host" value="{{ c.imap_host }}" placeholder="scholarhunt.site"></label>
+    <label>IMAP port<input type="number" name="imap_port" id="f_imap_port" value="{{ c.imap_port }}" style="width:7rem"></label>
+    <label>Security
+      <select name="imap_security" id="f_imap_security">{% for s, l in (('ssl','SSL/TLS (port 993, recommended)'),('starttls','STARTTLS (port 143)'),('none','None (not safe)')) %}<option value="{{ s }}" {{ 'selected' if c.imap_security==s }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="chk"><input type="checkbox" name="strict_tls" value="1" {{ 'checked' if c.strict_tls=='1' }}> Check the server's security certificate (untick only if the test says the certificate does not match your domain)</label>
+
+    <h3>How your mails look</h3>
+    <label>Sender name<input name="from_name" value="{{ c.from_name }}" placeholder="Umair from ScholarHunt"></label>
+    <label>Sender address <small>(empty = the username)</small><input type="email" name="from_email" value="{{ c.from_email if c.from_email != c.username else '' }}" placeholder="{{ c.username or 'umair@scholarhunt.site' }}"></label>
+    <label>Replies go to <small>(empty = the sender address)</small><input type="email" name="reply_to" value="{{ c.reply_to }}"></label>
+    <label>Line added at the bottom of every campaign mail<textarea name="footer" rows="2">{{ c.footer }}</textarea></label>
+    <label>Never email these addresses <small>(one per line; people who asked to be removed)</small><textarea name="blocklist" rows="3" placeholder="someone@example.com">{{ c.blocklist }}</textarea></label>
+
+    <p>
+      <button class="btn" name="what" value="save">Save</button>
+      <button class="btn ghost" name="what" value="test">Save and test connection</button>
+    </p>
+    <h3>Send a test email</h3>
+    <label>Send a test mail to (use another address of yours, e.g. Gmail)<input type="email" name="to" placeholder="you@gmail.com"></label>
+    <button class="btn ghost" name="what" value="test_send">Save and send test mail</button>
+  </form>
+</div>
+<script>
+document.getElementById('fill').addEventListener('click', function () {
+  var u = document.getElementById('f_username').value.trim(), at = u.indexOf('@');
+  if (at < 1) { alert('Type the full email address in "Username" first.'); return; }
+  var host = u.slice(at + 1);
+  [['smtp_host', host], ['imap_host', host], ['smtp_port', '465'], ['imap_port', '993'], ['smtp_security', 'ssl'], ['imap_security', 'ssl']]
+    .forEach(function (p) { document.getElementById('f_' + p[0]).value = p[1]; });
+});
+</script>
+{% endblock %}

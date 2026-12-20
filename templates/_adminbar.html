@@ -1,5 +1,6 @@
 <div class="adminbar">
   <a class="btn gold" href="{{ url_for('editor') }}">+ New post</a>
+  <a class="btn ghost" href="{{ url_for('email_home') }}">Email</a>
   <a class="btn ghost" href="{{ url_for('dashboard') }}">Queue &amp; posts</a>
   <a class="btn ghost" href="{{ url_for('analytics_page') }}">Analytics</a>
   <a class="btn ghost" href="{{ url_for('social_insights_page') }}">Social insights</a>
@@ -11,6 +12,5 @@
   <a class="btn ghost" href="{{ url_for('video_admin') }}">Reels video</a>
   <a class="btn ghost" href="{{ url_for('settings') }}">Zernio keys &amp; settings</a>
   <a class="btn ghost" href="{{ url_for('connector_admin') }}">Gemini connector</a>
-  <a class="btn ghost" href="{{ url_for('backlinks_page') }}">Backlink emails</a>
   <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn ghost">Log out</button></form>
 </div>

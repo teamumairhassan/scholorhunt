@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Email - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>Email</h2>
+  {% include "_emailnav.html" %}
+  {% if not smtp_ok or not imap_ok %}
+  <p class="flash" style="background:#fff7e0;border-color:#ecd48a;">Your email address is not connected yet. <a href="{{ url_for('email_settings') }}"><b>Open Settings</b></a> and enter the server details from cPanel (Email Accounts &gt; Connect Devices).</p>
+  {% else %}
+  <p class="hint">Connected as <b>{{ c.username }}</b> (sending: {{ c.smtp_host }}:{{ c.smtp_port }}, receiving: {{ c.imap_host }}:{{ c.imap_port }}).</p>
+  {% endif %}
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Sent last 24 hours</th><th>Failed last 24 hours</th><th>Sent in total</th></tr>
+    <tr><td><b>{{ health.sent }}</b></td><td><b style="{{ 'color:#b42318' if health.failed }}">{{ health.failed }}</b></td><td><b>{{ health.total }}</b></td></tr>
+  </table></div>
+</div>
+<div class="panel">
+  <h2>Campaigns</h2>
+  <p class="hint">A campaign sends one email to a whole list (Excel or CSV) in chunks, with a random pause between chunks. <a href="{{ url_for('email_campaign_new') }}"><b>+ New campaign</b></a></p>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Name</th><th>Status</th><th>Sent</th><th>Waiting</th><th>Failed</th><th>Created</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td><a href="{{ url_for('email_campaign', cid=r.c.id) }}"><b>{{ r.c.name }}</b></a></td>
+      <td>{{ r.c.status }}</td>
+      <td>{{ r.n.sent }} / {{ r.n.total }}</td>
+      <td>{{ r.n.pending }}</td>
+      <td>{{ r.n.failed }}</td>
+      <td>{{ r.c.created_at|nicedate }}</td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="empty">No campaigns yet.</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endblock %}

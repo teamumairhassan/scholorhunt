@@ -7,3 +7,4 @@ imageio-ffmpeg>=0.5
 gunicorn>=22
 geoip2fast>=1.2
 segno>=1.6
+openpyxl>=3.1

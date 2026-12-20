@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ msg.subject }} - ScholarHunt{% endblock %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel">
+  <h2>{{ msg.subject }}</h2>
+  {% include "_emailnav.html" %}
+  <p class="hint"><b>From:</b> {{ msg['from'] }}<br><b>To:</b> {{ msg.to }}<br><b>Date:</b> {{ msg.date }}</p>
+  <pre>{{ msg.text }}</pre>
+  {% if msg.attachments %}<p class="hint">Attachments (open them in webmail): {{ msg.attachments|join(', ') }}</p>{% endif %}
+  <p>
+    <a class="btn" href="{{ url_for('email_compose', to=msg.reply_to or msg['from'], subject=reply_subject, in_reply_to=msg.message_id, references=msg.references) }}">Reply</a>
+    <a class="btn ghost" href="{{ url_for('email_inbox', folder=folder) }}">Back to {{ folder }}</a>
+  </p>
+</div>
+{% endblock %}
