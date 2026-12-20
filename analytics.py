@@ -6,13 +6,15 @@ table, together with a few clicks ("Apply Now", "Official Website") sent by a ti
 Privacy by design (GDPR):
 - the IP address is never stored: only a one-way keyed hash of IP + browser, which lets the dashboard count
   unique and returning visitors but cannot be turned back into an address;
-- the country and city come from headers added by Vercel / Cloudflare (no third-party lookup);
+- the country comes from headers added by Vercel / Cloudflare when present, otherwise from a small offline
+  database (geoip2fast) that is queried on the server: no third-party service ever sees the address;
 - your own visits (logged in as admin), bots and visitors who send Do Not Track / Global Privacy Control
   are not counted;
 - rows are deleted automatically after KEEP_DAYS days.
 """
 import hashlib
 import hmac
+import math
 import re
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlparse
@@ -68,6 +70,11 @@ HOSTS = [  # (pattern for the referrer host, label); the first match wins
     (r"(^|\.)snapchat\.com$", "Snapchat"), (r"(^|\.)threads\.(net|com)$", "Threads"),
     (r"(^|\.)(chatgpt\.com|openai\.com)$", "ChatGPT"), (r"(^|\.)perplexity\.ai$", "Perplexity"),
 ]
+SOURCE_COLORS = {"Direct": "#64748b", "Google": "#ea4335", "Facebook": "#1877f2", "Instagram": "#e1306c",
+                 "LinkedIn": "#0a66c2", "X (Twitter)": "#111827", "Threads": "#111827", "WhatsApp": "#25d366",
+                 "Telegram": "#229ed9", "YouTube": "#ff0000", "TikTok": "#111827", "Bing": "#0c8484",
+                 "Gemini": "#8b5cf6", "ChatGPT": "#10a37f", "Reddit": "#ff4500", "Pinterest": "#e60023",
+                 "DuckDuckGo": "#de5833", "Gmail": "#d93025", "Yahoo": "#6001d2"}
 ANDROID_APPS = {"com.google.android.gm": "Gmail", "com.google.android.googlequicksearchbox": "Google",
                 "com.facebook.katana": "Facebook", "com.instagram.android": "Instagram", "com.whatsapp": "WhatsApp",
                 "org.telegram.messenger": "Telegram", "com.twitter.android": "X (Twitter)",
@@ -120,6 +127,16 @@ def classify_host(host):
     return None
 
 
+def own_host(host):
+    """True when the host is this very website (with or without www., on any port)."""
+    host = (host or "").lower().removeprefix("www.")
+    mine = {(request.host or "").split(":")[0].lower().removeprefix("www.")}
+    public = urlparse(getattr(A, "PUBLIC_URL", "") or "").hostname
+    if public:
+        mine.add(public.lower().removeprefix("www."))
+    return bool(host) and host in mine
+
+
 def traffic_source(ua, browser):
     """Where the visitor came from: '' for a click inside the website, otherwise Google, Facebook, Direct ..."""
     utm = request.args.get("utm_source", "").strip().lower()[:40]
@@ -129,7 +146,7 @@ def traffic_source(ua, browser):
     if ref.scheme == "android-app":
         return ANDROID_APPS.get(ref.netloc, "App")
     if ref.netloc:
-        if ref.netloc.lower() == request.host.lower():
+        if own_host(ref.hostname or ""):
             return ""
         return classify_host(ref.hostname or "") or (ref.hostname or "Other").removeprefix("www.")[:60]
     return browser[:-4] if browser.endswith(" app") else "Direct"  # in-app browsers often hide the referrer
@@ -146,12 +163,33 @@ def skip_request(ua):
                 or not ua or BOT.search(ua))
 
 
+_GEO = None  # the offline country database, loaded on first use (False = not available)
+
+
+def geo_country(ip):
+    """Two-letter country code for an IP address from the offline geoip2fast database, or ''."""
+    global _GEO
+    if _GEO is None:
+        try:
+            from geoip2fast import GeoIP2Fast
+            _GEO = GeoIP2Fast(verbose=False)
+        except Exception:
+            _GEO = False
+    if not _GEO or not ip:
+        return ""
+    try:
+        code = (_GEO.lookup(ip).country_code or "").upper()
+    except Exception:
+        return ""
+    return code if re.fullmatch(r"[A-Z]{2}", code) and code not in ("XX", "T1") else ""
+
+
 def place():
-    """(country code, city) from the headers the host adds (Vercel, or Cloudflare)."""
+    """(country code, city): from the headers the host adds (Vercel, Cloudflare), else from the offline database."""
     h = request.headers
     country = (h.get("x-vercel-ip-country") or h.get("cf-ipcountry") or "").strip().upper()
     if not re.fullmatch(r"[A-Z]{2}", country) or country in ("XX", "T1"):
-        country = ""
+        country = geo_country(request.remote_addr or "")
     return country, unquote(h.get("x-vercel-ip-city", ""))[:60]
 
 
@@ -196,13 +234,50 @@ def page_label(path, titles):
     return {"/subscribe": "Subscribe"}.get(path, path)
 
 
-def share_list(rows, total, names=None):
+def share_list(rows, total, names=None, chips=False):
     out = []
     for r in rows:
-        label = r["label"] or ""
-        label = (names or {}).get(label, label) if label else "Unknown"
-        out.append({"label": label, "n": r["n"], "pct": round(100 * r["n"] / total) if total else 0})
+        code = r["label"] or ""
+        label = (names or {}).get(code, code) if code else "Unknown"
+        out.append({"label": label, "code": code if chips and code else "", "n": r["n"],
+                    "pct": round(100 * r["n"] / total) if total else 0, "muted": not code})
     return out
+
+
+def delta(now, before):
+    """Change against the previous period as {'pct', 'dir'}, or None when there is nothing to compare with."""
+    if not before:
+        return None
+    pct = round(100 * (now - before) / before)
+    return {"pct": abs(pct), "dir": "up" if pct > 0 else "down" if pct < 0 else "flat"}
+
+
+def build_chart(series, top_pv):
+    """Geometry for the daily SVG chart (columns for page views and visitors, grid lines, axis labels)."""
+    width, height, left, right, upper, lower = 760, 250, 40, 8, 12, 26
+    pw, ph = width - left - right, height - upper - lower
+    raw = max(top_pv, 4) / 4
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    top = int(math.ceil(step * 4))
+    n = len(series)
+    slot = pw / n
+    bar = min(slot * 0.72, 46)
+    cols = []
+    for i, s in enumerate(series):
+        h_pv, h_v = ph * s["pv"] / top, ph * s["v"] / top
+        cols.append({"day": s["day"], "v": s["v"], "pv": s["pv"], "x": round(left + i * slot + (slot - bar) / 2, 2),
+                     "w": round(bar, 2), "y_pv": round(upper + ph - h_pv, 2), "h_pv": round(h_pv, 2),
+                     "y_v": round(upper + ph - h_v, 2), "h_v": round(h_v, 2),
+                     "hit_x": round(left + i * slot, 2), "hit_w": round(slot, 2)})
+    ticks = [{"y": round(upper + ph - ph * i / 4, 2), "label": f"{top * i // 4:,}"} for i in range(5)]
+    picks = list(range(n)) if n <= 8 else sorted({0, n - 1} | {round((n - 1) * k / 4) for k in (1, 2, 3)})
+    if n > 12:  # a long range: fewer labels so they never overlap on a phone
+        picks = sorted({0, n - 1, (n - 1) // 2})
+    labels = [{"x": round(left + (i + 0.5) * slot, 2), "text": datetime.fromisoformat(series[i]["day"]).strftime("%d %b"),
+               "anchor": "start" if i == 0 and n > 1 else "end" if i == n - 1 and n > 1 else "middle"} for i in picks]
+    return {"w": width, "h": height, "left": left, "right": width - right, "base": upper + ph, "cols": cols,
+            "ticks": ticks, "labels": labels, "wide": n > 40}
 
 
 def report(con, days):
@@ -229,10 +304,12 @@ def report(con, days):
         r = daily.get(d)
         series.append({"day": d, "v": r["v"] if r else 0, "pv": r["pv"] if r else 0})
     top_pv = max([s["pv"] for s in series] + [1])
-    slot = 720 / len(series)
-    for i, s in enumerate(series):
-        s["x"], s["w"] = round(i * slot + slot * 0.12, 2), round(max(slot * 0.76, 1), 2)
-        s["h_pv"], s["h_v"] = round(150 * s["pv"] / top_pv, 1), round(150 * s["v"] / top_pv, 1)
+    chart = build_chart(series, top_pv)
+
+    prev_start = (today - timedelta(days=2 * days - 1)).isoformat()
+    prev_visitors = one("SELECT COUNT(DISTINCT vid) AS n FROM visits WHERE kind='view' AND day>=? AND day<?",
+                        prev_start, start)
+    prev_views = one("SELECT COUNT(*) AS n FROM visits WHERE kind='view' AND day>=? AND day<?", prev_start, start)
 
     def top(col, limit=8):
         assert col in ("country", "device", "os", "browser", "lang", "city")
@@ -281,9 +358,12 @@ def report(con, days):
         "apply_rate": round(100 * clicks["apply"] / article_views, 1) if article_views else 0,
         "per_visitor": round(views / visitors, 1) if visitors else 0,
         "series": series, "first_day": series[0]["day"], "last_day": series[-1]["day"], "top_pv": top_pv,
-        "countries": share_list(top("country", 10), visitors, COUNTRIES),
+        "chart": chart, "visitors_delta": delta(visitors, prev_visitors), "views_delta": delta(views, prev_views),
+        "vs_label": "yesterday" if days == 1 else f"prev. {days} days",
+        "countries": share_list(top("country", 10), visitors, COUNTRIES, chips=True),
         "cities": [{"label": f"{r['label']}", "n": r["n"]} for r in top("city", 8) if r["label"]],
-        "sources": [{"label": r["label"], "n": r["n"], "pct": round(100 * r["n"] / entry_all)} for r in sources],
+        "sources": [{"label": r["label"], "n": r["n"], "pct": round(100 * r["n"] / entry_all),
+                     "color": SOURCE_COLORS.get(r["label"], "#0b2457")} for r in sources],
         "devices": share_list(top("device"), visitors), "systems": share_list(top("os"), visitors),
         "browsers": share_list(top("browser"), visitors), "languages": share_list(top("lang", 6), visitors, LANGUAGES),
         "pages": [{"label": page_label(r["path"], titles), "path": r["path"], "views": r["views"], "people": r["people"],
@@ -296,7 +376,8 @@ def report(con, days):
                     "action": f"Clicked {CLICKS[r['kind']]}" if r["kind"] in CLICKS else "Viewed",
                     "page": page_label(r["path"], titles), "path": r["path"],
                     "place": ", ".join(x for x in (r["city"], COUNTRIES.get(r["country"], r["country"])) if x) or "Unknown",
-                    "tech": f"{r['device']} · {r['os']} · {r['browser']}", "source": r["source"]} for r in recent],
+                    "tech": f"{r['device']} · {r['os']} · {r['browser']}", "source": r["source"],
+                    "kind": r["kind"], "color": SOURCE_COLORS.get(r["source"], "#0b2457")} for r in recent],
         "total_rows": one("SELECT COUNT(*) AS n FROM visits"),
         "geo_known": one("SELECT COUNT(*) AS n FROM visits WHERE kind='view' AND day>=? AND country<>''", start),
     }
