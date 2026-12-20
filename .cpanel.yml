@@ -1,0 +1,7 @@
+---
+deployment:
+  tasks:
+    - export APP=/home/scholarhunt/scholarhunt-app
+    - /home/scholarhunt/virtualenv/scholarhunt-app/3.9/bin/pip install -r $APP/requirements.txt
+    - /bin/mkdir -p $APP/tmp
+    - /bin/touch $APP/tmp/restart.txt
