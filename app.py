@@ -1239,7 +1239,7 @@ def save_image(field, required=True):
 def insert_post(con, data, status="queued"):
     """Add a post at the end of the queue (the caller publishes it if it should go out now)."""
     base = re.sub(r"[^a-z0-9]+", "-", data["title"].lower()).strip("-")[:70] or "post"
-    slug = base
+    slug = designer.slug_in_design(data.get("design")) or base  # a designed picture may carry a QR code for this address
     while con.execute("SELECT 1 FROM posts WHERE slug=?", (slug,)).fetchone():
         slug = f"{base}-{secrets.token_hex(2)}"
     position = con.execute("SELECT COALESCE(MAX(position),0)+1 AS n FROM posts").fetchone()["n"]

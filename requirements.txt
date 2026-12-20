@@ -6,3 +6,4 @@ psycopg[binary]>=3.2
 imageio-ffmpeg>=0.5
 gunicorn>=22
 geoip2fast>=1.2
+segno>=1.6

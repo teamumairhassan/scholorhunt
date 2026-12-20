@@ -12,9 +12,11 @@ import json
 import math
 import os
 import re
+import secrets
 import uuid
 from html import escape
 
+from flask import request
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -44,7 +46,8 @@ THEME_DEFAULTS = {
             "show_url": True, "title_scale": 1.0, "text_scale": 1.0, "moves": {}},
     SOCIAL: {"bg": "#FFFFFF", "title": "#0A1C46", "text": "#111111", "accent": "#F5A623", "pill": "#0A1C46",
              "pill_text": "#FFFFFF", "divider": "#D5D8DE", "deadline": "#A8182A", "title_upper": False,
-             "show_logo": True, "show_image": True, "show_url": False, "title_scale": 1.0, "text_scale": 1.0, "moves": {}},
+             "show_logo": True, "show_image": True, "show_url": False, "show_qr": True, "title_scale": 1.0, "text_scale": 1.0,
+             "moves": {}},
 }
 # (key, label, kind) - the admin page builds its controls from this list
 THEME_FIELDS = {
@@ -59,7 +62,8 @@ THEME_FIELDS = {
              ("deadline", "Deadline colour", "color"),
              ("title_scale", "Title size", "range"), ("text_scale", "Text size", "range"),
              ("title_upper", "Title in CAPITAL letters", "check"), ("show_logo", "Show logo", "check"),
-             ("show_image", "Show flag / picture", "check"), ("show_url", "Show website address", "check")],
+             ("show_image", "Show flag / picture", "check"), ("show_url", "Show website address", "check"),
+             ("show_qr", "Show QR code (scan to open this post)", "check")],
 }
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -127,6 +131,44 @@ def _site_address(url):
     return SITE_ADDRESS if (url or "").strip().lower() == "scholarhunt" else url
 
 
+def _clean_link(value):
+    """The web address a QR code opens: http(s), no spaces, at most 300 characters (else '')."""
+    value = str(value or "").strip()
+    return value if re.fullmatch(r"https?://[^\s<>\"']{4,290}", value) else ""
+
+
+def slug_from_link(link):
+    """The post slug at the end of a post address ('.../post/my-slug'), or ''."""
+    m = re.search(r"/post/([a-z0-9][a-z0-9-]{0,89})$", link or "")
+    return m.group(1) if m else ""
+
+
+def slug_in_design(design_json):
+    """The post address a design's QR code was made for (its slug), or ''."""
+    got = unpack(design_json) if design_json else None
+    return slug_from_link(got[0]["qr_url"]) if got else ""
+
+
+def make_slug(con, title):
+    """A slug no post uses yet (the same rule the queue uses when it adds a post)."""
+    base = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")[:70] or "post"
+    slug = base
+    while con.execute("SELECT 1 FROM posts WHERE slug=?", (slug,)).fetchone():
+        slug = f"{base}-{secrets.token_hex(2)}"
+    return slug
+
+
+def site_base():
+    """Public address of the website (PUBLIC_URL), else what this request was sent to; '' outside a request."""
+    base = getattr(A, "PUBLIC_URL", "") or ""
+    if base:
+        return base.rstrip("/")
+    try:
+        return request.url_root.rstrip("/")
+    except RuntimeError:
+        return ""
+
+
 def clean_spec(raw):
     """The scholarship details every design is made from. Accepts the Gemini 'card' too (heading, facts, deadline ...)."""
     raw = raw if isinstance(raw, dict) else {}
@@ -150,6 +192,7 @@ def clean_spec(raw):
         "fields": _lines(raw.get("fields"), 12, 60),
         "deadline": _text(raw.get("deadline"), 80),
         "url": _site_address(_text(raw.get("url"), 80)),
+        "qr_url": _clean_link(raw.get("qr_url")),
         "key_details_title": _text(raw.get("key_details_title"), 30) or "Key Details:",
         "benefits_title": _text(raw.get("benefits_title"), 30) or "Benefits:",
         "fields_title": _text(raw.get("fields_title"), 30) or "Fields:",
@@ -428,6 +471,41 @@ def scene_thumb(spec, th):
 
 # ------------------------------------------------------------------ layout: social media post (portrait)
 
+QR_BOX = 184.0  # the white square the QR code sits on (design units, 1080 wide)
+
+
+def qr_modules(link):
+    """The QR code for `link` as rows of True/False, or None when it cannot be made."""
+    if not link:
+        return None
+    try:
+        import segno
+        return [[bool(m) for m in row] for row in segno.make(link, error="m", boost_error=False).matrix]
+    except Exception:
+        return None
+
+
+def qr_items(rows, right, top, ink, paper, line):
+    """Shapes that draw a QR code on a white tile whose top-right corner is (right, top)."""
+    n = len(rows)
+    cell = QR_BOX / (n + 8)  # 4 empty modules all round, as the QR standard asks
+    left = right - QR_BOX
+    items = [_rect(left, top, QR_BOX, QR_BOX, paper, 10, line, 2)]
+    for r, row in enumerate(rows):
+        c = 0
+        while c < n:
+            if not row[c]:
+                c += 1
+                continue
+            start = c
+            while c < n and row[c]:
+                c += 1
+            it = _rect(left + (start + 4) * cell, top + (r + 4) * cell, (c - start) * cell, cell, ink)
+            it["crisp"] = True
+            items.append(it)
+    return items
+
+
 def scene_social(spec, th):
     W, H = LAYOUTS[SOCIAL]["size"]
     F = "inter"
@@ -445,6 +523,13 @@ def scene_social(spec, th):
     url = spec["url"]
     show_url = bool(th["show_url"] and url)
     bottom = H - (62 if show_url else 28)
+    qr_rows = qr_top = None
+    if th.get("show_qr"):  # a QR code in the bottom-right corner that opens this post's page
+        qr_rows = qr_modules(spec["qr_url"] or f"https://{SITE_ADDRESS}/post/preview")
+        if qr_rows:
+            qr_top = H - 40 - QR_BOX
+            if sections and sections[-1][2] != "cols":  # a full-width last block would run under the code: leave room
+                bottom = min(bottom, qr_top - 12)
     tx, text_w = 66.0, 948.0
     bx, tx_row = 79.0, 97.0
     col2_b, col2_t, col_w = 459.0, 477.0, 350.0
@@ -563,11 +648,19 @@ def scene_social(spec, th):
         _tag(items, mark, {"doc": "key_details", "star": "benefits", "book": "fields"}[b["icon"]])
         if n < len(blocks) - 1:
             ly = y + gaps + extra
-            items.append(_line(45, ly, 1035 if not has_image else 700, ly, th["divider"], 2))
+            lx = 1035 if not has_image else 700
+            if qr_rows and ly + 2 > qr_top:  # do not run the divider line under the QR code
+                lx = min(lx, W - 45 - QR_BOX - 16)
+            items.append(_line(45, ly, lx, ly, th["divider"], 2))
             y += 2 * gaps + 2 * extra
     if show_url:
         items.append(_txt(540, H - 28, url, F, 400, 22 * th["text_scale"], th["text"], "middle"))
         items[-1]["g"] = "url"
+    if qr_rows:
+        mark = len(items)
+        items.extend(qr_items(qr_rows, W - 45, qr_top, "#0A1C46", "#FFFFFF", th["divider"]))
+        items.append(_txt(W - 45 - QR_BOX / 2, H - 16, "Scan to open this post", F, 700, 15, th["text"], "middle"))
+        _tag(items, mark, "qr")
     return {"w": W, "h": H, "items": items}
 
 
@@ -835,6 +928,8 @@ def svg(layout, spec, theme=None, label="", fit="meet", extra_class="", editable
             extra = g + f' rx="{_n(it["rx"])}"' if it["rx"] else ""
             if it["stroke"]:
                 extra += f' stroke="{it["stroke"]}" stroke-width="{_n(it["sw"] or 2)}"'
+            if it.get("crisp"):
+                extra += ' shape-rendering="crispEdges"'
             out.append(f'<rect x="{_n(it["x"])}" y="{_n(it["y"])}" width="{_n(it["w"])}" height="{_n(it["h"])}" fill="{it["fill"]}"{extra}/>')
         elif t == "circle":
             out.append(f'<circle cx="{_n(it["cx"])}" cy="{_n(it["cy"])}" r="{_n(it["r"])}" fill="{it["fill"]}"{g}/>')
@@ -1096,6 +1191,8 @@ def make_post_images(con, spec, thumb_theme=None, social_theme=None, thumb_tpl=0
     spec = clean_spec(spec)
     if not spec["title"]:
         raise DesignError("The design needs a title.")
+    if not spec["qr_url"] and site_base():  # a new post: choose its address now so the QR code can point at it
+        spec["qr_url"] = f"{site_base()}/post/{make_slug(con, spec['title'])}"
     load = media_loader(con)
     thumb = to_jpeg(render(THUMB, spec, thumb_theme, load, 1), 90)
     social = to_jpeg(render(SOCIAL, spec, social_theme, load, 1), 92)
@@ -1161,6 +1258,8 @@ def init(app_module):
         if st is None:
             st, stpl = template_theme(con, SOCIAL)
         spec = clean_spec(spec)
+        if post and site_base():  # the QR code opens this very post
+            spec["qr_url"] = f"{site_base()}/post/{post['slug']}"
         if not spec["url"]:
             import connector
             spec["url"] = connector.site_name(con)
@@ -1297,6 +1396,8 @@ def init(app_module):
         con = A.db()
         post = con.execute("SELECT * FROM posts WHERE id=?", (int(data.get("post") or 0),)).fetchone() or abort(404)
         spec, tt, st = parse(data)
+        if site_base():
+            spec["qr_url"] = f"{site_base()}/post/{post['slug']}"
         tpl = data.get("tpl") if isinstance(data.get("tpl"), dict) else {}
         try:
             thumb, social, design = make_post_images(con, spec, tt, st, tpl.get(THUMB), tpl.get(SOCIAL))
