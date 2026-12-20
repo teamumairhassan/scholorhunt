@@ -12,7 +12,7 @@ jobs:
         run: |
           curl -sS --fail -G \
             -H "Authorization: cpanel ${{ secrets.CPANEL_USER }}:${{ secrets.CPANEL_TOKEN }}" \
-            --data-urlencode "repository_root=/home/scholarhunt/scholarhunt-app" \
+            --data-urlencode "repository_root=/home/scholarhunt/repositories/scholarhunt" \
             --data-urlencode "branch=main" \
             "https://${{ secrets.CPANEL_HOST }}:2083/execute/VersionControl/update"
 
@@ -20,5 +20,5 @@ jobs:
         run: |
           curl -sS --fail -G \
             -H "Authorization: cpanel ${{ secrets.CPANEL_USER }}:${{ secrets.CPANEL_TOKEN }}" \
-            --data-urlencode "repository_root=/home/scholarhunt/scholarhunt-app" \
+            --data-urlencode "repository_root=/home/scholarhunt/repositories/scholarhunt" \
             "https://${{ secrets.CPANEL_HOST }}:2083/execute/VersionControlDeployment/create"
