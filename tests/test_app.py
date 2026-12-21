@@ -868,7 +868,7 @@ assert c.post("/api/zernio/webhook", data=evt, headers={"X-Zernio-Signature": "0
 n_rep = len([x for x in CALLS if x[0] == "comment-reply"])
 assert c.post("/api/zernio/webhook", data=evt, headers={"X-Zernio-Signature": _h.new(secret_.encode(), evt, _hl.sha256).hexdigest()}).status_code == 204
 assert one("SELECT status FROM social_comments WHERE comment_id='cm1'")["status"] == "replied" and len([x for x in CALLS if x[0] == "comment-reply"]) == n_rep + 1
-# the delayed delivery call: draft, wait, reply with the @name (Instagram, YouTube...) but not on Facebook
+# the delayed delivery call: draft, wait, reply with the @name, on Facebook too
 SC.REPLY_DELAY = 0
 _c = A.connect()
 for cid_, plat_ in (("dl1", "instagram"), ("dl2", "facebook")):
@@ -883,7 +883,7 @@ for cid_ in ("dl1", "dl2", "dl1"):  # the third call is a duplicate and must do 
     body_ = json.dumps({"id": ids_[cid_]}).encode()
     assert c.post("/api/zernio/deliver", data=body_, headers={"X-Signature": _h.new(secret_.encode(), body_, _hl.sha256).hexdigest()}).status_code == 204
 sent_ = [x for x in CALLS if x[0] == "comment-reply"][before_:]
-assert len(sent_) == 2 and sent_[0][1]["message"].startswith("@ali_k ") and not sent_[1][1]["message"].startswith("@")
+assert len(sent_) == 2 and sent_[0][1]["message"].startswith("@ali_k ") and sent_[1][1]["message"].startswith("@ali_k ")
 assert one("SELECT status FROM social_comments WHERE comment_id='dl1'")["status"] == "replied"
 # cron runs it too, and Off means nothing happens
 c.post("/admin/social-comments/settings", data={"csrf": token(), "comment_mode": "off"})

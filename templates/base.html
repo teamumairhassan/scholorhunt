@@ -13,6 +13,8 @@
 <meta property="og:description" content="{{ meta_description or DEFAULT_DESC }}">
 <meta property="og:image" content="{{ og_image or SITE ~ url_for('static', filename='logo-full.png') }}">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="max-image-preview:large">
+{% if published_time %}<meta property="article:published_time" content="{{ published_time }}">{% endif %}
 {% if jsonld %}<script type="application/ld+json">{{ jsonld }}</script>{% endif %}
 <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">

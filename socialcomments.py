@@ -25,7 +25,9 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 FALLBACK_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash")  # tried when the first model times out or is gone
 MODES = {"off": "Off", "approve": "Gemini drafts, I approve each reply", "auto": "Gemini replies automatically when it is sure"}
 REPLY_DELAY = 50         # seconds an instant reply waits so it looks human (the Vercel function limit is 60 s)
-MENTION_PLATFORMS = ("instagram", "youtube", "tiktok", "threads")  # where a typed @name notifies the person
+# A typed @name notifies the person on Instagram, YouTube, TikTok, Threads and X. On Facebook it is only plain text.
+# LinkedIn is not here: it gets a real tag through mention_author.
+MENTION_PLATFORMS = ("instagram", "youtube", "tiktok", "threads", "facebook", "twitter")
 MAX_AGE_DAYS = 7          # older comments are ignored
 DEFAULT_LIMIT = 50        # Gemini answers per day
 LISTING_CHARS = 4000
@@ -235,15 +237,27 @@ def fallback_reply(links):
     return "Thanks for your comment!" + link
 
 
+def mention_name(row):
+    """The name to put after the @: the username, or the display name where the platform gives no username (Facebook)."""
+    handle = row["handle"] or ""
+    if re.match(r"^[A-Za-z0-9._\-]{1,60}$", handle):
+        return handle
+    name = " ".join((row["author"] or "").split()).lstrip("@")
+    # a stranger chooses this text and we publish it: plain names only, never something that reads as a link
+    if re.match(r"^(?:[^\W]|[ '\u2019\-]|\.(?= |$)|[\u0300-\u036f\u0600-\u06ff\u0900-\u097f]){1,60}$", name):
+        return name
+    return ""
+
+
 def send(con, cid, text):
     row = con.execute("SELECT * FROM social_comments WHERE id=?", (cid,)).fetchone()
     key = con.execute("SELECT api_key FROM api_keys WHERE id=?", (row["key_id"],)).fetchone()
     text = (text or "").strip()
     if not row or not key or not text or row["status"] == "replied":
         return False
-    handle = row["handle"] if re.match(r"^[A-Za-z0-9._]{1,60}$", row["handle"] or "") else ""
-    if handle and row["platform"] in MENTION_PLATFORMS and not text.startswith("@"):
-        text = f"@{handle} {text}"  # the @name sends the person a notification
+    name = mention_name(row) if row["platform"] in MENTION_PLATFORMS else ""
+    if name and not text.startswith("@"):
+        text = f"@{name} {text}"
     try:
         zernio.reply_comment(key["api_key"], row["zpost_id"], row["account_id"], row["comment_id"], text[:2000], f"sh-comment-{cid}",
                              mention_author=row["platform"] == "linkedin")

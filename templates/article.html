@@ -5,7 +5,7 @@
   <article class="article">
     {% if post.status != 'published' %}<p class="flash">Preview: this post is still in the queue. Only you can see it.</p>{% endif %}
     {% set dz = design_svg(post, 'thumb') %}
-    {% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="" fetchpriority="high">{% endif %}
+    {% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="{{ post.title }}" fetchpriority="high">{% endif %}
     <h1>{{ post.title }}</h1>
     <time>{{ (post.published_at or post.created_at)|nicedate }}</time>
     {% if post.apply_url and post.category == 'jobs' %}<div class="cta cta-top"><a href="{{ post.apply_url }}" data-track="apply" target="_blank" rel="noopener noreferrer">Apply Now</a></div>{% endif %}
@@ -34,7 +34,7 @@
         {% for r in related %}
         <article>
           {% set rdz = design_svg(r, 'thumb') %}
-          <a class="thumb" href="{{ url_for('article', slug=r.slug) }}" aria-label="{{ r.title }}">{% if rdz %}{{ rdz }}{% else %}<img src="{{ url_for('media', name=r.thumb, w=480) }}" srcset="{{ media_srcset(r.thumb) }}" sizes="(max-width:600px) 100vw, 250px" alt="" width="318" height="190" loading="lazy">{% endif %}</a>
+          <a class="thumb" href="{{ url_for('article', slug=r.slug) }}" aria-label="{{ r.title }}">{% if rdz %}{{ rdz }}{% else %}<img src="{{ url_for('media', name=r.thumb, w=480) }}" srcset="{{ media_srcset(r.thumb) }}" sizes="(max-width:600px) 100vw, 250px" alt="{{ r.title }}" width="318" height="190" loading="lazy">{% endif %}</a>
           <a class="rt" href="{{ url_for('article', slug=r.slug) }}">{{ r.title }}</a>
           <time>{{ (r.published_at or r.created_at)|nicedate }}</time>
           <span class="in-cat">In “{{ CATEGORIES.get(r.category, r.category) }}”</span>

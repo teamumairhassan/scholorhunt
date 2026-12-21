@@ -350,7 +350,7 @@ def robots_header(resp):
     """Keep admin, forms and search results out of Google (no visible change for visitors)."""
     path = request.path
     if path.startswith(("/admin", "/unsubscribe", "/confirm", "/subscribe", "/api/", "/mcp", "/oauth", "/share")) \
-            or (path == "/" and request.args.get("q")):
+            or request.args.get("q") or request.args.get("partial") or path.startswith("/post/sample-"):
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
     return resp
 
@@ -364,7 +364,11 @@ def robots_txt():
 @app.get("/sitemap.xml")
 def sitemap_xml():
     base = site_url()
-    urls = [(base + "/", None)] + [(f"{base}/category/{slug}", None) for slug in CATEGORIES] \
+    newest = {r["category"]: (r["d"] or "")[:10] for r in db().execute(
+        "SELECT category, MAX(published_at) AS d FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
+        "GROUP BY category").fetchall()}
+    urls = [(base + "/", max(newest.values(), default="") or None)] \
+        + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
         + [(f"{base}/page/{slug}", None) for slug in PAGES]
     for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
                           "ORDER BY published_at DESC LIMIT 5000").fetchall():
@@ -420,6 +424,8 @@ def listing(heading, category=None):
             if posts:
                 sections.append({"slug": slug, "name": name, "posts": posts, "more": more_posts})
     data = None
+    if category and not query:
+        data = jsonld(breadcrumbs((heading, f"/category/{category}")))
     if not category and not query:  # home page: tell Google who the site is
         base, con = site_url(), db()
         same = [u for k, _, _, _ in SOCIALS if (u := get_setting(con, "social_" + k))]  # only links saved in Admin
@@ -431,7 +437,27 @@ def listing(heading, category=None):
              "logo": base + url_for("static", filename="logo-full.png"), "sameAs": same,
              "founder": {"@type": "Person", "name": "Engr. Umair Hassan"}}])
     return render_template("list.html", posts=rows, more=more, heading=heading, active=category or "latest", q=query,
-                           socials=social_links(), sections=sections, jsonld=data)
+                           socials=social_links(), sections=sections, jsonld=data,
+                           meta_description=CATEGORY_DESC.get(category))
+
+
+CATEGORY_DESC = {  # search result text for each section
+    "bs-ms-scholarships": "Bachelor's and Master's scholarships for international students: eligibility, funding, deadlines and how to apply.",
+    "phd-scholarships": "PhD scholarships and funded doctoral positions worldwide: eligibility, funding, deadlines and how to apply.",
+    "postdoc-fellowships": "Postdoctoral fellowships for researchers worldwide: eligibility, funding, deadlines and how to apply.",
+    "summer-schools": "Summer schools around the world for students and researchers: who can apply, costs, funding and deadlines.",
+    "conferences": "International conferences for students and researchers: dates, funding, deadlines and how to apply.",
+    "internships": "Internships around the world for students and graduates: eligibility, pay, deadlines and how to apply.",
+    "jobs": "Jobs from around the world, including roles with visa or relocation support: employer, place and how to apply.",
+}
+
+
+def breadcrumbs(*trail):
+    """BreadcrumbList data: Home, then each (name, path)."""
+    base = site_url()
+    return {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": i, "name": name, "item": base + path}
+        for i, (name, path) in enumerate((("Home", "/"), *trail), 1)]}
 
 
 SOCIAL_DEFAULTS = {  # placeholder links, used until you save real ones in Admin > Settings
@@ -490,15 +516,18 @@ def article(slug):
     base = site_url()
     image = f"{base}/media/{post['thumb']}"
     desc = mailer.excerpt(post["content_html"], 155)
-    data = jsonld({"@context": "https://schema.org", "@type": "Article", "headline": post["title"][:110],
+    crumbs = [(CATEGORIES[post["category"]], f"/category/{post['category']}")] if post["category"] in CATEGORIES else []
+    data = jsonld([{"@context": "https://schema.org", "@type": "Article", "headline": post["title"][:110],
                    "description": desc, "image": [image], "mainEntityOfPage": f"{base}/post/{post['slug']}",
                    "datePublished": post["published_at"] or post["created_at"],
-                   "author": {"@type": "Person", "name": "Engr. Umair Hassan"},
+                   "author": {"@type": "Person", "name": "Engr. Umair Hassan", "url": base + "/page/about-us"},
                    "publisher": {"@type": "Organization", "name": "ScholarHunt",
-                                 "logo": {"@type": "ImageObject", "url": base + url_for("static", filename="logo-full.png")}}})
+                                 "logo": {"@type": "ImageObject", "url": base + url_for("static", filename="logo-full.png")}}},
+                   breadcrumbs(*crumbs, (post["title"], f"/post/{post['slug']}"))])
     return render_template("article.html", post=post, recent=recent, related=related, active=post["category"],
                            socials=social_links()[:7], comments=comments, meta_description=desc, og_type="article",
-                           og_title=post["title"], og_image=image, jsonld=data)
+                           og_title=post["title"], og_image=image, jsonld=data,
+                           published_time=post["published_at"])
 
 
 @app.post("/post/<slug>/comment")
@@ -552,7 +581,7 @@ def page(slug):
         block = "<p>Please use the contact details given on this website.</p>"
         inline = ""
     html = html.replace("{email_block}", block).replace("{email_inline}", inline)
-    return render_template("page.html", title=title, html=Markup(html))
+    return render_template("page.html", title=title, html=Markup(html), meta_description=mailer.excerpt(html, 155))
 
 
 def _back_to_page():
