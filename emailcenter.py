@@ -182,14 +182,16 @@ def ensure_tables(con):
         return
     pk = "SERIAL PRIMARY KEY" if A.PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
     for stmt in TABLES.replace("{PK}", pk).split(";"):
-        con.execute(stmt)
+        if stmt.strip():
+            con.execute(stmt)
+    con.commit()  # keep the new tables: the column check below rolls back on Postgres
     for col, ddl in NEW_COLUMNS:  # tables made by an earlier version get the new columns
         try:
             con.execute(f"SELECT {col} FROM email_campaigns LIMIT 1")
         except Exception:
             con.rollback()
             con.execute(f"ALTER TABLE email_campaigns ADD COLUMN {col} {ddl}")
-    con.commit()
+            con.commit()
 
 
 # ------------------------------------------------------------------ settings
