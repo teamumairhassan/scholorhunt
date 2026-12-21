@@ -1,0 +1,25 @@
+{% macro editor(html, csrf, fonts, campaign=False) %}
+<div class="mail-editor" data-csrf="{{ csrf }}" data-campaign="{{ 1 if campaign else 0 }}" data-preview="{{ url_for('email_preview') }}" data-check="{{ url_for('email_spamcheck') }}">
+  <div class="toolbar">
+    <select data-block aria-label="Style"><option value="">Style</option><option value="p">Normal text</option><option value="h2">Heading</option><option value="h3">Subheading</option><option value="blockquote">Quote</option></select>
+    <select data-font aria-label="Font"><option value="">Font</option>{% for name, stack in fonts %}<option value="{{ stack }}" style="font-family:{{ stack }}">{{ name }}</option>{% endfor %}</select>
+    <select data-size aria-label="Text size"><option value="">Size</option>{% for s in [12,14,16,18,20,24,28,32] %}<option value="{{ s }}px">{{ s }}</option>{% endfor %}</select>
+    <button type="button" data-cmd="bold" title="Bold"><b>B</b></button><button type="button" data-cmd="italic" title="Italic"><i>I</i></button><button type="button" data-cmd="underline" title="Underline"><u>U</u></button>
+    <label class="color" title="Text colour">Colour<input type="color" data-color="foreColor" value="#1f2937"></label>
+    <label class="color" title="Highlight">Marker<input type="color" data-color="hiliteColor" value="#fff1b8"></label>
+    <button type="button" data-cmd="insertUnorderedList" title="Bullet list">&bull; List</button><button type="button" data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+    <button type="button" data-cmd="justifyLeft" title="Align left">&#8676;</button><button type="button" data-cmd="justifyCenter" title="Centre">&#8596;</button><button type="button" data-cmd="justifyRight" title="Align right">&#8677;</button>
+    <button type="button" data-link>Link</button><button type="button" data-name title="Inserts the person's first name">+ Name</button>
+    <button type="button" data-cmd="removeFormat">Clear style</button><button type="button" data-cmd="undo">Undo</button><button type="button" data-cmd="redo">Redo</button>
+  </div>
+  <div class="editor content" contenteditable="true" data-ph="Write your message here">{{ html|safe }}</div>
+  <input type="hidden" name="body_html">
+  <p class="me-actions"><button type="button" class="mini" data-preview-btn>Preview</button> <button type="button" class="mini" data-check-btn>Check message</button>
+    <span class="hint">Preview shows the real email on a computer and on a phone. "+ Name" inserts <code>{first_name}</code>.</span></p>
+  <div class="me-check" hidden></div>
+  <div class="me-preview" hidden>
+    <p class="a-range"><button type="button" class="mini on" data-width="660">Computer</button><button type="button" class="mini" data-width="375">Phone</button></p>
+    <iframe title="Email preview" sandbox></iframe>
+  </div>
+</div>
+{% endmacro %}

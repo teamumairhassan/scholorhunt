@@ -11,24 +11,28 @@ DROP_CONTENT = {"script", "style", "iframe", "object", "svg", "button", "noscrip
 STYLE_PROPS = {"color", "background-color", "font-size", "text-align", "font-weight", "font-style",
                "text-decoration"}
 SAFE_VALUE = re.compile(r"^[#a-zA-Z0-9 .,%()\-]+$")
+# Emails also keep the chosen font and line height (font names contain quotes, which are escaped on output).
+EMAIL_PROPS = STYLE_PROPS | {"font-family", "line-height"}
+EMAIL_SAFE_VALUE = re.compile(r"^[#a-zA-Z0-9 .,%()'\"\-]+$")
 
 
-def _clean_style(style):
+def _clean_style(style, props=STYLE_PROPS, safe=SAFE_VALUE):
     keep = []
     for part in style.split(";"):
         if ":" not in part:
             continue
         k, v = (x.strip() for x in part.split(":", 1))
         k = k.lower()
-        if k in STYLE_PROPS and SAFE_VALUE.match(v) and "url" not in v.lower():
+        if k in props and safe.match(v) and "url" not in v.lower():
             keep.append(f"{k}: {v}")
     return "; ".join(keep)
 
 
 class _Sanitizer(HTMLParser):
-    def __init__(self):
+    def __init__(self, props=STYLE_PROPS, safe=SAFE_VALUE):
         super().__init__(convert_charrefs=True)
         self.out, self.stack, self.skip = [], [], 0
+        self.props, self.safe = props, safe
 
     def handle_starttag(self, tag, attrs):
         if tag in DROP_CONTENT:
@@ -41,10 +45,12 @@ class _Sanitizer(HTMLParser):
         if tag == "font":  # produced by some browsers' colour/size commands
             if a.get("color"):
                 style += f";color:{a['color']}"
+            if a.get("face"):
+                style += f";font-family:{a['face']}"
             tag_out = "span"
         else:
             tag_out = tag
-        style = _clean_style(style)
+        style = _clean_style(style, self.props, self.safe)
         if style:
             extra += f' style="{escape(style)}"'
         href = (a.get("href") or "").strip()
@@ -77,8 +83,8 @@ class _Sanitizer(HTMLParser):
             self.out.append(escape(data, quote=False))
 
 
-def sanitize(html):
-    p = _Sanitizer()
+def sanitize(html, email=False):
+    p = _Sanitizer(EMAIL_PROPS, EMAIL_SAFE_VALUE) if email else _Sanitizer()
     p.feed(html or "")
     p.close()
     while p.stack:

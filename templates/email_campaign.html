@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_emaileditor.html" import editor %}
 {% block title %}{{ camp.name }} - Email - ScholarHunt{% endblock %}
 {% block body %}
 {% include "_adminbar.html" %}
@@ -6,14 +7,15 @@
 <div class="panel">
   <h2>{{ camp.name }} <small id="badge" class="hint">{{ camp.status }}</small></h2>
   {% include "_emailnav.html" %}
-  <div class="st-meter"><i id="bar" style="width:{{ (100 * (n.sent + n.failed + n.skipped) / n.total)|round(1) if n.total else 0 }}%"></i></div>
+  <div class="st-meter"><i id="bar" style="width:{{ (100 * (n.sent + n.failed + n.skipped + n.bounced) / n.total)|round(1) if n.total else 0 }}%"></i></div>
   <div class="a-scroll"><table class="atable">
-    <tr><th>People</th><th>Sent</th><th>Waiting</th><th>Failed</th><th>Skipped</th><th>Sent last 24 h</th></tr>
+    <tr><th>People</th><th>Sent</th><th>Waiting</th><th>Failed</th><th>Bounced</th><th>Skipped</th><th>Sent today</th></tr>
     <tr><td id="c_total"><b>{{ n.total }}</b></td><td id="c_sent"><b>{{ n.sent }}</b></td><td id="c_pending"><b>{{ n.pending }}</b></td>
-        <td id="c_failed"><b>{{ n.failed }}</b></td><td id="c_skipped"><b>{{ n.skipped }}</b></td><td id="c_24h"><b>{{ st.sent_24h }}</b></td></tr>
+        <td id="c_failed"><b>{{ n.failed }}</b></td><td id="c_bounced"><b>{{ n.bounced }}</b></td><td id="c_skipped"><b>{{ n.skipped }}</b></td><td id="c_today"><b>{{ st.sent_today }}{% if st.cap_today %} / {{ st.cap_today }}{% endif %}</b></td></tr>
   </table></div>
   <p class="st-big" id="line">&nbsp;</p>
   <p class="hint" id="eta"></p>
+  <p class="hint" id="note" style="display:none;"></p>
   <p class="flash" id="stalled" style="display:none;background:#fff7e0;border-color:#ecd48a;">Nothing has driven this campaign for a few minutes. Keep this page open, or add the cron job described below, so batches are sent on time.</p>
   <p class="flash" id="err" style="display:none;background:#fdecea;border-color:#f1b5ae;"></p>
   {% if camp.status in ('draft',) %}{{ act('start', 'Run automation') }}
@@ -23,7 +25,9 @@
   {% if camp.status in ('draft','running','paused') %}{{ act('cancel', 'Stop for good', 'btn ghost', 'Stop this campaign for good? People still waiting will not be emailed.') }}{% endif %}
   {% if n.failed %}{{ act('retry', 'Try the ' ~ n.failed ~ ' failed again', 'btn ghost') }}<a class="btn ghost" href="{{ url_for('email_campaign_export', cid=camp.id, status='failed') }}">Download failed list</a>{% endif %}
   {% if camp.status != 'running' %}{{ act('delete', 'Delete campaign', 'btn ghost', 'Delete this campaign and its list?') }}{% endif %}
+  {% if imap_ok %}{{ act('bounces', 'Check for bounced mails', 'btn ghost') }}{% endif %}
   {% if not smtp_ok %}<p class="flash" style="background:#fff7e0;border-color:#ecd48a;">Sending is not set up yet. <a href="{{ url_for('email_settings') }}">Open Settings</a>.</p>{% endif %}
+  {% if not has_address %}<p class="flash" style="background:#fff7e0;border-color:#ecd48a;">Before you can start, add your name and postal address in <a href="{{ url_for('email_settings') }}">Settings</a>. It is shown at the bottom of every mail next to the unsubscribe link.</p>{% endif %}
   <h3>Latest activity</h3>
   <div class="a-scroll"><table class="atable" id="recent"><tr><td class="empty">Nothing sent yet.</td></tr></table></div>
 </div>
@@ -31,27 +35,24 @@
 <div class="panel">
   <h2>Mail and rhythm</h2>
   {% if camp.status == 'done' %}<p class="hint">This campaign is finished.</p>{% endif %}
-  <form method="post" action="{{ url_for('email_campaign_action', cid=camp.id) }}" class="stack">
+  <form method="post" action="{{ url_for('email_campaign_action', cid=camp.id) }}" class="stack" id="mailform">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="save">
-    <label>Chunk size<input type="number" name="chunk_size" value="{{ camp.chunk_size }}" min="1" max="500" style="width:7rem"></label>
-    <label>Wait from (minutes)<input type="number" name="wait_min" value="{{ camp.wait_min }}" min="0" max="1440" style="width:7rem"></label>
-    <label>Wait to (minutes)<input type="number" name="wait_max" value="{{ camp.wait_max }}" min="0" max="1440" style="width:7rem"></label>
-    <label>Seconds between two mails<input type="number" name="send_delay" value="{{ camp.send_delay }}" min="0" max="120" style="width:7rem"></label>
     <label>Subject<input name="subject" value="{{ camp.subject }}"></label>
-    <label>Message<textarea name="body" rows="12">{{ camp.body }}</textarea></label>
+    <div class="field">Message {{ editor(camp.body_html or '', csrf_token(), fonts, campaign=True) }}</div>
+    {% set r = camp %}{% include "_emailrhythm.html" %}
     <button class="btn ghost">Save changes</button>
     <p class="hint">Changes apply to everybody who has not been emailed yet.</p>
   </form>
   <form method="post" action="{{ url_for('email_campaign_action', cid=camp.id) }}" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="test">
-    <label>Send yourself a test of this mail <small>(a sample name is used for {name})</small><input type="email" name="to" value="{{ default_to }}" required></label>
+    <label>Send yourself a test of this mail <small>(a sample name is used for the first name)</small><input type="email" name="to" value="{{ default_to }}" required></label>
     <button class="btn ghost">Send test</button>
   </form>
 </div>
 
 <div class="panel">
   <h2>Keep it running while you are away</h2>
-  <p class="hint">The campaign sends a batch whenever one is due. Something has to "knock" regularly: this page does it while it is open. To let it run with the browser closed, add a cron job that calls the address below every minute (needs the <code>CRON_SECRET</code> of the site):</p>
+  <p class="hint">The campaign sends a batch whenever one is due and sending hours allow it. Something has to "knock" regularly: this page does it while it is open. To let it run with the browser closed, add a cron job that calls the address below every minute (needs the <code>CRON_SECRET</code> of the site):</p>
   <pre>* * * * * curl -s -H "Authorization: Bearer YOUR_CRON_SECRET" {{ request.url_root }}api/cron/email</pre>
   <p class="hint">cPanel: Advanced &gt; Cron Jobs &gt; "Once per minute". On an own server with <code>RUN_SCHEDULER=1</code> the site does it by itself. On Vercel you can use a free service such as cron-job.org with the same address and header.</p>
 </div>
@@ -59,7 +60,7 @@
 <div class="panel">
   <h2>People ({{ n.total }})</h2>
   <p class="a-range">
-    {% for key, label in (('', 'All'), ('pending', 'Waiting'), ('sent', 'Sent'), ('failed', 'Failed'), ('skipped', 'Skipped')) %}
+    {% for key, label in (('', 'All'), ('pending', 'Waiting'), ('sent', 'Sent'), ('failed', 'Failed'), ('bounced', 'Bounced'), ('skipped', 'Skipped')) %}
     <a class="mini {{ 'on' if flt == key }}" href="{{ url_for('email_campaign', cid=camp.id, status=key or None) }}">{{ label }}</a>{% endfor %}
   </p>
   <div class="a-scroll"><table class="atable">
@@ -88,7 +89,9 @@
   }
   function line() {
     var d = last, c = d.counts, text;
-    if (d.status === 'running' && d.waiting) {
+    if (d.status === 'running' && d.waiting && d.note) {
+      text = 'Paused for now. Next batch at ' + clock(d.next_run_ts) + '.';
+    } else if (d.status === 'running' && d.waiting) {
       text = 'Waiting for the next batch: starts in ' + span(d.next_run_ts - Date.now() / 1000) + ' (at ' + clock(d.next_run_ts) + ').';
     } else if (d.status === 'running') {
       text = 'Sending batch ' + (d.chunks_done + 1) + ': ' + d.chunk_sent + ' of ' + d.chunk_size + ' sent in this batch.';
@@ -101,9 +104,10 @@
   }
   function render(d) {
     last = d;
-    var c = d.counts, done = c.sent + c.failed + c.skipped;
-    ['total', 'sent', 'pending', 'failed', 'skipped'].forEach(function (k) { $('c_' + k).innerHTML = '<b>' + c[k] + '</b>'; });
-    $('c_24h').innerHTML = '<b>' + d.sent_24h + '</b>';
+    var c = d.counts, done = c.sent + c.failed + c.skipped + c.bounced;
+    ['total', 'sent', 'pending', 'failed', 'bounced', 'skipped'].forEach(function (k) { $('c_' + k).innerHTML = '<b>' + c[k] + '</b>'; });
+    $('c_today').innerHTML = '<b>' + d.sent_today + (d.cap_today ? ' / ' + d.cap_today : '') + '</b>';
+    $('note').style.display = d.note ? '' : 'none'; $('note').textContent = d.note || '';
     $('bar').style.width = (c.total ? 100 * done / c.total : 0) + '%';
     $('badge').textContent = d.status;
     $('stalled').style.display = d.stalled ? '' : 'none';
@@ -112,7 +116,7 @@
     var rows = d.recent.map(function (r) {
       var t = document.createElement('tr'), a = t.insertCell(), b = t.insertCell(), e = t.insertCell();
       a.textContent = r.email; b.textContent = r.status; e.textContent = r.error || (r.at ? new Date(r.at).toLocaleString() : '');
-      e.style.whiteSpace = 'normal'; if (r.status === 'failed') b.style.color = '#b42318';
+      e.style.whiteSpace = 'normal'; if (r.status !== 'sent') b.style.color = '#b42318';
       return t;
     });
     var tb = $('recent');
@@ -133,4 +137,5 @@
   setTimeout(poll, 1500);
 })();
 </script>
+<script src="{{ url_for('static', filename='email-editor.js') }}"></script>
 {% endblock %}

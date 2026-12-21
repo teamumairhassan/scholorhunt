@@ -891,6 +891,7 @@ n_ = len(GEMINI_CALLS); _c = A.connect(); _c.execute("DELETE FROM social_comment
 assert c.get("/api/cron/queue", headers={"Authorization": "Bearer cron-test-secret"}).status_code == 200 and len(GEMINI_CALLS) == n_
 
 # ---------------------------------------------------------------- Admin > Email
+import re
 import smtplib as _smtplib
 from email import message_from_bytes as _mfb
 import emailcenter as EC
@@ -920,6 +921,12 @@ HEAD2 = b"From: Sara <sara@x.org>\r\nTo: umair@scholarhunt.site\r\nSubject: Ques
 FULL1 = HEAD1.replace(b"\r\n\r\n", b"\r\nMessage-ID: <abc@mail>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n") + "Thanks! How do I apply for DAAD? 🎓".encode()
 
 
+DSN = (b"From: MAILER-DAEMON@scholarhunt.site\r\nTo: umair@scholarhunt.site\r\nSubject: Undelivered Mail Returned to Sender\r\n"
+       b"Content-Type: multipart/report; report-type=delivery-status; boundary=\"B\"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nCould not deliver.\r\n"
+       b"--B\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; scholarhunt.site\r\n\r\n"
+       b"Final-Recipient: rfc822; 232216@students.au.edu.pk\r\nAction: failed\r\nStatus: 5.1.1\r\n\r\n--B--\r\n")
+
+
 class FakeIMAP:
     def list(self):
         return "OK", [b'(\\HasNoChildren) "." "INBOX"', b'(\\HasNoChildren \\Sent) "." "INBOX.Sent"', b'(\\Noselect \\HasChildren) "/" "Parent"']
@@ -931,8 +938,12 @@ class FakeIMAP:
         return "OK", [(b"1 (UID 11 FLAGS (\\Seen) BODY[HEADER.FIELDS (FROM TO SUBJECT DATE)] {9}", HEAD2), b")",
                       (b"2 (UID 12 FLAGS () BODY[HEADER.FIELDS (FROM TO SUBJECT DATE)] {9}", HEAD1), b")"]
 
-    def uid(self, cmd, uid, *a):
-        return ("OK", [(b"12 (UID 12 BODY[] {9}", FULL1), b")"]) if cmd == "FETCH" else ("OK", [None])
+    def uid(self, cmd, *a):
+        if cmd == "SEARCH":
+            return "OK", [b"5"]
+        if cmd == "FETCH":
+            return "OK", [(b"%s (UID %s BODY[] {9}" % (a[0].encode(), a[0].encode()), DSN if a[0] == "5" else FULL1), b")"]
+        return "OK", [None]
 
     def append(self, folder, flags, date, data):
         APPENDED.append((folder, data))
@@ -944,17 +955,18 @@ class FakeIMAP:
 
 EC.imap_connect = lambda cfg_: FakeIMAP()
 
+_c = A.connect(); A.set_setting(_c, "public_url", "https://scholarhunt.test"); _c.commit(); _c.close()
 # settings: saved, password never shown again, "test" reports both connections
 r = c.post("/admin/email/settings", data={"csrf": token(), "what": "test", "username": "umair@scholarhunt.site", "password": "s3cret-pw",
                                            "smtp_host": "scholarhunt.site", "smtp_port": "465", "smtp_security": "ssl", "imap_host": "scholarhunt.site",
                                            "imap_port": "993", "imap_security": "ssl", "from_name": "Umair from ScholarHunt", "footer": "Reply unsubscribe to stop.",
-                                           "blocklist": "Blocked@x.org", "strict_tls": "1"}, follow_redirects=True)
+                                           "blocklist": "Blocked@x.org", "strict_tls": "1", "postal_address": "Umair Hassan\nExample Street 1\n12345 City, Germany", "show_header": "1"}, follow_redirects=True)
 page_ = r.get_data(as_text=True)
 assert "Sending (SMTP): connected" in page_ and "Receiving (IMAP): connected" in page_, page_[:2000]
 assert "s3cret-pw" not in page_ and "s3cret-pw" not in c.get("/admin/email/settings").get_data(as_text=True)
 r = c.post("/admin/email/settings", data={"csrf": token(), "what": "save", "username": "umair@scholarhunt.site", "password": "", "smtp_host": "scholarhunt.site",
                                            "smtp_port": "465", "smtp_security": "ssl", "imap_host": "scholarhunt.site", "imap_port": "993", "imap_security": "ssl",
-                                           "from_name": "Umair from ScholarHunt", "footer": "Reply unsubscribe to stop.", "blocklist": "Blocked@x.org", "strict_tls": "1"})
+                                           "from_name": "Umair from ScholarHunt", "footer": "Reply unsubscribe to stop.", "blocklist": "Blocked@x.org", "strict_tls": "1", "postal_address": "Umair Hassan\nExample Street 1\n12345 City, Germany", "show_header": "1"})
 _c = A.connect(); assert A.get_setting(_c, "mail_password") == "s3cret-pw"; _c.close()  # empty password keeps the saved one
 
 # inbox, message, reply
@@ -1036,7 +1048,7 @@ def tick_now(cid):
 cid = new_campaign(LIST1)
 assert counts(cid) == {"pending": 5, "skipped": 1}, counts(cid)  # 1 duplicate and 1 invalid address were dropped, the blocked one is skipped
 page_ = c.get(f"/admin/email/campaign/{cid}").get_data(as_text=True)
-assert "Run automation" in page_ and "Chunk size" in page_ and "Sent last 24 h" in page_
+assert "Run automation" in page_ and "Chunk size" in page_ and "Sent today" in page_ and "Check message" in page_ and "Bullet list" in page_ and "Sending hours" in page_
 del SENT[:]
 assert "Test mail sent to" in act(cid, "test", to="me@gmail.com") and SENT[0]["Subject"] == "[TEST] Hi Sample" and len(SENT) == 1
 del SENT[:]
@@ -1118,6 +1130,74 @@ cid6 = new_campaign(b"Email\nq@e.org\n"); act(cid6, "start")
 assert "Pause the campaign first" in act(cid6, "delete") and camp(cid6) is not None  # a running campaign cannot be deleted
 act(cid5, "delete"); assert camp(cid5) is None and counts(cid5) == {}
 assert "Email" in c.get("/admin/email").get_data(as_text=True) and "Test list" in c.get("/admin/email").get_data(as_text=True)
+# ---- responsive HTML, rich text, footer, unsubscribe
+_c = A.connect(); _cfg = EC.cfg(_c); _c.close()
+cid7 = new_campaign(b"Name,Email\nZoe Lane,zoe@u.org\nYan,yan@u.org\n", body_html='<p>Hi {first_name},</p><ul><li>One</li><li><b>Two</b></li></ul><p style="font-family: Georgia, \'Times New Roman\', serif;color:#b42318">Styled</p><script>bad()</script>',
+                    subject="Hi {first_name}", chunk_size="1")
+camp7 = camp(cid7)
+assert "<script" not in camp7["body_html"] and "<li>" in camp7["body_html"] and "Georgia" in camp7["body_html"] and "Hi {first_name}," in camp7["body"] and "• One" in camp7["body"]
+del SENT[:]
+act(cid7, "start"); tick_now(cid7)
+mail_ = SENT[0]; html_ = mail_.get_body(("html",)).get_content(); text_ = mail_.get_body(("plain",)).get_content()
+assert "Hi Zoe," in html_ and "viewport" in html_ and "@media only screen and (max-width:640px)" in html_ and "max-width:100%" in html_  # responsive
+assert '<li style="margin:0 0 6px 0;">' in html_ and "Georgia" in html_ and "<script" not in html_ and "logo-header.png" in html_  # bullets and fonts survive
+assert "Umair Hassan" in html_ and "Example Street 1" in html_ and "Unsubscribe</a>" in html_ and "Example Street 1" in text_ and "Unsubscribe: https://scholarhunt.test/email/unsubscribe?e=zoe%40u.org" in text_
+assert mail_["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click" and mail_["List-Unsubscribe"].startswith("<https://scholarhunt.test/email/unsubscribe?e=zoe%40u.org&t=")
+# one click unsubscribe: public page, token checked, person never mailed again
+url_ = EC.unsubscribe_url(_cfg | {"base_url": ""} if False else EC.cfg(A.connect()), "yan@u.org").replace("https://scholarhunt.test", "")
+anon = A.app.test_client()
+assert anon.get(url_).status_code == 200 and "Yes, unsubscribe me" in anon.get(url_).get_data(as_text=True)
+assert anon.get(url_.replace("&t=", "&t=0")).status_code == 400 and anon.post("/email/unsubscribe?e=yan%40u.org&t=bad").status_code == 400
+assert "You are unsubscribed" in anon.post(url_).get_data(as_text=True)  # no CSRF token needed: mail programs post it
+assert one("SELECT status FROM email_recipients WHERE campaign_id=? AND email='yan@u.org'", cid7)["status"] == "skipped"
+assert one("SELECT source FROM email_unsubscribed WHERE email='yan@u.org'")["source"] == "unsubscribed"
+cid8 = new_campaign(b"Email\nyan@u.org\nnew@u.org\n"); assert counts(cid8) == {"skipped": 1, "pending": 1}
+# the campaign cannot start without a postal address
+_c = A.connect(); A.set_setting(_c, "mail_postal_address", ""); _c.commit(); _c.close()
+assert "postal address" in act(cid8, "start") and camp(cid8)["status"] == "draft"
+_c = A.connect(); A.set_setting(_c, "mail_postal_address", "Umair Hassan\nExample Street 1\n12345 City, Germany"); _c.commit(); _c.close()
+
+# preview, message check
+pv_ = c.post("/admin/email/preview", data={"body_html": "<p>Hi {first_name}</p>", "campaign": "1"}, headers={"X-CSRF": token()}).get_data(as_text=True)
+assert "Hi Sample" in pv_ and "Example Street 1" in pv_ and "viewport" in pv_
+sc_ = c.post("/admin/email/spamcheck", data={"subject": "FREE MONEY!!!", "body_html": clean_ if (clean_ := EC.clean_html(EC.text_to_html(EC.SAMPLE_BODY))) else ""}, headers={"X-CSRF": token()}).get_json()
+assert sc_["level"] == "risky" and any("ALL CAPS" in t[1] for t in sc_["tips"]) and any("Stretched" in t[1] for t in sc_["tips"]) and any("emojis" in t[1] for t in sc_["tips"])
+good_ = c.post("/admin/email/spamcheck", data={"subject": "Hi {first_name}, a scholarship for you", "body_html": "<p>Hi {first_name},</p><p>" + "I wrote this short note to share a scholarship that fits your studies. " * 3 + "</p>"}, headers={"X-CSRF": token()}).get_json()
+assert good_["level"] == "good", good_
+
+# sending hours and warm-up: pure rules, then a real campaign
+from datetime import datetime as _d2, timezone as _z2, timedelta as _t2
+W = {"tz": "UTC", "win_on": 1, "win_start": 10, "win_end": 18, "warm_on": 1, "warm_start": 5, "warm_step": 3, "started_at": "2026-12-01T09:00:00+00:00"}
+at = lambda h, day=2: _d2(2026, 12, day, h, 0, tzinfo=_z2.utc)
+assert EC.gate(W, at(12), 0, jitter=False) is None
+assert EC.gate(W, at(7), 0, jitter=False)[0] == at(10) and EC.gate(W, at(19), 0, jitter=False)[0] == at(10, 3)
+assert EC.day_cap(W, at(12, 1)) == 5 and EC.day_cap(W, at(12, 2)) == 8 and EC.day_cap({**W, "warm_on": 0}, at(12)) is None
+g_ = EC.gate(W, at(12, 2), 8, jitter=False)
+assert g_[0] == at(10, 3) and "limit of 8" in g_[1]
+cid9 = new_campaign(("Email\n" + "\n".join(f"w{i}@w.org" for i in range(6)) + "\n").encode(), chunk_size="10", warm_on="1", warm_start="2", warm_step="2")
+del SENT[:]
+act(cid9, "start"); tick_now(cid9)
+k = camp(cid9)
+assert len(SENT) == 2 and "limit of 2" in k["note"] and (_d2.fromisoformat(k["next_run_at"]) - _d2.now(_z2.utc)).total_seconds() > 60, (len(SENT), dict(k))
+assert tick_now(cid9) == "waiting for the next batch" and len(SENT) == 2
+st9 = c.get(f"/admin/email/campaign/{cid9}/status").get_json()
+assert st9["sent_today"] == 2 and st9["cap_today"] == 2 and st9["note"] and st9["eta_ts"] >= st9["next_run_ts"] > st9["now_ts"]
+cid10 = new_campaign(b"Email\nh1@w.org\n", win_on="1", win_start="0", win_end="1", tz="UTC")  # window 00:00-01:00 UTC
+_hour = _d2.now(_z2.utc).hour
+act(cid10, "start"); del SENT[:]; tick_now(cid10)
+assert (len(SENT) == 1) == (_hour < 1) and (_hour < 1 or "Outside sending hours" in camp(cid10)["note"])
+
+# bounce detection: the dead address is marked, blocked and counted
+assert counts(cid) == {"sent": 4, "bounced": 1, "skipped": 1}  # the cron run that sent campaign 5 already read the bounce mail by itself
+_c = A.connect(); _c.execute("UPDATE email_recipients SET status='sent', error='' WHERE campaign_id=? AND status='bounced'", (cid,)); _c.execute("DELETE FROM email_unsubscribed WHERE source='bounce'")
+A.set_setting(_c, "mail_bounce_uid", "0"); _c.commit(); _c.close()
+assert "1 dead address" in act(cid, "bounces")
+assert counts(cid) == {"sent": 4, "bounced": 1, "skipped": 1} and one("SELECT source FROM email_unsubscribed WHERE email='232216@students.au.edu.pk'")["source"] == "bounce"
+assert "0 dead address" in act(cid, "bounces")  # the same bounce mail is not counted twice
+assert EC.bounced_addresses(DSN.replace(b"Status: 5.1.1", b"Status: 4.2.2")) == []  # a full mailbox is only temporary
+for _u, _needle in (("/admin/email/campaign/new", "Check message"), ("/admin/email/compose", "Bullet list"), ("/admin/email/settings", "postal address"),
+                    ("/admin/email", "Unsubscribed or blocked"), ("/admin/email/inbox", "Mailbox")):
+    _r = c.get(_u); assert _r.status_code == 200 and _needle in _r.get_data(as_text=True), _u
 # validation: missing file / subject
 assert c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "", "body": ""}).status_code == 200
 assert "Excel or CSV" in c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "s", "body": "b"}, follow_redirects=True).get_data(as_text=True)

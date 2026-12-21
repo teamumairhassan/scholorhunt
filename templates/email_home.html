@@ -11,15 +11,15 @@
   <p class="hint">Connected as <b>{{ c.username }}</b> (sending: {{ c.smtp_host }}:{{ c.smtp_port }}, receiving: {{ c.imap_host }}:{{ c.imap_port }}).</p>
   {% endif %}
   <div class="a-scroll"><table class="atable">
-    <tr><th>Sent last 24 hours</th><th>Failed last 24 hours</th><th>Sent in total</th></tr>
-    <tr><td><b>{{ health.sent }}</b></td><td><b style="{{ 'color:#b42318' if health.failed }}">{{ health.failed }}</b></td><td><b>{{ health.total }}</b></td></tr>
+    <tr><th>Sent last 24 hours</th><th>Failed or bounced last 24 hours</th><th>Sent in total</th><th>Unsubscribed or blocked</th></tr>
+    <tr><td><b>{{ health.sent }}</b></td><td><b style="{{ 'color:#b42318' if health.failed }}">{{ health.failed }}</b></td><td><b>{{ health.total }}</b></td><td><b>{{ health.unsub }}</b></td></tr>
   </table></div>
 </div>
 <div class="panel">
   <h2>Campaigns</h2>
   <p class="hint">A campaign sends one email to a whole list (Excel or CSV) in chunks, with a random pause between chunks. <a href="{{ url_for('email_campaign_new') }}"><b>+ New campaign</b></a></p>
   <div class="a-scroll"><table class="atable">
-    <tr><th>Name</th><th>Status</th><th>Sent</th><th>Waiting</th><th>Failed</th><th>Created</th></tr>
+    <tr><th>Name</th><th>Status</th><th>Sent</th><th>Waiting</th><th>Failed</th><th>Bounced</th><th>Created</th></tr>
     {% for r in rows %}
     <tr>
       <td><a href="{{ url_for('email_campaign', cid=r.c.id) }}"><b>{{ r.c.name }}</b></a></td>
@@ -27,9 +27,10 @@
       <td>{{ r.n.sent }} / {{ r.n.total }}</td>
       <td>{{ r.n.pending }}</td>
       <td>{{ r.n.failed }}</td>
+      <td>{{ r.n.bounced }}</td>
       <td>{{ r.c.created_at|nicedate }}</td>
     </tr>
-    {% else %}<tr><td colspan="6" class="empty">No campaigns yet.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="7" class="empty">No campaigns yet.</td></tr>{% endfor %}
   </table></div>
 </div>
 {% endblock %}

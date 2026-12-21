@@ -1,0 +1,16 @@
+<h3>Sending rhythm</h3>
+<p class="hint">Send <b>chunk size</b> mails, then wait a random time between <b>wait from</b> and <b>wait to</b> minutes, then the next chunk. Slow and irregular sending protects your address from being marked as spam.</p>
+<label>Chunk size (mails per batch)<input type="number" name="chunk_size" value="{{ r.chunk_size }}" min="1" max="500" style="width:7rem"></label>
+<label>Wait from (minutes)<input type="number" name="wait_min" value="{{ r.wait_min }}" min="0" max="1440" style="width:7rem"></label>
+<label>Wait to (minutes)<input type="number" name="wait_max" value="{{ r.wait_max }}" min="0" max="1440" style="width:7rem"></label>
+<label>Seconds between two mails inside a batch<input type="number" name="send_delay" value="{{ r.send_delay }}" min="0" max="120" style="width:7rem"></label>
+<h3>Sending hours <small>(recommended)</small></h3>
+<label class="chk"><input type="checkbox" name="win_on" value="1" {{ 'checked' if r.win_on }}> Only send during these hours, and pause overnight</label>
+<label>From hour<input type="number" name="win_start" value="{{ r.win_start }}" min="0" max="23" style="width:6rem"></label>
+<label>Until hour<input type="number" name="win_end" value="{{ r.win_end }}" min="1" max="24" style="width:6rem"></label>
+<label>Time zone of your readers<select name="tz">{% for z, label in timezones %}<option value="{{ z }}" {{ 'selected' if r.tz == z }}>{{ label }} ({{ z }})</option>{% endfor %}</select></label>
+<h3>Daily limit with warm-up <small>(recommended for a new address)</small></h3>
+<label class="chk"><input type="checkbox" name="warm_on" value="1" {{ 'checked' if r.warm_on }}> Limit the mails per day and raise the limit every day</label>
+<label>First day: at most<input type="number" name="warm_start" value="{{ r.warm_start }}" min="1" max="5000" style="width:7rem"></label>
+<label>Every next day add<input type="number" name="warm_step" value="{{ r.warm_step }}" min="0" max="5000" style="width:7rem"></label>
+<p class="hint">Example: 60 and +40 gives 60, 100, 140, 180 ... mails on days 1, 2, 3, 4. A new address that suddenly sends hundreds of mails is the most common reason for spam folders.</p>

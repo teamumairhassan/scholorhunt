@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Unsubscribe - ScholarHunt{% endblock %}
+{% block body %}
+<div class="panel login" style="max-width:34rem;">
+  {% if done %}
+  <h2>You are unsubscribed</h2>
+  <p>We will not send any more emails to <b>{{ email }}</b>. Sorry to see you go, and good luck with your studies!</p>
+  {% else %}
+  <h2>Unsubscribe</h2>
+  <p>Stop all emails from ScholarHunt to <b>{{ email }}</b>?</p>
+  <form method="post"><button class="btn">Yes, unsubscribe me</button></form>
+  {% endif %}
+</div>
+{% endblock %}
