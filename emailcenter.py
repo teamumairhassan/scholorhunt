@@ -162,7 +162,24 @@ NEW_COLUMNS = (("body_html", "TEXT NOT NULL DEFAULT ''"), ("note", "TEXT NOT NUL
                ("warm_start", "INTEGER NOT NULL DEFAULT 60"), ("warm_step", "INTEGER NOT NULL DEFAULT 40"))
 
 
+def tables_ready(con):
+    try:
+        for t in ("email_campaigns", "email_recipients", "email_unsubscribed"):
+            con.execute(f"SELECT 1 FROM {t} LIMIT 1")
+        for col, _ in NEW_COLUMNS:
+            con.execute(f"SELECT {col} FROM email_campaigns LIMIT 1")
+        return True
+    except Exception:
+        try:
+            con.rollback()
+        except Exception:
+            pass
+        return False
+
+
 def ensure_tables(con):
+    if tables_ready(con):  # nothing to change: no database writes on a normal page view
+        return
     pk = "SERIAL PRIMARY KEY" if A.PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
     for stmt in TABLES.replace("{PK}", pk).split(";"):
         con.execute(stmt)
@@ -1121,6 +1138,18 @@ def init(app_module):
     global A
     A = app_module
     app = A.app
+    @app.errorhandler(500)
+    def email_error_page(e):
+        # An admin who opens an Email page sees the real error instead of a blank "Internal Server Error".
+        if request.path.startswith("/admin/email") and A.session.get("admin"):
+            import traceback
+            err = getattr(e, "original_exception", None) or e
+            text = "".join(traceback.format_exception(type(err), err, err.__traceback__))
+            app.logger.error("Email page failed: %s", text)
+            return Response("<h1>Email page error</h1><p>Send this to your developer:</p><pre style='white-space:pre-wrap'>"
+                            + html.escape(text) + "</pre>", status=500, mimetype="text/html")
+        return e
+
     A.CSRF_EXEMPT.add("email_unsub")  # the unsubscribe button in a mail program posts without a login session
 
     # ---- public: one-click unsubscribe (the link in every campaign mail, and the mail program's own button)
