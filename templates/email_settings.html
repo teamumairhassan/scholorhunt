@@ -34,7 +34,6 @@
       <textarea name="postal_address" rows="3" placeholder="Umair Hassan&#10;Example Street 1&#10;12345 City, Germany">{{ c.postal_address }}</textarea></label>
     <label>Text above the unsubscribe link<textarea name="footer" rows="2">{{ c.footer }}</textarea></label>
     <label>Font of your mails<select name="font">{% for n, stack in fonts %}<option value="{{ n }}" {{ 'selected' if c.font == n }}>{{ n }}</option>{% endfor %}</select></label>
-    <label class="chk"><input type="checkbox" name="show_header" value="1" {{ 'checked' if c.show_header == '1' }}> Show the ScholarHunt logo at the top of mails</label>
     <label>Never email these addresses <small>(one per line; people who asked to be removed)</small><textarea name="blocklist" rows="3" placeholder="someone@example.com">{{ c.blocklist }}</textarea></label>
 
     <p>

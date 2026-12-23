@@ -960,13 +960,13 @@ _c = A.connect(); A.set_setting(_c, "public_url", "https://scholarhunt.test"); _
 r = c.post("/admin/email/settings", data={"csrf": token(), "what": "test", "username": "umair@scholarhunt.site", "password": "s3cret-pw",
                                            "smtp_host": "scholarhunt.site", "smtp_port": "465", "smtp_security": "ssl", "imap_host": "scholarhunt.site",
                                            "imap_port": "993", "imap_security": "ssl", "from_name": "Umair from ScholarHunt", "footer": "Reply unsubscribe to stop.",
-                                           "blocklist": "Blocked@x.org", "strict_tls": "1", "postal_address": "Umair Hassan\nExample Street 1\n12345 City, Germany", "show_header": "1"}, follow_redirects=True)
+                                           "blocklist": "Blocked@x.org", "strict_tls": "1", "postal_address": "Umair Hassan\nExample Street 1\n12345 City, Germany"}, follow_redirects=True)
 page_ = r.get_data(as_text=True)
 assert "Sending (SMTP): connected" in page_ and "Receiving (IMAP): connected" in page_, page_[:2000]
 assert "s3cret-pw" not in page_ and "s3cret-pw" not in c.get("/admin/email/settings").get_data(as_text=True)
 r = c.post("/admin/email/settings", data={"csrf": token(), "what": "save", "username": "umair@scholarhunt.site", "password": "", "smtp_host": "scholarhunt.site",
                                            "smtp_port": "465", "smtp_security": "ssl", "imap_host": "scholarhunt.site", "imap_port": "993", "imap_security": "ssl",
-                                           "from_name": "Umair from ScholarHunt", "footer": "Reply unsubscribe to stop.", "blocklist": "Blocked@x.org", "strict_tls": "1", "postal_address": "Umair Hassan\nExample Street 1\n12345 City, Germany", "show_header": "1"})
+                                           "from_name": "Umair from ScholarHunt", "footer": "Reply unsubscribe to stop.", "blocklist": "Blocked@x.org", "strict_tls": "1", "postal_address": "Umair Hassan\nExample Street 1\n12345 City, Germany"})
 _c = A.connect(); assert A.get_setting(_c, "mail_password") == "s3cret-pw"; _c.close()  # empty password keeps the saved one
 
 # inbox, message, reply
@@ -1139,8 +1139,8 @@ assert "<script" not in camp7["body_html"] and "<li>" in camp7["body_html"] and 
 del SENT[:]
 act(cid7, "start"); tick_now(cid7)
 mail_ = SENT[0]; html_ = mail_.get_body(("html",)).get_content(); text_ = mail_.get_body(("plain",)).get_content()
-assert "Hi Zoe," in html_ and "viewport" in html_ and "@media only screen and (max-width:640px)" in html_ and "max-width:100%" in html_  # responsive
-assert '<li style="margin:0 0 6px 0;">' in html_ and "Georgia" in html_ and "<script" not in html_ and "logo-header.png" in html_  # bullets and fonts survive
+assert "Hi Zoe," in html_ and "viewport" in html_ and "max-width:100%" in html_  # responsive
+assert '<li style="margin:0 0 6px 0;">' in html_ and "Georgia" in html_ and "<script" not in html_ and "logo-header.png" not in html_ and "<table" not in html_  # bullets and fonts survive
 assert "Umair Hassan" in html_ and "Example Street 1" in html_ and "Unsubscribe</a>" in html_ and "Example Street 1" in text_ and "Unsubscribe: https://scholarhunt.test/email/unsubscribe?e=zoe%40u.org" in text_
 assert mail_["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click" and mail_["List-Unsubscribe"].startswith("<https://scholarhunt.test/email/unsubscribe?e=zoe%40u.org&t=")
 # one click unsubscribe: public page, token checked, person never mailed again

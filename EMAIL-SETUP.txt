@@ -17,7 +17,7 @@ ADMIN > EMAIL
    Check the numbers, send yourself a test, press "Run automation". The campaign page is the live dashboard.
    The message editor has bullets, numbered lists, fonts, sizes, colours, alignment and links, a Preview (computer and
    phone) and "Check message", which warns about things spam filters dislike (shouting, stretched words, many emojis).
-   Mails are responsive HTML with a plain-text version.
+   Mails look like normal hand-typed emails (no logo or design), with a plain-text version.
    Sending hours and warm-up: only send during set hours (default 10-18 in Pakistan) and limit the mails per day,
    raising the limit every day (default 60, then +40 a day). A new address should be warmed up like this.
    Footer: your name and postal address (Settings, required to start) plus a one-click unsubscribe link. People who

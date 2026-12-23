@@ -54,11 +54,10 @@ THROTTLE_RE = re.compile(r"exceed|max(imum)? (emails|defers)|quota|rate.?limit|t
                          r"deferred|limit reached", re.I)
 
 FIELDS = ("smtp_host", "smtp_port", "smtp_security", "imap_host", "imap_port", "imap_security", "username",
-          "from_name", "from_email", "reply_to", "footer", "blocklist", "strict_tls", "postal_address", "show_header", "font")
+          "from_name", "from_email", "reply_to", "footer", "blocklist", "strict_tls", "postal_address", "font")
 DEFAULTS = {"smtp_port": "465", "smtp_security": "ssl", "imap_port": "993", "imap_security": "ssl", "strict_tls": "1",
-            "show_header": "1", "font": "Arial",
-            "footer": "You are receiving this email because it may be useful for your studies abroad. "
-                      "If you would rather not get emails like this, you can unsubscribe with one click."}
+            "font": "Arial",
+            "footer": "If you would rather not get these emails, you can unsubscribe here."}
 SECURITY = ("ssl", "starttls", "none")
 FONTS = (("Arial", "Arial, Helvetica, sans-serif"), ("Georgia", "Georgia, 'Times New Roman', serif"),
          ("Verdana", "Verdana, Geneva, sans-serif"), ("Trebuchet MS", "'Trebuchet MS', Helvetica, sans-serif"),
@@ -330,7 +329,7 @@ def footer_parts(c, unsub):
     text = "\n".join([ident] + address + ([""] if (address or ident) else []) + ([c["footer"].strip()] if c["footer"].strip() else [])
                      + ([f"Unsubscribe: {unsub}"] if unsub else []))
     e = html.escape
-    parts = [f"<b>{e(ident)}</b>"] + [e(ln) for ln in address]
+    parts = [e(ident)] + [e(ln) for ln in address]
     h = '<div style="margin:0 0 8px 0;">' + "<br>".join(parts) + "</div>"
     if c["footer"].strip():
         h += f'<div style="margin:0 0 8px 0;">{e(c["footer"].strip())}</div>'
@@ -340,39 +339,18 @@ def footer_parts(c, unsub):
 
 
 def render_html(c, body_html, footer_html="", preheader=""):
-    """The responsive email: a 600 px card on a light background that shrinks to the phone's width."""
-    e = html.escape
-    base, stack = c.get("base_url", ""), font_stack(c.get("font", "Arial"))
-    header = ""
-    if c.get("show_header") == "1" and base:
-        header = (f'<tr><td class="pad" style="padding:22px 36px 0 36px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-                  f'<td style="padding-right:12px;"><a href="{e(base)}/"><img src="{e(base)}/static/logo-header.png" alt="ScholarHunt" height="40" '
-                  f'style="display:block;height:40px;width:auto;border:0;"></a></td>'
-                  f'<td style="font-size:17px;font-weight:bold;"><a href="{e(base)}/" style="color:#0f2a5c;text-decoration:none;">ScholarHunt</a></td>'
-                  f'</tr></table></td></tr>')
-    hidden = (f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{e(preheader)}</div>' if preheader else "")
-    foot = (f'<tr><td class="pad" style="padding:0 36px 28px 36px;border-top:1px solid #e5e7eb;font-size:12px;line-height:19px;color:#6b7280;">'
-            f'<div style="height:18px;line-height:18px;">&nbsp;</div>{footer_html}</td></tr>') if footer_html else ""
+    """A plain, personal-looking email: no logo, no card, no background colour, like a mail typed by hand."""
+    stack = font_stack(c.get("font", "Arial"))
+    hidden = (f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{html.escape(preheader)}</div>' if preheader else "")
+    foot = (f'<div style="margin-top:32px;font-family:{stack};font-size:12px;line-height:18px;color:#777777;">{footer_html}</div>'
+            if footer_html else "")
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="x-apple-disable-message-reformatting"><meta name="color-scheme" content="light">
-<style>
-body{{margin:0;padding:0;-webkit-text-size-adjust:100%;}}
-img{{max-width:100%;height:auto;}}
-@media only screen and (max-width:640px){{
-  .container{{width:100%!important;border-radius:0!important;}}
-  .outer{{padding:0!important;}}
-  .pad{{padding-left:18px!important;padding-right:18px!important;}}
-  .body{{font-size:17px!important;line-height:27px!important;}}
-}}
-</style></head>
-<body style="margin:0;padding:0;background:#f3f5f9;">{hidden}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f5f9;"><tr><td class="outer" align="center" style="padding:24px 12px;">
-<table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background:#ffffff;border-radius:10px;">
-{header}
-<tr><td class="pad body" style="padding:28px 36px 24px 36px;font-family:{stack};font-size:16px;line-height:26px;color:#1f2937;">{inline_defaults(body_html)}</td></tr>
+<style>img{{max-width:100%;height:auto;}}</style></head>
+<body>{hidden}
+<div style="font-family:{stack};font-size:15px;line-height:24px;color:#222222;">{inline_defaults(body_html)}</div>
 {foot}
-</table></td></tr></table></body></html>"""
+</body></html>"""
 
 
 def build_message(c, to, subject, text, html_body="", campaign=False, reply_to=None, in_reply_to=None, references=None, preheader=""):
@@ -1204,7 +1182,6 @@ def init(app_module):
             A.set_setting(con, "mail_postal_address", "\n".join(ln.strip() for ln in f.get("postal_address", "").splitlines() if ln.strip())[:400])
             A.set_setting(con, "mail_blocklist", f.get("blocklist", "").strip()[:20000])
             A.set_setting(con, "mail_strict_tls", "1" if f.get("strict_tls") else "0")
-            A.set_setting(con, "mail_show_header", "1" if f.get("show_header") else "0")
             A.set_setting(con, "mail_font", f.get("font") if f.get("font") in {n for n, _ in FONTS} else "Arial")
             if f.get("password"):
                 A.set_setting(con, "mail_password", f.get("password"))
