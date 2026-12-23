@@ -15,6 +15,7 @@ How a campaign keeps running: a hosting request (Vercel) cannot sleep for an hou
 page itself while it is open, (2) /api/cron/email, called every minute by a cron job, and (3) the built-in scheduler on
 an own server (RUN_SCHEDULER=1). Progress lives in the database, so nothing is lost between ticks.
 """
+import base64
 import csv
 import html
 import imaplib
@@ -38,6 +39,7 @@ from flask import Response, abort, flash, has_request_context, jsonify, redirect
 
 import mailer
 import analytics
+import autopace
 import listcare
 import richtext
 
@@ -162,10 +164,17 @@ NEW_COLUMNS = (("body_html", "TEXT NOT NULL DEFAULT ''"), ("note", "TEXT NOT NUL
                ("win_start", "INTEGER NOT NULL DEFAULT 10"), ("win_end", "INTEGER NOT NULL DEFAULT 18"),
                ("tz", "TEXT NOT NULL DEFAULT 'Asia/Karachi'"), ("warm_on", "INTEGER NOT NULL DEFAULT 0"),
                ("warm_start", "INTEGER NOT NULL DEFAULT 60"), ("warm_step", "INTEGER NOT NULL DEFAULT 40"),
-               ("bounce_paused", "INTEGER NOT NULL DEFAULT 0"))
+               ("bounce_paused", "INTEGER NOT NULL DEFAULT 0"),
+               ("auto_pace", "INTEGER NOT NULL DEFAULT 0"), ("hour_cap", "INTEGER NOT NULL DEFAULT 45"),
+               ("daily_limit", "INTEGER NOT NULL DEFAULT 30"), ("limit_day", "TEXT NOT NULL DEFAULT ''"),
+               ("trouble", "INTEGER NOT NULL DEFAULT 0"), ("pace_log", "TEXT NOT NULL DEFAULT ''"),
+               ("track_opens", "INTEGER NOT NULL DEFAULT 0"), ("invite", "INTEGER NOT NULL DEFAULT 0"),
+               ("seed_to", "TEXT NOT NULL DEFAULT ''"), ("seed_day", "TEXT NOT NULL DEFAULT ''"))
 
 
-CLICK_COLUMNS = (("clicked_at", "TEXT"), ("clicks", "INTEGER NOT NULL DEFAULT 0"))
+CLICK_COLUMNS = (("clicked_at", "TEXT"), ("clicks", "INTEGER NOT NULL DEFAULT 0"),
+                 ("sr", "TEXT NOT NULL DEFAULT ''"), ("opened_at", "TEXT"), ("opens", "INTEGER NOT NULL DEFAULT 0"),
+                 ("subscribed_at", "TEXT"))
 
 
 def tables_ready(con):
@@ -338,7 +347,14 @@ def unsubscribe_url(c, email):
     return f"{c['base_url']}/email/unsubscribe?e={quote(email)}&t={mailer.unsubscribe_token(A.app.secret_key, 'mailunsub:' + email)}"
 
 
-def footer_parts(c, unsub):
+def subscribe_url(c, email):
+    if not c.get("base_url"):
+        return ""
+    from urllib.parse import quote
+    return f"{c['base_url']}/email/subscribe?e={quote(email)}&t={mailer.unsubscribe_token(A.app.secret_key, 'join:' + email)}"
+
+
+def footer_parts(c, unsub, join=""):
     """(text, html) of the closing block: who sends this, where they live, and how to stop."""
     ident = c["from_name"] or c["from_email"]
     address = [ln.strip() for ln in c["postal_address"].splitlines() if ln.strip()]
@@ -351,6 +367,10 @@ def footer_parts(c, unsub):
         h += f'<div style="margin:0 0 8px 0;">{e(c["footer"].strip())}</div>'
     if unsub:
         h += f'<div><a href="{e(unsub)}" style="color:#6b7280;text-decoration:underline;">Unsubscribe</a></div>'
+    if join:
+        text = f"Would you like to keep getting emails like this? Subscribe: {join}\n\n" + text
+        h = (f'<div style="margin:0 0 16px 0;font-size:14px;line-height:22px;color:#222222;">Would you like to keep getting emails like this? '
+             f'<a href="{e(join)}" style="color:#1d4ed8;">Yes, subscribe me</a>. If not, use the unsubscribe link below.</div>') + h
     return text, h
 
 
@@ -369,13 +389,13 @@ def render_html(c, body_html, footer_html="", preheader=""):
 </body></html>"""
 
 
-def build_message(c, to, subject, text, html_body="", campaign=False, reply_to=None, in_reply_to=None, references=None, preheader="", track=None):
+def build_message(c, to, subject, text, html_body="", campaign=False, reply_to=None, in_reply_to=None, references=None, preheader="", track=None, invite=False, opens=False):
     """One mail: plain text + responsive HTML. Campaign mails also get the identity footer and the unsubscribe headers."""
     from_addr = c["from_email"]
     unsub = unsubscribe_url(c, to) if campaign else ""
     foot_text = foot_html = ""
     if campaign:
-        foot_text, foot_html = footer_parts(c, unsub)
+        foot_text, foot_html = footer_parts(c, unsub, subscribe_url(c, to) if invite else "")
     if track:
         token = listcare.click_token(A.app.secret_key, track)
         text, html_body = listcare.tag_text(text, c["base_url"], token), listcare.tag_html(html_body, c["base_url"], token)
@@ -397,7 +417,11 @@ def build_message(c, to, subject, text, html_body="", campaign=False, reply_to=N
         if unsub:
             msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     msg.set_content(plain)
-    msg.add_alternative(render_html(c, html_body, foot_html, preheader) if html_body else to_html(plain), subtype="html")
+    rich = render_html(c, html_body, foot_html, preheader) if html_body else to_html(plain)
+    if track and opens and c["base_url"]:
+        pixel = f'<img src="{c["base_url"]}/email/o/{listcare.click_token(A.app.secret_key, track)}.gif" width="1" height="1" alt="">'
+        rich = rich.replace("</body>", pixel + "</body>") if "</body>" in rich else rich + pixel
+    msg.add_alternative(rich, subtype="html")
     return msg
 
 
@@ -779,6 +803,25 @@ def extract_people(rows):
     return people
 
 
+def extract_serials(rows):
+    """{email: serial} from a column headed Sr, S.No, Serial or #."""
+    rows = [r for r in rows if any(r)]
+    if not rows:
+        return {}
+    head = [re.sub(r"[^a-z#]", "", h.lower()) for h in rows[0]]
+    col = next((i for i, h in enumerate(head) if h in ("sr", "srno", "sno", "serial", "serialno", "#")), None)
+    if col is None:
+        return {}
+    out = {}
+    for r in rows[1:]:
+        for cell in r:
+            email = clean_email(cell)
+            if email and col < len(r):
+                out.setdefault(listcare.fix_typo(email), r[col][:20])
+                break
+    return out
+
+
 def add_recipients(con, cid, people, c):
     """Insert the people into the campaign. Returns a dict of counts."""
     now = A.now_utc().isoformat()
@@ -852,6 +895,11 @@ def iso_to_ts(iso):
 
 def day_cap(camp, now):
     """How many mails may go out on the day of 'now' (None = no daily limit). Day 1 = the day the campaign started."""
+    if autopace.val(camp, "auto_pace"):
+        tz = tz_of(camp["tz"])
+        since = datetime.fromisoformat(camp["limit_day"]).date() if camp["limit_day"] else A.now_utc().astimezone(tz).date()
+        ahead = max(0, (now.astimezone(tz).date() - since).days)
+        return min(autopace.CEILING, int(camp["daily_limit"] * 1.5 ** min(ahead, 20)))  # later days: the estimate if all goes well
     if not camp["warm_on"]:
         return None
     tz = tz_of(camp["tz"])
@@ -911,13 +959,15 @@ def estimate_finish(con, camp, pending):
         n = min(room, remaining, (cap - done) if cap is not None else room)
         per_day[day] = done + n
         remaining -= n
+        cap_h = autopace.val(camp, "hour_cap")
+        floor = n * 3600 / cap_h if cap_h else 0
         t += timedelta(seconds=n * camp["send_delay"])
         if remaining <= 0:
             return t.timestamp()
         room -= n
         if room <= 0:
             room = camp["chunk_size"]
-            t += timedelta(minutes=avg_wait)
+            t += timedelta(seconds=max(avg_wait * 60, floor))
     return 0
 
 
@@ -929,6 +979,10 @@ def counts_of(con, cid):
         n[r["status"]] = r["n"]
     n["total"] = sum(n.values())
     n["clicked"] = con.execute("SELECT COUNT(*) AS n FROM email_recipients WHERE campaign_id=? AND clicked_at IS NOT NULL", (cid,)).fetchone()["n"]
+    for key, col in (("opened", "opened_at"), ("subscribed", "subscribed_at")):
+        n[key] = con.execute(f"SELECT COUNT(*) AS n FROM email_recipients WHERE campaign_id=? AND {col} IS NOT NULL", (cid,)).fetchone()["n"]
+    n["unsubscribed"] = con.execute("SELECT COUNT(*) AS n FROM email_recipients WHERE campaign_id=? AND sent_at IS NOT NULL AND email IN "
+                                    "(SELECT email FROM email_unsubscribed WHERE source='unsubscribed')", (cid,)).fetchone()["n"]
     return n
 
 
@@ -972,12 +1026,58 @@ def pause_with(con, cid, message):
     set_campaign(con, cid, status="paused", last_error=message[:300], next_run_at=None)
 
 
+def new_day(con, camp, c, now):
+    """Auto pace: on the first tick of a day, set today's limit from the results of the last sending day."""
+    tz = tz_of(camp["tz"])
+    today = now.astimezone(tz).date()
+    if camp["limit_day"] == today.isoformat():
+        return
+    limit, reason = autopace.START, "careful first day"
+    if camp["limit_day"]:
+        if imap_ready(c):
+            try:
+                check_bounces(con, c)
+            except Exception:
+                con.rollback()
+                A.app.logger.warning("Bounce check failed", exc_info=True)
+        last = datetime.fromisoformat(camp["limit_day"]).date()
+        start = datetime(last.year, last.month, last.day, tzinfo=tz).astimezone(timezone.utc)
+        end = datetime(today.year, today.month, today.day, tzinfo=tz).astimezone(timezone.utc)
+        limit, reason = autopace.decide(camp["daily_limit"], *autopace.day_stats(con, camp["id"], start.isoformat(), end.isoformat()), camp["trouble"])
+    set_campaign(con, camp["id"], daily_limit=limit, limit_day=today.isoformat(), trouble=0,
+                 pace_log=autopace.add_log(camp, today.isoformat(), limit, reason))
+
+
+def slow_down(con, camp, reason):
+    limit = max(autopace.FLOOR, camp["daily_limit"] // 2)
+    set_campaign(con, camp["id"], daily_limit=limit, trouble=1,
+                 pace_log=autopace.add_log(camp, A.now_utc().date().isoformat(), limit, reason))
+
+
+def send_seed(con, camp, c, smtp, now):
+    """Once a day a copy goes to your own test address, so you can see where it lands."""
+    today = now.astimezone(tz_of(camp["tz"])).date().isoformat()
+    if not camp["seed_to"] or camp["seed_day"] == today:
+        return
+    to = camp["seed_to"]
+    try:
+        smtp.send_message(build_message(c, to, personalize(camp["subject"], "Test Reader", to), personalize(camp["body"], "Test Reader", to),
+                                        personalize(camp["body_html"], "Test Reader", to, as_html=True) if camp["body_html"] else "",
+                                        campaign=True, invite=camp["invite"]))
+        set_campaign(con, camp["id"], seed_day=today)
+    except Exception:
+        A.app.logger.warning("Could not send the daily test copy", exc_info=True)
+
+
 def _tick(con, cid, budget):
     camp = con.execute("SELECT * FROM email_campaigns WHERE id=?", (cid,)).fetchone()
     now = A.now_utc()
     set_campaign(con, cid, last_tick_at=now.isoformat())
     if camp["next_run_at"] and camp["next_run_at"] > now.isoformat():
         return "waiting for the next batch"
+    if camp["auto_pace"]:
+        new_day(con, camp, cfg(con), now)
+        camp = con.execute("SELECT * FROM email_campaigns WHERE id=?", (cid,)).fetchone()
     g = gate(camp, now, sent_today(con, camp, now))
     if g:
         set_campaign(con, cid, next_run_at=g[0].isoformat(), note=g[1])
@@ -1009,6 +1109,7 @@ def _tick(con, cid, budget):
         return "connection problem"
     sent_now = 0
     try:
+        send_seed(con, camp, c, smtp, now)
         while chunk_sent < camp["chunk_size"] and time.time() - started < budget:
             if con.execute("SELECT status FROM email_campaigns WHERE id=?", (cid,)).fetchone()["status"] != "running":
                 return "stopped"
@@ -1019,6 +1120,10 @@ def _tick(con, cid, budget):
             rec = con.execute("SELECT * FROM email_recipients WHERE campaign_id=? AND status='pending' ORDER BY id LIMIT 1", (cid,)).fetchone()
             if not rec:
                 break
+            again = autopace.hour_wait(con, camp["hour_cap"], A.now_utc())
+            if again:
+                set_campaign(con, cid, next_run_at=again.isoformat(), note=f"Hourly limit of {camp['hour_cap']} reached.", chunk_sent=chunk_sent)
+                return f"sent {sent_now}, then paused: hourly limit"
             stamp = A.now_utc().isoformat()
             if rec["email"] in stop:
                 con.execute("UPDATE email_recipients SET status='skipped', error='on your do-not-email list', updated_at=? WHERE id=?", (stamp, rec["id"]))
@@ -1027,7 +1132,8 @@ def _tick(con, cid, budget):
             try:
                 body_html = personalize(camp["body_html"], rec["name"], rec["email"], as_html=True) if camp["body_html"] else ""
                 msg = build_message(c, rec["email"], personalize(camp["subject"], rec["name"], rec["email"]),
-                                    personalize(camp["body"], rec["name"], rec["email"]), body_html, campaign=True, track=rec["id"])
+                                    personalize(camp["body"], rec["name"], rec["email"]), body_html, campaign=True, track=rec["id"],
+                                    invite=camp["invite"], opens=camp["track_opens"])
                 smtp.send_message(msg)
             except Exception as e:
                 kind = classify(e)
@@ -1045,6 +1151,8 @@ def _tick(con, cid, budget):
                 streak += 1  # throttled or connection lost: the person stays pending and is retried later
                 wait = THROTTLE_WAIT if kind == "throttle" else 5
                 text = ("The mail server asked us to slow down: " if kind == "throttle" else "Lost the connection to the mail server: ") + short_error(e)
+                if kind == "throttle" and camp["auto_pace"]:
+                    slow_down(con, camp, "halved: the mail server asked to slow down")
                 if streak >= BAD_STREAK:
                     pause_with(con, cid, text + f" Paused after {streak} problems in a row.")
                 else:
@@ -1144,7 +1252,10 @@ def campaign_form_values(form):
     return {"chunk_size": clamp(form.get("chunk_size"), 1, 500, 40), "wait_min": low, "wait_max": high,
             "send_delay": clamp(form.get("send_delay"), 0, 120, 4), "win_on": 1 if form.get("win_on") else 0,
             "win_start": start, "win_end": end, "tz": tz, "warm_on": 1 if form.get("warm_on") else 0,
-            "warm_start": clamp(form.get("warm_start"), 1, 5000, 60), "warm_step": clamp(form.get("warm_step"), 0, 5000, 40)}
+            "warm_start": clamp(form.get("warm_start"), 1, 5000, 60), "warm_step": clamp(form.get("warm_step"), 0, 5000, 40),
+            "auto_pace": 1 if form.get("auto_pace") else 0, "hour_cap": clamp(form.get("hour_cap"), 0, 1000, 45),
+            "track_opens": 1 if form.get("track_opens") else 0, "invite": 1 if form.get("invite") else 0,
+            "seed_to": clean_email(form.get("seed_to"))}
 
 
 def body_from_form(form):
@@ -1185,6 +1296,7 @@ def init(app_module):
         if done:
             now = A.now_utc().isoformat()
             con.execute("INSERT INTO email_unsubscribed(email, source, created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING", (email, "unsubscribed", now))
+            con.execute("DELETE FROM subscribers WHERE email=?", (email,))
             con.execute("UPDATE email_recipients SET status='skipped', error='unsubscribed', updated_at=? WHERE email=? AND status='pending'", (now, email))
             con.commit()
         return render_template("email_unsubscribe.html", email=email, done=done)
@@ -1199,6 +1311,35 @@ def init(app_module):
             con.execute("UPDATE email_recipients SET clicks=clicks+1, clicked_at=COALESCE(clicked_at, ?) WHERE id=?", (A.now_utc().isoformat(), rid))
             con.commit()
         return "", 204
+
+    @app.route("/email/subscribe", methods=["GET", "POST"], endpoint="email_join")
+    def email_join():
+        """The "Yes, subscribe me" link. Only the button press counts, so mail scanners cannot subscribe anybody."""
+        email = clean_email(request.args.get("e"))
+        if not email or not mailer.valid_token(app.secret_key, "join:" + email, request.args.get("t", "")):
+            abort(400, "This link is not valid.")
+        done = request.method == "POST"
+        if done:
+            con = A.db()
+            ensure_tables(con)
+            now = A.now_utc().isoformat()
+            con.execute("DELETE FROM email_unsubscribed WHERE email=? AND source='unsubscribed'", (email,))
+            con.execute("INSERT INTO subscribers(email, created_at, confirmed_at) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET "
+                        "confirmed_at=COALESCE(subscribers.confirmed_at, excluded.confirmed_at)", (email, now, now))
+            con.execute("UPDATE email_recipients SET subscribed_at=COALESCE(subscribed_at, ?) WHERE email=? AND sent_at IS NOT NULL", (now, email))
+            con.commit()
+        return render_template("email_join.html", email=email, done=done)
+
+    @app.get("/email/o/<token>.gif", endpoint="email_open")
+    def email_open(token):
+        rid = listcare.read_token(app.secret_key, token)
+        if rid:
+            con = A.db()
+            ensure_tables(con)
+            con.execute("UPDATE email_recipients SET opens=opens+1, opened_at=COALESCE(opened_at, ?) WHERE id=?", (A.now_utc().isoformat(), rid))
+            con.commit()
+        gif = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+        return Response(gif, mimetype="image/gif", headers={"Cache-Control": "no-store"})
 
     @app.get("/admin/email", endpoint="email_home")
     @A.admin_required
@@ -1402,8 +1543,9 @@ def init(app_module):
         con = A.db()
         ensure_tables(con)
         c = cfg(con)
-        v = {"name": "", "subject": "", "body_html": clean_html(text_to_html(SAMPLE_BODY)), "chunk_size": 10, "wait_min": 20, "wait_max": 30,
-             "send_delay": 4, "win_on": 1, "win_start": 10, "win_end": 18, "tz": "Asia/Karachi", "warm_on": 1, "warm_start": 20, "warm_step": 10}
+        v = {"name": "", "subject": "", "body_html": clean_html(text_to_html(SAMPLE_BODY)), "chunk_size": 10, "wait_min": 12, "wait_max": 16,
+             "send_delay": 4, "win_on": 1, "win_start": 10, "win_end": 18, "tz": "Asia/Karachi", "warm_on": 1, "warm_start": 20, "warm_step": 10, "auto_pace": 1, "hour_cap": 45, "track_opens": 0,
+             "invite": 1, "seed_to": ""}
         if request.method == "POST":
             f = request.form
             text, body_html = body_from_form(f)
@@ -1415,17 +1557,24 @@ def init(app_module):
                     raise ValueError("Write a subject and a message.")
                 if not upload or not upload.filename:
                     raise ValueError("Choose your Excel or CSV file with the email addresses.")
-                people = extract_people(read_rows(upload.filename, upload.read()))
+                sheet = read_rows(upload.filename, upload.read())
+                people = extract_people(sheet)
                 now = A.now_utc().isoformat()
                 name = v["name"] or upload.filename.rsplit(".", 1)[0][:80]
                 cols = "name, subject, body, body_html, status, chunk_size, wait_min, wait_max, send_delay, win_on, win_start, win_end, tz, warm_on, warm_start, warm_step, created_at"
                 vals = (name, v["subject"], text, body_html, "draft", v["chunk_size"], v["wait_min"], v["wait_max"], v["send_delay"], v["win_on"],
                         v["win_start"], v["win_end"], v["tz"], v["warm_on"], v["warm_start"], v["warm_step"], now)
+                extra = ("auto_pace", "hour_cap", "track_opens", "invite", "seed_to")
+                cols += ", " + ", ".join(extra)
+                vals += tuple(v[k] for k in extra)
                 sql = f"INSERT INTO email_campaigns({cols}) VALUES({','.join('?' * len(vals))})"
                 cur = con.execute(sql + (" RETURNING id" if A.PG else ""), vals)
                 cid = cur.fetchone()["id"] if A.PG else cur.lastrowid
                 con.commit()
                 n = add_recipients(con, cid, people, c)
+                for email, sr in extract_serials(sheet).items():
+                    con.execute("UPDATE email_recipients SET sr=? WHERE campaign_id=? AND email=?", (sr, cid, email))
+                con.commit()
                 msg = f"List loaded: {n['ok']} people ready"
                 for key, label in (("duplicate", "duplicates removed"), ("invalid", "invalid addresses ignored"),
                                    ("skipped", "skipped (the reason is shown next to each)"), ("fixed", "typos corrected")):
@@ -1446,15 +1595,29 @@ def init(app_module):
         ensure_tables(con)
         camp = con.execute("SELECT * FROM email_campaigns WHERE id=?", (cid,)).fetchone() or abort(404)
         flt = request.args.get("status", "")
-        if flt not in ("pending", "sent", "failed", "skipped", "bounced"):
+        if flt not in ("pending", "sent", "failed", "skipped", "bounced", "opened", "clicked", "subscribed", "unsubscribed"):
             flt = ""
+        q = request.args.get("q", "").strip().lower()[:100]
         page = clamp(request.args.get("page"), 1, 100000, 1)
         n = counts_of(con, cid)
-        total = n[flt] if flt else n["total"]
-        where, args = ("AND status=?", (cid, flt)) if flt else ("", (cid,))
-        rows = con.execute(f"SELECT * FROM email_recipients WHERE campaign_id=? {where} ORDER BY id LIMIT {RECIPIENT_PAGE} OFFSET {(page - 1) * RECIPIENT_PAGE}", args).fetchall()
+        unsub = "(SELECT email FROM email_unsubscribed WHERE source='unsubscribed')"
+        where, args = "campaign_id=?", [cid]
+        if flt in ("opened", "clicked", "subscribed"):
+            where += f" AND {flt}_at IS NOT NULL"
+        elif flt == "unsubscribed":
+            where += f" AND sent_at IS NOT NULL AND email IN {unsub}"
+        elif flt:
+            where += " AND status=?"
+            args.append(flt)
+        if q:
+            where += " AND (sr=? OR LOWER(email) LIKE ? OR LOWER(name) LIKE ?)"
+            args += [q, f"%{q}%", f"%{q}%"]
+        total = con.execute(f"SELECT COUNT(*) AS n FROM email_recipients WHERE {where}", args).fetchone()["n"]
+        rows = con.execute(f"SELECT *, CASE WHEN email IN {unsub} THEN 1 ELSE 0 END AS gone FROM email_recipients WHERE {where} "
+                           f"ORDER BY id LIMIT {RECIPIENT_PAGE} OFFSET {(page - 1) * RECIPIENT_PAGE}", args).fetchall()
+        days = autopace.report(con, cid, tz_of(camp["tz"]))
         c = cfg(con)
-        return render_template("email_campaign.html", tab="home", camp=camp, n=n, rows=rows, flt=flt, page=page,
+        return render_template("email_campaign.html", days=days, q=q, tab="home", camp=camp, n=n, rows=rows, flt=flt, page=page,
                                pages=max(1, math.ceil(total / RECIPIENT_PAGE)), smtp_ok=smtp_ready(c), st=status_data(con, cid),
                                default_to=c["from_email"], fonts=FONTS, timezones=TIMEZONES, has_address=bool(c["postal_address"].strip()),
                                imap_ok=imap_ready(c))
@@ -1522,6 +1685,13 @@ def init(app_module):
                 con.commit()
                 flash("Campaign deleted.")
                 return redirect(url_for("email_home"))
+        elif what == "seed_inbox":
+            set_campaign(con, cid, pace_log=autopace.add_log(camp, A.now_utc().date().isoformat(), camp["daily_limit"], "you confirmed: landed in the inbox"))
+            flash("Noted: the test landed in the inbox.")
+        elif what == "seed_spam":
+            slow_down(con, camp, "halved: the test landed in spam")
+            set_campaign(con, cid, status="paused", next_run_at=None, last_error="The test mail landed in spam. Check the spam records and the wording, then press Resume.")
+            flash("Campaign paused and the daily limit halved.")
         elif what == "test":
             to = clean_email(f.get("to"))
             if not to:
@@ -1531,7 +1701,7 @@ def init(app_module):
             else:
                 try:
                     send_one(c, to, "[TEST] " + personalize(camp["subject"], "Sample Name", to), personalize(camp["body"], "Sample Name", to),
-                             personalize(camp["body_html"], "Sample Name", to, as_html=True) if camp["body_html"] else "", campaign=True)
+                             personalize(camp["body_html"], "Sample Name", to, as_html=True) if camp["body_html"] else "", campaign=True, invite=camp["invite"])
                     flash(f"Test mail sent to {to}. This is exactly what your list will receive.")
                 except Exception as e:
                     flash("Could not send the test: " + short_error(e))
@@ -1560,9 +1730,12 @@ def init(app_module):
         flt = request.args.get("status", "failed")
         out = io.StringIO()
         w = csv.writer(out)
-        w.writerow(["Email", "Name", "Status", "Error", "Sent at", "Clicked at"])
-        for r in con.execute("SELECT * FROM email_recipients WHERE campaign_id=? AND status=? ORDER BY id", (cid, flt)).fetchall():
-            w.writerow([r["email"], r["name"], r["status"], r["error"], r["sent_at"] or "", r["clicked_at"] or ""])
+        w.writerow(["Sr", "Email", "Name", "Status", "Error", "Sent at", "Opened at", "Clicked at", "Subscribed at"])
+        where, args = ("", (cid,)) if flt == "all" else (" AND status=?", (cid, flt))
+        for r in con.execute(f"SELECT * FROM email_recipients WHERE campaign_id=?{where} ORDER BY id", args).fetchall():
+            name = r["name"] if r["name"][:1] not in ("=", "+", "-", "@") else "'" + r["name"]  # no spreadsheet formulas
+            w.writerow([r["sr"], r["email"], name, r["status"], r["error"], r["sent_at"] or "", r["opened_at"] or "",
+                        r["clicked_at"] or "", r["subscribed_at"] or ""])
         return Response(out.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": f"attachment; filename=campaign-{cid}-{flt}.csv"})
 

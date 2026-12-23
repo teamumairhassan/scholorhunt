@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Subscribe - ScholarHunt{% endblock %}
+{% block body %}
+<div class="panel login" style="max-width:34rem;">
+  {% if done %}
+  <h2>You are subscribed</h2>
+  <p>We will email new opportunities to <b>{{ email }}</b>. Every email has an unsubscribe link.</p>
+  {% else %}
+  <h2>Subscribe</h2>
+  <p>Would you like ScholarHunt to email new scholarships, internships and jobs to <b>{{ email }}</b>? You can unsubscribe at any time. See our <a href="/page/privacy-policy">Privacy Policy</a>.</p>
+  <form method="post"><button class="btn">Yes, subscribe me</button></form>
+  {% endif %}
+</div>
+{% endblock %}

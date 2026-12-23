@@ -9,11 +9,11 @@
   {% include "_emailnav.html" %}
   <div class="st-meter"><i id="bar" style="width:{{ (100 * (n.sent + n.failed + n.skipped + n.bounced) / n.total)|round(1) if n.total else 0 }}%"></i></div>
   <div class="a-scroll"><table class="atable">
-    <tr><th>People</th><th>Sent</th><th>Clicked</th><th>Waiting</th><th>Failed</th><th>Bounced</th><th>Skipped</th><th>Sent today</th></tr>
-    <tr><td id="c_total"><b>{{ n.total }}</b></td><td id="c_sent"><b>{{ n.sent }}</b></td><td id="c_clicked"><b>{{ n.clicked }}</b></td><td id="c_pending"><b>{{ n.pending }}</b></td>
+    <tr><th>People</th><th>Sent</th><th>Opened</th><th>Clicked</th><th>Subscribed</th><th>Unsubscribed</th><th>Waiting</th><th>Failed</th><th>Bounced</th><th>Skipped</th><th>Sent today</th></tr>
+    <tr><td id="c_total"><b>{{ n.total }}</b></td><td id="c_sent"><b>{{ n.sent }}</b></td><td id="c_opened"><b>{{ n.opened }}</b></td><td id="c_clicked"><b>{{ n.clicked }}</b></td><td id="c_subscribed"><b>{{ n.subscribed }}</b></td><td id="c_unsubscribed"><b>{{ n.unsubscribed }}</b></td><td id="c_pending"><b>{{ n.pending }}</b></td>
         <td id="c_failed"><b>{{ n.failed }}</b></td><td id="c_bounced"><b>{{ n.bounced }}</b></td><td id="c_skipped"><b>{{ n.skipped }}</b></td><td id="c_today"><b>{{ st.sent_today }}{% if st.cap_today %} / {{ st.cap_today }}{% endif %}</b></td></tr>
   </table></div>
-  <p class="hint">"Clicked" counts people who opened a link to your website from this mail. Use the Link button or a full https:// address. Opens are not tracked.</p>
+  <p class="hint">"Clicked" counts people who opened a link to your website from this mail. Use the Link button or a full https:// address. "Opened" is only counted if switched on below, and is approximate.</p>
   <p class="st-big" id="line">&nbsp;</p>
   <p class="hint" id="eta"></p>
   <p class="hint" id="note" style="display:none;"></p>
@@ -29,6 +29,14 @@
   {% if imap_ok %}{{ act('bounces', 'Check for bounced mails', 'btn ghost') }}{% endif %}
   {% if not smtp_ok %}<p class="flash" style="background:#fff7e0;border-color:#ecd48a;">Sending is not set up yet. <a href="{{ url_for('email_settings') }}">Open Settings</a>.</p>{% endif %}
   {% if not has_address %}<p class="flash" style="background:#fff7e0;border-color:#ecd48a;">Before you can start, add your name and postal address in <a href="{{ url_for('email_settings') }}">Settings</a>. It is shown at the bottom of every mail next to the unsubscribe link.</p>{% endif %}
+  {% if camp.seed_to %}<p class="hint">Today's test copy goes to <b>{{ camp.seed_to }}</b>. Where did it land? {{ act('seed_inbox', 'Inbox', 'btn ghost') }}{{ act('seed_spam', 'Spam', 'btn ghost') }}</p>{% endif %}
+  <h3>Day by day</h3>
+  <div class="a-scroll"><table class="atable">
+    <tr><th>Date</th><th>Sent</th><th>Opened</th><th>Clicked</th><th>Subscribed</th><th>Unsubscribed</th><th>Bounced</th><th>Failed</th></tr>
+    {% for d in days %}<tr><td>{{ d.day }}</td><td>{{ d.sent }}</td><td>{{ d.opened }}</td><td>{{ d.clicked }}</td><td>{{ d.subscribed }}</td><td>{{ d.unsubscribed }}</td><td>{{ d.bounced }}</td><td>{{ d.failed }}</td></tr>
+    {% else %}<tr><td colspan="8" class="empty">Nothing sent yet.</td></tr>{% endfor %}
+  </table></div>
+  {% if camp.auto_pace and camp.pace_log %}<h3>Pace decisions</h3><pre>{{ camp.pace_log }}</pre>{% endif %}
   <h3>Latest activity</h3>
   <div class="a-scroll"><table class="atable" id="recent"><tr><td class="empty">Nothing sent yet.</td></tr></table></div>
 </div>
@@ -61,18 +69,21 @@
 <div class="panel">
   <h2>People ({{ n.total }})</h2>
   <p class="a-range">
-    {% for key, label in (('', 'All'), ('pending', 'Waiting'), ('sent', 'Sent'), ('failed', 'Failed'), ('bounced', 'Bounced'), ('skipped', 'Skipped')) %}
+    {% for key, label in (('', 'All'), ('pending', 'Waiting'), ('sent', 'Sent'), ('opened', 'Opened'), ('clicked', 'Clicked'), ('subscribed', 'Subscribed'), ('unsubscribed', 'Unsubscribed'), ('failed', 'Failed'), ('bounced', 'Bounced'), ('skipped', 'Skipped')) %}
     <a class="mini {{ 'on' if flt == key }}" href="{{ url_for('email_campaign', cid=camp.id, status=key or None) }}">{{ label }}</a>{% endfor %}
   </p>
+  <form method="get"><input name="q" value="{{ q }}" placeholder="Serial number, email or name"> <button class="mini">Search</button>
+    <a class="mini" href="{{ url_for('email_campaign_export', cid=camp.id, status='all') }}">Download everything (CSV)</a></form>
   <div class="a-scroll"><table class="atable">
-    <tr><th>Email</th><th>Name</th><th>Status</th><th>Clicked</th><th>Detail</th></tr>
-    {% for r in rows %}<tr><td>{{ r.email }}</td><td>{{ r.name }}</td><td>{{ r.status }}</td><td>{{ r.clicked_at|nicedate if r.clicked_at }}</td><td style="white-space:normal;">{{ r.error or (r.sent_at|nicedate if r.sent_at) }}</td></tr>
-    {% else %}<tr><td colspan="5" class="empty">Nobody here.</td></tr>{% endfor %}
+    <tr><th>Sr</th><th>Email</th><th>Name</th><th>Status</th><th>Sent</th><th>Opened</th><th>Clicked</th><th>Subscribed</th><th>Detail</th></tr>
+    {% for r in rows %}<tr><td>{{ r.sr }}</td><td>{{ r.email }}</td><td>{{ r.name }}</td><td>{{ r.status }}{% if r.gone and r.sent_at %}, unsubscribed{% endif %}</td>
+      {% for at in (r.sent_at, r.opened_at, r.clicked_at, r.subscribed_at) %}<td>{{ at|nicedate if at }}</td>{% endfor %}<td style="white-space:normal;">{{ r.error }}</td></tr>
+    {% else %}<tr><td colspan="9" class="empty">Nobody here.</td></tr>{% endfor %}
   </table></div>
   {% if pages > 1 %}<p class="a-range">
-    {% if page > 1 %}<a class="mini" href="{{ url_for('email_campaign', cid=camp.id, status=flt or None, page=page-1) }}">Previous</a>{% endif %}
+    {% if page > 1 %}<a class="mini" href="{{ url_for('email_campaign', cid=camp.id, status=flt or None, q=q or None, page=page-1) }}">Previous</a>{% endif %}
     <span class="hint">Page {{ page }} of {{ pages }}</span>
-    {% if page < pages %}<a class="mini" href="{{ url_for('email_campaign', cid=camp.id, status=flt or None, page=page+1) }}">Next</a>{% endif %}
+    {% if page < pages %}<a class="mini" href="{{ url_for('email_campaign', cid=camp.id, status=flt or None, q=q or None, page=page+1) }}">Next</a>{% endif %}
   </p>{% endif %}
 </div>
 
@@ -106,7 +117,7 @@
   function render(d) {
     last = d;
     var c = d.counts, done = c.sent + c.failed + c.skipped + c.bounced;
-    ['total', 'sent', 'clicked', 'pending', 'failed', 'bounced', 'skipped'].forEach(function (k) { $('c_' + k).innerHTML = '<b>' + c[k] + '</b>'; });
+    ['total', 'sent', 'opened', 'clicked', 'subscribed', 'unsubscribed', 'pending', 'failed', 'bounced', 'skipped'].forEach(function (k) { $('c_' + k).innerHTML = '<b>' + c[k] + '</b>'; });
     $('c_today').innerHTML = '<b>' + d.sent_today + (d.cap_today ? ' / ' + d.cap_today : '') + '</b>';
     $('note').style.display = d.note ? '' : 'none'; $('note').textContent = d.note || '';
     $('bar').style.width = (c.total ? 100 * done / c.total : 0) + '%';

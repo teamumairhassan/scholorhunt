@@ -1,3 +1,9 @@
+<h3>Automatic pace</h3>
+<label class="chk"><input type="checkbox" name="auto_pace" value="1" {{ 'checked' if r.auto_pace }}> Set the daily limit from the results (starts at 30; grows by half after a healthy day; halves on warnings). Replaces the warm-up numbers below.</label>
+<label>Never more than this many an hour (0 = no limit)<input type="number" name="hour_cap" value="{{ r.hour_cap }}" min="0" max="1000" style="width:7rem"></label>
+<label>Your test address <small>(gets one copy each sending day, so you can see if it lands in spam)</small><input type="email" name="seed_to" value="{{ r.seed_to }}" placeholder="you@gmail.com"></label>
+<label class="chk"><input type="checkbox" name="invite" value="1" {{ 'checked' if r.invite }}> Ask "Would you like to keep getting these?" with a "Yes, subscribe me" link</label>
+<label class="chk"><input type="checkbox" name="track_opens" value="1" {{ 'checked' if r.track_opens }}> Count opens (hidden image; only approximate, and in Germany/EU it needs the reader's consent)</label>
 <h3>Sending rhythm</h3>
 <p class="hint">Send <b>chunk size</b> mails, then wait a random time between <b>wait from</b> and <b>wait to</b> minutes, then the next chunk. Slow and irregular sending protects your address from being marked as spam.</p>
 <label>Chunk size (mails per batch)<input type="number" name="chunk_size" value="{{ r.chunk_size }}" min="1" max="500" style="width:7rem"></label>

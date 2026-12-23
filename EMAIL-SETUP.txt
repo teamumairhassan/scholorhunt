@@ -48,3 +48,13 @@ ADMIN > EMAIL
 5. Clicks
    The campaign page shows who opened a link to your website. Opens are not tracked (unreliable, and the hidden
    image makes spam filters more suspicious).
+
+6. Automatic pace and the dashboard
+   The daily limit starts at 30 and is set again each sending day from the last one: healthy (bounces and unsubscribes
+   under 2%) grows it by half, 2-5% keeps it, over 5% halves it. A "slow down" from the server halves it, and pressing
+   "Spam" for your test copy halves it and pauses. The hourly ceiling (45) covers all campaigns together.
+   The campaign page shows each serial number, a day-by-day table and a CSV download.
+
+7. Law
+   Only email people who agreed to it. Under German law (UWG section 7) advertising mail needs prior express consent,
+   and a mail asking people to subscribe can itself count as advertising. An unsubscribe link does not replace consent.

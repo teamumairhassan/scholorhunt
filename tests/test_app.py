@@ -1200,6 +1200,7 @@ for _u, _needle in (("/admin/email/campaign/new", "Check message"), ("/admin/ema
                     ("/admin/email", "Unsubscribed or blocked"), ("/admin/email/inbox", "Mailbox")):
     _r = c.get(_u); assert _r.status_code == 200 and _needle in _r.get_data(as_text=True), _u
 
+
 # list cleaning
 import listcare as LC
 cid20 = new_campaign(b"Name,Email\nALI KHAN,ali@gmial.com\nx,info@uni.org\ny,z@mailinator.com\nSara,sara@uni.org\nBo,bo@uni.org\n")
@@ -1226,6 +1227,28 @@ _c = A.connect(); _c.execute("UPDATE email_recipients SET status='bounced' WHERE
 assert tick_now(cid20) == "paused: too many bounces" and camp(cid20)["status"] == "paused"
 act(cid20, "resume")
 assert tick_now(cid20) != "paused: too many bounces"  # Resume carries on
+# serial numbers, subscribe link, opens, hourly ceiling, automatic pace
+import autopace as AP
+_c = A.connect(); _c.execute("UPDATE email_recipients SET sent_at=NULL"); _c.commit(); _c.close()
+cid30 = new_campaign(b"Sr,Name,Email\n7,[Name hidden],s1@p.org\n8,Ann,s2@p.org\n", invite="1", track_opens="1", auto_pace="1", hour_cap="1", seed_to="me@gmail.com", win_on="", warm_on="")
+del SENT[:]
+act(cid30, "start"); tick_now(cid30)
+assert [m["To"] for m in SENT] == ["me@gmail.com", "s1@p.org"], [m["To"] for m in SENT]
+assert "Hourly limit" in camp(cid30)["note"] and camp(cid30)["daily_limit"] == 30
+h_ = SENT[1].get_body(("html",)).get_content()
+assert "Yes, subscribe me" in h_ and "/email/o/" in h_ and one("SELECT sr FROM email_recipients WHERE campaign_id=? AND email='s1@p.org'", cid30)["sr"] == "7"
+join_ = EC.subscribe_url(EC.cfg(A.connect()), "s1@p.org").replace("https://scholarhunt.test", "")
+assert anon.get(join_).status_code == 200 and one("SELECT * FROM subscribers WHERE email='s1@p.org'") is None
+assert "You are subscribed" in anon.post(join_).get_data(as_text=True) and one("SELECT confirmed_at FROM subscribers WHERE email='s1@p.org'")["confirmed_at"]
+assert anon.post(join_.replace("&t=", "&t=0")).status_code == 400
+rid_ = one("SELECT id FROM email_recipients WHERE campaign_id=? AND email='s1@p.org'", cid30)["id"]
+assert anon.get(f"/email/o/{LC.click_token(A.app.secret_key, rid_)}.gif").mimetype == "image/gif"
+page_ = c.get(f"/admin/email/campaign/{cid30}?q=7").get_data(as_text=True)
+assert "Day by day" in page_ and "s1@p.org" in page_ and "Pace decisions" in page_
+assert "7,s1@p.org" in c.get(f"/admin/email/campaign/{cid30}/export?status=all").get_data(as_text=True)
+act(cid30, "seed_spam")
+assert camp(cid30)["status"] == "paused" and camp(cid30)["daily_limit"] == 15
+assert AP.decide(30, 30, 0, 0, 0)[0] == 45 and AP.decide(100, 100, 3, 0, 0)[0] == 100 and AP.decide(100, 100, 8, 0, 0)[0] == 50 and AP.decide(100, 10, 0, 0, 0)[0] == 100
 # validation: missing file / subject
 assert c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "", "body": ""}).status_code == 200
 assert "Excel or CSV" in c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "s", "body": "b"}, follow_redirects=True).get_data(as_text=True)
