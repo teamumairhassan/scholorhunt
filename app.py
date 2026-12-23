@@ -287,7 +287,7 @@ def csrf_token():
     return session["csrf"]
 
 
-CSRF_EXEMPT = {"zernio_webhook", "zernio_deliver", "unsubscribe", "confirm", "count_share", "track_click", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke"}  # no cookies: they use tokens
+CSRF_EXEMPT = {"zernio_webhook", "zernio_deliver", "unsubscribe", "confirm", "count_share", "track_click", "mcp", "api_tool", "oauth_token", "oauth_register", "oauth_revoke", "email_seen"}  # no cookies: they use tokens
 
 
 @app.before_request

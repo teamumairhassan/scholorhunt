@@ -65,6 +65,7 @@ PAGES = {
 <p>Your privacy matters to us. This page explains in simple words what information ScholarHunt collects, why we collect it and what we do with it. By using this website, you agree to this policy.</p>
 
 <h2>1. Information We Collect</h2>
+<p><b>Links in our emails.</b> A link from one of our emails to this website carries a code, so we can see that the link was opened.</p>
 <p><b>Your email address.</b> We only collect your email if you type it into our subscribe form.</p>
 <p><b>Basic technical data.</b> Like most websites, our hosting service may record things such as your IP address, browser type and the pages you open. This is used to keep the site running and safe.</p>
 <p><b>Visit statistics.</b> To see which scholarships people read, we count page views and clicks on the Apply Now and Official Website buttons. For this we keep the approximate country and city, the device, system, browser and language, the website you came from and a scrambled code made from your IP address and browser. We do not save your IP address itself, we do not use tracking cookies and we cannot tell who you are from this data. It is deleted automatically after 90 days. We do not count visitors who send a "Do Not Track" or "Global Privacy Control" signal.</p>

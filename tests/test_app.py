@@ -4,6 +4,7 @@ import io, json, os, sys, tempfile, threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+os.environ["EMAIL_DNS_CHECK"] = "0"
 CALLS = []
 GEMINI_CALLS = []
 COMMENT_SLUG = "sample-0"
@@ -593,10 +594,10 @@ assert "pending@example.com" not in [i["to"][0] for i in items]
 m = [i for i in items if i["to"] == ["a@example.com"]][0]
 assert m["from"] == "Umair from ScholarHunt <admin@scholarhunt.site>" and m["to"] == ["a@example.com"]
 assert m["subject"] == "Mail Test Scholarship" and "Fully funded PhD in Geneva" in m["text"]
-assert m.get("html") and "Read More" in m["html"] and "#comments" in m["html"] and "https://example.test/post/" in m["text"]  # newsletter-style mail
+assert m.get("html") and "<img" not in m["html"] and "<table" not in m["html"] and "https://example.test/post/" in m["html"] and "https://example.test/post/" in m["text"]  # plain mail
 unsub = _re.search(r"https://example.test(/unsubscribe\?e=\S+)", m["text"]).group(1)
 rich = A.mailer.build(dict(one("SELECT * FROM posts WHERE id=?", mail_id)), A.CATEGORIES, "https://example.test", "a@example.com", "s", "rich")
-assert "/media/" in rich[1] and "script" not in rich[1].lower()
+assert "/media/" not in rich[1] and "script" not in rich[1].lower()
 # the same post is never emailed twice automatically, and the button only finishes what is missing
 c.post(f"/admin/post/{mail_id}/email", data={"csrf": token()})
 assert len(MAILS) == 1
@@ -1198,6 +1199,33 @@ assert EC.bounced_addresses(DSN.replace(b"Status: 5.1.1", b"Status: 4.2.2")) == 
 for _u, _needle in (("/admin/email/campaign/new", "Check message"), ("/admin/email/compose", "Bullet list"), ("/admin/email/settings", "postal address"),
                     ("/admin/email", "Unsubscribed or blocked"), ("/admin/email/inbox", "Mailbox")):
     _r = c.get(_u); assert _r.status_code == 200 and _needle in _r.get_data(as_text=True), _u
+
+# list cleaning
+import listcare as LC
+cid20 = new_campaign(b"Name,Email\nALI KHAN,ali@gmial.com\nx,info@uni.org\ny,z@mailinator.com\nSara,sara@uni.org\nBo,bo@uni.org\n")
+assert counts(cid20) == {"pending": 3, "skipped": 2}
+row_ = one("SELECT name FROM email_recipients WHERE campaign_id=? AND email='ali@gmail.com'", cid20)
+assert row_["name"] == "Ali Khan"
+assert LC.spread(["a@x", "b@x", "c@y"], lambda e: e) == ["a@x", "c@y", "b@x"]
+# click tracking: only our own links are marked, and only a valid mark is counted
+tok_ = LC.click_token(A.app.secret_key, 5)
+h_ = LC.tag_html('<a href="https://scholarhunt.test/post/a?x=1">a</a><a href="https://other.org/">b</a>', "https://scholarhunt.test", tok_)
+assert f"x=1&amp;em={tok_}" in h_ and 'href="https://other.org/"' in h_
+assert LC.tag_text("See https://www.scholarhunt.test/jobs.", "https://scholarhunt.test", tok_).endswith(f"/jobs?em={tok_}.")
+assert LC.read_token(A.app.secret_key, tok_) == 5 and LC.read_token(A.app.secret_key, "5.bad") is None
+rid_ = one("SELECT id FROM email_recipients WHERE campaign_id=? AND email='sara@uni.org'", cid20)["id"]
+visitor = A.app.test_client()
+agent_ = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537.36"}
+assert visitor.post("/email/seen", data={"em": LC.click_token(A.app.secret_key, rid_)}, headers=agent_).status_code == 204
+assert visitor.post("/email/seen", data={"em": f"{rid_}.wrong"}, headers=agent_).status_code == 204
+assert one("SELECT clicks FROM email_recipients WHERE id=?", rid_)["clicks"] == 1
+assert "Clicked" in c.get(f"/admin/email/campaign/{cid20}").get_data(as_text=True)
+# too many bounces pauses a campaign once
+act(cid20, "start")
+_c = A.connect(); _c.execute("UPDATE email_recipients SET status='bounced' WHERE campaign_id=? AND status='pending'", (cid20,)); _c.commit(); _c.close()
+assert tick_now(cid20) == "paused: too many bounces" and camp(cid20)["status"] == "paused"
+act(cid20, "resume")
+assert tick_now(cid20) != "paused: too many bounces"  # Resume carries on
 # validation: missing file / subject
 assert c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "", "body": ""}).status_code == 200
 assert "Excel or CSV" in c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "s", "body": "b"}, follow_redirects=True).get_data(as_text=True)

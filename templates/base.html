@@ -83,6 +83,11 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')c()});
 document.getElementById('subOk').focus();})();
 </script>
 {% endif %}
+<script>
+(function(){var q=new URLSearchParams(location.search),t=q.get('em');if(!t)return;
+fetch('/email/seen',{method:'POST',body:new URLSearchParams({em:t})});
+q.delete('em');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:'')+location.hash);})();
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -51,50 +51,25 @@ def excerpt(content_html, limit=300):
 
 
 def build(post, categories, base_url, to_email, secret, style="plain"):
-    """Return (subject, html, text, unsubscribe_url) for one recipient: always the illustrated newsletter
-    (logo, title, byline with the founder's photo, thumbnail, excerpt, Read More / Comment buttons, founder box)."""
+    """Return (subject, html, text, unsubscribe_url) for one recipient: a short, plain, personal-looking mail."""
     e = html.escape
     post_url = f"{base_url}/post/{post['slug']}"
     unsub = f"{base_url}/unsubscribe?e={quote(to_email)}&t={unsubscribe_token(secret, to_email)}"
     summary = excerpt(post["content_html"], 300)
-    image = f"{base_url}/media/{quote(post['thumb'])}"
-    logo = f"{base_url}/static/logo-header.png"
-    avatar = f"{base_url}/static/author.jpg"
     title = post["title"]
-    subject = title
-    try:
-        when = datetime.fromisoformat(str(post["published_at"] or post["created_at"]).replace("Z", "+00:00")).strftime("%B %-d, %Y")
-    except (ValueError, TypeError):
-        when = ""
-    font = "font-family:Arial,Helvetica,sans-serif;color:#1e1e1e;"
-    btn = "display:inline-block;background:#1d4ed8;color:#ffffff;font-size:16px;line-height:20px;text-decoration:none;padding:14px 26px;border-radius:2px;"
     body = f"""<!doctype html>
-<html><body style="margin:0;padding:0;background:#ffffff;{font}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;"><tr><td align="center" style="padding:16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;{font}">
-<tr><td style="padding:0 0 22px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td style="padding-right:18px;"><a href="{e(base_url)}/"><img src="{e(logo)}" alt="ScholarHunt" height="56" style="display:block;height:56px;width:auto;border:0;"></a></td>
-<td style="font-size:17px;font-weight:bold;"><a href="{e(base_url)}/" style="color:#1e1e1e;text-decoration:none;">ScholarHunt</a></td>
-</tr></table></td></tr>
-<tr><td style="padding:0 0 18px;font-size:32px;line-height:38px;font-weight:bold;"><a href="{e(post_url)}" style="color:#1e1e1e;text-decoration:none;">{e(title)}</a></td></tr>
-<tr><td style="padding:0 0 26px;font-size:16px;line-height:24px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td style="padding-right:10px;"><img src="{e(avatar)}" alt="" width="36" height="36" style="display:block;width:36px;height:36px;border-radius:50%;border:0;"></td>
-<td style="font-size:16px;">By <b>Engr. Umair Hassan</b>{(' on ' + e(when)) if when else ''}</td></tr></table></td></tr>
-<tr><td style="padding:0 0 22px;"><a href="{e(post_url)}"><img src="{e(image)}" alt="{e(title)}" width="528" style="display:block;width:100%;max-width:528px;height:auto;border:0;"></a></td></tr>
-<tr><td style="padding:0 0 34px;font-size:17px;line-height:28px;">{e(summary)}</td></tr>
-<tr><td style="padding:0 0 34px;"><a href="{e(post_url)}" style="{btn}">Read More</a>&nbsp;&nbsp;<a href="{e(post_url)}#comments" style="{btn}">Comment</a></td></tr>
-<tr><td style="padding:0 0 26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e3e3e3;"><tr>
-<td width="76" valign="top" style="padding:18px 14px 0 0;"><img src="{e(avatar)}" alt="Engr. Umair Hassan" width="64" height="64" style="display:block;width:64px;height:64px;border-radius:50%;border:0;"></td>
-<td valign="top" style="padding-top:18px;font-size:14px;line-height:22px;color:#444444;"><b style="color:#1e1e1e;">Engr. Umair Hassan</b><br>Founder of ScholarHunt. We share scholarships, fellowships, internships and jobs from around the world to help students study and grow internationally.</td>
-</tr></table></td></tr>
-<tr><td style="padding:0 0 10px;font-size:14px;line-height:22px;color:#555555;">You can also reply to this email to leave a comment.</td></tr>
-<tr><td style="font-size:12px;line-height:18px;color:#888888;">You get this because you subscribed on ScholarHunt. <a href="{e(unsub)}" style="color:#888888;">Unsubscribe</a></td></tr>
-</table></td></tr></table></body></html>"""
-    text = (f"{title}\n\nBy Engr. Umair Hassan{(' on ' + when) if when else ''}\n\n{summary}\n\n"
-            f"Read more: {post_url}\nComment: {post_url}#comments\n\n"
-            f"You can also reply to this email to leave a comment.\n\n"
-            f"You get this because you subscribed on ScholarHunt. Unsubscribe: {unsub}\n")
-    return subject, body, text, unsub
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
+<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;color:#222222;">
+<p>Hi,</p>
+<p>I just added this on ScholarHunt: <b>{e(title)}</b></p>
+<p>{e(summary)}</p>
+<p>Details are here: <a href="{e(post_url)}">{e(post_url)}</a></p>
+<p>Best,<br>Umair</p>
+<p style="margin-top:32px;font-size:12px;line-height:18px;color:#777777;">You get this because you subscribed on ScholarHunt. <a href="{e(unsub)}" style="color:#777777;">Unsubscribe</a></p>
+</div></body></html>"""
+    text = (f"Hi,\n\nI just added this on ScholarHunt: {title}\n\n{summary}\n\nDetails are here: {post_url}\n\n"
+            f"Best,\nUmair\n\nYou get this because you subscribed on ScholarHunt. Unsubscribe: {unsub}\n")
+    return title, body, text, unsub
 
 
 def send_comment_reply(base_url, to_email, name, post, comment, reply, reply_to=None):

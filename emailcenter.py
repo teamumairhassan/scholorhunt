@@ -37,6 +37,8 @@ from zoneinfo import ZoneInfo
 from flask import Response, abort, flash, has_request_context, jsonify, redirect, render_template, request, url_for
 
 import mailer
+import analytics
+import listcare
 import richtext
 
 A = None  # the app module, set by init()
@@ -48,6 +50,7 @@ PER_PAGE = 25           # inbox rows per page
 RECIPIENT_PAGE = 100    # recipient rows per page on the campaign page
 BAD_STREAK = 6          # this many problems in a row pause the campaign (protects the sender reputation)
 THROTTLE_WAIT = 15      # minutes to wait when the server says "too many mails"
+BOUNCE_LIMIT = 0.05     # pause when more than this share of a campaign's mails came back
 BOUNCE_EVERY = 10       # minutes between automatic bounce checks while a campaign runs
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
 THROTTLE_RE = re.compile(r"exceed|max(imum)? (emails|defers)|quota|rate.?limit|too many|try again later|temporar|throttl|"
@@ -158,7 +161,11 @@ CREATE TABLE IF NOT EXISTS email_unsubscribed(
 NEW_COLUMNS = (("body_html", "TEXT NOT NULL DEFAULT ''"), ("note", "TEXT NOT NULL DEFAULT ''"), ("win_on", "INTEGER NOT NULL DEFAULT 0"),
                ("win_start", "INTEGER NOT NULL DEFAULT 10"), ("win_end", "INTEGER NOT NULL DEFAULT 18"),
                ("tz", "TEXT NOT NULL DEFAULT 'Asia/Karachi'"), ("warm_on", "INTEGER NOT NULL DEFAULT 0"),
-               ("warm_start", "INTEGER NOT NULL DEFAULT 60"), ("warm_step", "INTEGER NOT NULL DEFAULT 40"))
+               ("warm_start", "INTEGER NOT NULL DEFAULT 60"), ("warm_step", "INTEGER NOT NULL DEFAULT 40"),
+               ("bounce_paused", "INTEGER NOT NULL DEFAULT 0"))
+
+
+CLICK_COLUMNS = (("clicked_at", "TEXT"), ("clicks", "INTEGER NOT NULL DEFAULT 0"))
 
 
 def tables_ready(con):
@@ -167,6 +174,8 @@ def tables_ready(con):
             con.execute(f"SELECT 1 FROM {t} LIMIT 1")
         for col, _ in NEW_COLUMNS:
             con.execute(f"SELECT {col} FROM email_campaigns LIMIT 1")
+        for col, _ in CLICK_COLUMNS:
+            con.execute(f"SELECT {col} FROM email_recipients LIMIT 1")
         return True
     except Exception:
         try:
@@ -190,6 +199,13 @@ def ensure_tables(con):
         except Exception:
             con.rollback()
             con.execute(f"ALTER TABLE email_campaigns ADD COLUMN {col} {ddl}")
+            con.commit()
+    for col, ddl in CLICK_COLUMNS:
+        try:
+            con.execute(f"SELECT {col} FROM email_recipients LIMIT 1")
+        except Exception:
+            con.rollback()
+            con.execute(f"ALTER TABLE email_recipients ADD COLUMN {col} {ddl}")
             con.commit()
 
 
@@ -353,13 +369,16 @@ def render_html(c, body_html, footer_html="", preheader=""):
 </body></html>"""
 
 
-def build_message(c, to, subject, text, html_body="", campaign=False, reply_to=None, in_reply_to=None, references=None, preheader=""):
+def build_message(c, to, subject, text, html_body="", campaign=False, reply_to=None, in_reply_to=None, references=None, preheader="", track=None):
     """One mail: plain text + responsive HTML. Campaign mails also get the identity footer and the unsubscribe headers."""
     from_addr = c["from_email"]
     unsub = unsubscribe_url(c, to) if campaign else ""
     foot_text = foot_html = ""
     if campaign:
         foot_text, foot_html = footer_parts(c, unsub)
+    if track:
+        token = listcare.click_token(A.app.secret_key, track)
+        text, html_body = listcare.tag_text(text, c["base_url"], token), listcare.tag_html(html_body, c["base_url"], token)
     plain = text.rstrip() + (("\n\n-- \n" + foot_text) if foot_text else "")
     msg = EmailMessage()
     msg["From"] = formataddr((c["from_name"], from_addr)) if c["from_name"] else from_addr
@@ -768,6 +787,8 @@ def add_recipients(con, cid, people, c):
         "SELECT DISTINCT email FROM email_recipients WHERE status IN ('sent','bounced') AND campaign_id<>?", (cid,)).fetchall()}
     seen, rows = set(), []
     counts = {"total": len(people), "ok": 0, "invalid": 0, "duplicate": 0, "skipped": 0, "bad_examples": []}
+    counts["fixed"] = 0
+    checked = []
     for raw_email, raw_name in people:
         email = clean_email(raw_email)
         if not email:
@@ -775,19 +796,31 @@ def add_recipients(con, cid, people, c):
             if len(counts["bad_examples"]) < 5 and raw_email:
                 counts["bad_examples"].append(raw_email[:60])
             continue
+        better = listcare.fix_typo(email)
+        counts["fixed"] += better != email
+        email = better
+        raw_name = listcare.tidy_name(clean_name(raw_name))
         if email in seen:
             counts["duplicate"] += 1
             continue
         seen.add(email)
+        checked.append((email, raw_name))
+    dead = listcare.dead_domains({e.partition("@")[2] for e, _ in checked})
+    for email, raw_name in checked:
+        why = "this domain cannot receive email" if email.partition("@")[2] in dead else listcare.risk(email)
         if email in stop:
             rows.append((cid, email, clean_name(raw_name), "skipped", "on your do-not-email list (or unsubscribed or bounced)", now))
             counts["skipped"] += 1
         elif email in already:
             rows.append((cid, email, clean_name(raw_name), "skipped", "already emailed in an earlier campaign", now))
             counts["skipped"] += 1
+        elif why:
+            rows.append((cid, email, clean_name(raw_name), "skipped", why, now))
+            counts["skipped"] += 1
         else:
             rows.append((cid, email, clean_name(raw_name), "pending", "", now))
             counts["ok"] += 1
+    rows = listcare.spread(rows, lambda r: r[1])
     for i in range(0, len(rows), 100):
         part = rows[i:i + 100]
         con.execute("INSERT INTO email_recipients(campaign_id, email, name, status, error, updated_at) VALUES "
@@ -895,6 +928,7 @@ def counts_of(con, cid):
     for r in con.execute("SELECT status, COUNT(*) AS n FROM email_recipients WHERE campaign_id=? GROUP BY status", (cid,)).fetchall():
         n[r["status"]] = r["n"]
     n["total"] = sum(n.values())
+    n["clicked"] = con.execute("SELECT COUNT(*) AS n FROM email_recipients WHERE campaign_id=? AND clicked_at IS NOT NULL", (cid,)).fetchone()["n"]
     return n
 
 
@@ -948,6 +982,13 @@ def _tick(con, cid, budget):
     if g:
         set_campaign(con, cid, next_run_at=g[0].isoformat(), note=g[1])
         return "outside sending hours or daily limit reached"
+    n = counts_of(con, cid)
+    out = n["sent"] + n["bounced"]
+    # pause once, when the rate is first crossed; pressing Resume carries on
+    if n["bounced"] >= 3 and n["bounced"] > out * BOUNCE_LIMIT and not camp["bounce_paused"]:
+        set_campaign(con, cid, bounce_paused=1)
+        pause_with(con, cid, f"{n['bounced']} of {out} mails bounced. Sending more to a bad list sends you to spam: check the list, then press Resume.")
+        return "paused: too many bounces"
     c = cfg(con)
     if not smtp_ready(c):
         set_campaign(con, cid, last_error="Email settings are not complete. Open Email > Settings.")
@@ -986,7 +1027,7 @@ def _tick(con, cid, budget):
             try:
                 body_html = personalize(camp["body_html"], rec["name"], rec["email"], as_html=True) if camp["body_html"] else ""
                 msg = build_message(c, rec["email"], personalize(camp["subject"], rec["name"], rec["email"]),
-                                    personalize(camp["body"], rec["name"], rec["email"]), body_html, campaign=True)
+                                    personalize(camp["body"], rec["name"], rec["email"]), body_html, campaign=True, track=rec["id"])
                 smtp.send_message(msg)
             except Exception as e:
                 kind = classify(e)
@@ -1148,6 +1189,17 @@ def init(app_module):
             con.commit()
         return render_template("email_unsubscribe.html", email=email, done=done)
 
+    @app.post("/email/seen", endpoint="email_seen")
+    def email_seen():
+        """Sent by the page a reader opened from a mail (script only, so most mail scanners are not counted)."""
+        rid = listcare.read_token(app.secret_key, request.form.get("em", ""))
+        if rid and not analytics.skip_request(request.headers.get("User-Agent", "")):
+            con = A.db()
+            ensure_tables(con)
+            con.execute("UPDATE email_recipients SET clicks=clicks+1, clicked_at=COALESCE(clicked_at, ?) WHERE id=?", (A.now_utc().isoformat(), rid))
+            con.commit()
+        return "", 204
+
     @app.get("/admin/email", endpoint="email_home")
     @A.admin_required
     def email_home():
@@ -1204,6 +1256,13 @@ def init(app_module):
                         flash(f"{label}: connected and logged in. It works.")
                     except Exception as e:
                         flash(f"{label}: failed. {short_error(e)}")
+            elif what == "dns":
+                domain = (c["from_email"].rpartition("@")[2] or "").lower()
+                if not domain:
+                    flash("Fill in your email address first.")
+                else:
+                    for _, line in listcare.domain_report(domain):
+                        flash(line)
             elif what == "test_send":
                 to = clean_email(f.get("to"))
                 if not to:
@@ -1343,8 +1402,8 @@ def init(app_module):
         con = A.db()
         ensure_tables(con)
         c = cfg(con)
-        v = {"name": "", "subject": "", "body_html": clean_html(text_to_html(SAMPLE_BODY)), "chunk_size": 40, "wait_min": 60, "wait_max": 70,
-             "send_delay": 4, "win_on": 1, "win_start": 10, "win_end": 18, "tz": "Asia/Karachi", "warm_on": 1, "warm_start": 60, "warm_step": 40}
+        v = {"name": "", "subject": "", "body_html": clean_html(text_to_html(SAMPLE_BODY)), "chunk_size": 10, "wait_min": 20, "wait_max": 30,
+             "send_delay": 4, "win_on": 1, "win_start": 10, "win_end": 18, "tz": "Asia/Karachi", "warm_on": 1, "warm_start": 20, "warm_step": 10}
         if request.method == "POST":
             f = request.form
             text, body_html = body_from_form(f)
@@ -1369,7 +1428,7 @@ def init(app_module):
                 n = add_recipients(con, cid, people, c)
                 msg = f"List loaded: {n['ok']} people ready"
                 for key, label in (("duplicate", "duplicates removed"), ("invalid", "invalid addresses ignored"),
-                                   ("skipped", "skipped (do-not-email list or emailed before)")):
+                                   ("skipped", "skipped (the reason is shown next to each)"), ("fixed", "typos corrected")):
                     if n[key]:
                         msg += f", {n[key]} {label}"
                 if n["bad_examples"]:
@@ -1501,9 +1560,9 @@ def init(app_module):
         flt = request.args.get("status", "failed")
         out = io.StringIO()
         w = csv.writer(out)
-        w.writerow(["Email", "Name", "Status", "Error", "Sent at"])
+        w.writerow(["Email", "Name", "Status", "Error", "Sent at", "Clicked at"])
         for r in con.execute("SELECT * FROM email_recipients WHERE campaign_id=? AND status=? ORDER BY id", (cid, flt)).fetchall():
-            w.writerow([r["email"], r["name"], r["status"], r["error"], r["sent_at"] or ""])
+            w.writerow([r["email"], r["name"], r["status"], r["error"], r["sent_at"] or "", r["clicked_at"] or ""])
         return Response(out.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": f"attachment; filename=campaign-{cid}-{flt}.csv"})
 

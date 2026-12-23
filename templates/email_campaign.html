@@ -9,10 +9,11 @@
   {% include "_emailnav.html" %}
   <div class="st-meter"><i id="bar" style="width:{{ (100 * (n.sent + n.failed + n.skipped + n.bounced) / n.total)|round(1) if n.total else 0 }}%"></i></div>
   <div class="a-scroll"><table class="atable">
-    <tr><th>People</th><th>Sent</th><th>Waiting</th><th>Failed</th><th>Bounced</th><th>Skipped</th><th>Sent today</th></tr>
-    <tr><td id="c_total"><b>{{ n.total }}</b></td><td id="c_sent"><b>{{ n.sent }}</b></td><td id="c_pending"><b>{{ n.pending }}</b></td>
+    <tr><th>People</th><th>Sent</th><th>Clicked</th><th>Waiting</th><th>Failed</th><th>Bounced</th><th>Skipped</th><th>Sent today</th></tr>
+    <tr><td id="c_total"><b>{{ n.total }}</b></td><td id="c_sent"><b>{{ n.sent }}</b></td><td id="c_clicked"><b>{{ n.clicked }}</b></td><td id="c_pending"><b>{{ n.pending }}</b></td>
         <td id="c_failed"><b>{{ n.failed }}</b></td><td id="c_bounced"><b>{{ n.bounced }}</b></td><td id="c_skipped"><b>{{ n.skipped }}</b></td><td id="c_today"><b>{{ st.sent_today }}{% if st.cap_today %} / {{ st.cap_today }}{% endif %}</b></td></tr>
   </table></div>
+  <p class="hint">"Clicked" counts people who opened a link to your website from this mail. Use the Link button or a full https:// address. Opens are not tracked.</p>
   <p class="st-big" id="line">&nbsp;</p>
   <p class="hint" id="eta"></p>
   <p class="hint" id="note" style="display:none;"></p>
@@ -64,9 +65,9 @@
     <a class="mini {{ 'on' if flt == key }}" href="{{ url_for('email_campaign', cid=camp.id, status=key or None) }}">{{ label }}</a>{% endfor %}
   </p>
   <div class="a-scroll"><table class="atable">
-    <tr><th>Email</th><th>Name</th><th>Status</th><th>Detail</th></tr>
-    {% for r in rows %}<tr><td>{{ r.email }}</td><td>{{ r.name }}</td><td>{{ r.status }}</td><td style="white-space:normal;">{{ r.error or (r.sent_at|nicedate if r.sent_at) }}</td></tr>
-    {% else %}<tr><td colspan="4" class="empty">Nobody here.</td></tr>{% endfor %}
+    <tr><th>Email</th><th>Name</th><th>Status</th><th>Clicked</th><th>Detail</th></tr>
+    {% for r in rows %}<tr><td>{{ r.email }}</td><td>{{ r.name }}</td><td>{{ r.status }}</td><td>{{ r.clicked_at|nicedate if r.clicked_at }}</td><td style="white-space:normal;">{{ r.error or (r.sent_at|nicedate if r.sent_at) }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">Nobody here.</td></tr>{% endfor %}
   </table></div>
   {% if pages > 1 %}<p class="a-range">
     {% if page > 1 %}<a class="mini" href="{{ url_for('email_campaign', cid=camp.id, status=flt or None, page=page-1) }}">Previous</a>{% endif %}
@@ -105,7 +106,7 @@
   function render(d) {
     last = d;
     var c = d.counts, done = c.sent + c.failed + c.skipped + c.bounced;
-    ['total', 'sent', 'pending', 'failed', 'bounced', 'skipped'].forEach(function (k) { $('c_' + k).innerHTML = '<b>' + c[k] + '</b>'; });
+    ['total', 'sent', 'clicked', 'pending', 'failed', 'bounced', 'skipped'].forEach(function (k) { $('c_' + k).innerHTML = '<b>' + c[k] + '</b>'; });
     $('c_today').innerHTML = '<b>' + d.sent_today + (d.cap_today ? ' / ' + d.cap_today : '') + '</b>';
     $('note').style.display = d.note ? '' : 'none'; $('note').textContent = d.note || '';
     $('bar').style.width = (c.total ? 100 * done / c.total : 0) + '%';

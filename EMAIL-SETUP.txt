@@ -37,3 +37,14 @@ ADMIN > EMAIL
        (Vercel: use a free service such as cron-job.org with the same address and header.)
      * own server with RUN_SCHEDULER=1: the site does it by itself.
    The password is stored in the database in plain text, like the Zernio keys.
+
+4. Staying out of spam
+   Settings > "Save and check spam records" looks for SPF, DKIM and DMARC on your domain. All three should be found.
+   An uploaded list is cleaned: typos like gmial.com are corrected, duplicates, role addresses (info@, admin@),
+   throwaway addresses and domains that cannot receive mail are skipped, and providers are mixed.
+   A campaign pauses once if more than 5% (and at least 3) of its mails bounce.
+   Only email people who expect to hear from you. No software can make unwanted bulk mail reach the inbox.
+
+5. Clicks
+   The campaign page shows who opened a link to your website. Opens are not tracked (unreliable, and the hidden
+   image makes spam filters more suspicious).
