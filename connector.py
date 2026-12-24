@@ -171,7 +171,9 @@ def post_url(slug):
 
 
 def brief(r):
-    return {"id": r["id"], "title": r["title"], "category": r["category"], "status": r["status"],
+    keys = r.keys()
+    extra = {k: r[k] for k in ("deadline_date", "country", "degree_level", "funding_type") if k in keys and r[k]}
+    return {"id": r["id"], "title": r["title"], "category": r["category"], "status": r["status"], **extra,
             "created_at": r["created_at"], "published_at": r["published_at"],
             ("url" if r["status"] == "published" else "url_after_publish"): post_url(r["slug"]),
             "official_url": r["official_url"], "apply_url": r["apply_url"]}
@@ -641,9 +643,14 @@ def t_create(a):
         thumb, social_image, lib_ids = lib
     else:
         thumb, social_image, design = make_images(con, args, title)
+    card = a.get("card") if isinstance(a.get("card"), dict) else {}
     data = {"title": title, "category": category, "content_html": content, "social_html": social,
             "fancy": 0 if a.get("fancy") is False else 1, "thumb": thumb, "social_image": social_image,
-            "official_url": official, "apply_url": apply_, "design": design}
+            "official_url": official, "apply_url": apply_, "design": design,
+            "deadline_date": A.parse_deadline(a.get("deadline_date") or card.get("deadline")),
+            "country": A.country_slug(a.get("country") or card.get("country") or card.get("country_code")),
+            "degree_level": str(a.get("degree_level") or "")[:60],
+            "funding_type": str(a.get("funding_type") or "")[:60]}
     new_id = A.insert_post(con, data)  # commits the post together with the reserved library pictures
     result = {"created": True, "id": new_id, "action": action}
     words = len(A.richtext.to_plain(content, False).split())
@@ -691,6 +698,13 @@ def t_update(a):
             sets[f] = clean_url(a[f], f)
     if "fancy" in a and a["fancy"] is not None:
         sets["fancy"] = 1 if a["fancy"] else 0
+    if a.get("deadline_date") is not None:
+        sets["deadline_date"] = A.parse_deadline(a["deadline_date"])
+    if a.get("country") is not None:
+        sets["country"] = A.country_slug(a["country"])
+    for f in ("degree_level", "funding_type"):
+        if a.get(f) is not None:
+            sets[f] = str(a[f])[:60]
     if sets.get("category", r["category"]) == "jobs":
         for f in ("official_url", "apply_url"):
             if f in sets:
@@ -1074,6 +1088,10 @@ TOOLS = [
      obj({"title": {"type": "string"}, "category": {"type": "string", "description": "Category slug or name, see site_overview."},
           "content_html": {"type": "string"}, "social_text": {"type": "string"},
           "official_url": {"type": "string"}, "apply_url": {"type": "string"},
+"deadline_date": {"type": "string", "description": "Application deadline YYYY-MM-DD if known (never invent)."},
+          "country": {"type": "string", "description": "Host country name or slug, e.g. Germany (powers /scholarships/<country> pages)."},
+          "degree_level": {"type": "string", "description": "e.g. Bachelor's, Master's, PhD, PostDoc."},
+          "funding_type": {"type": "string", "description": "e.g. Fully Funded, Partially Funded."},
           "job_posted_date": {"type": "string", "description": "Required for jobs: the date the career page says the job was posted (YYYY-MM-DD)."},
           "action": {"type": "string", "enum": ["queue", "now"], "description": "'queue' (default, except jobs) or 'now' (default for jobs) = publish immediately on the site and social media."},
           "fancy": {"type": "boolean", "description": "Bold headings in social text (default true)."},
@@ -1082,6 +1100,8 @@ TOOLS = [
     ("update_post", "Change a post. Send only the fields to change. Sending card / image_prompt / image_url / image_base64 replaces the pictures.",
      obj({**ID, "title": {"type": "string"}, "category": {"type": "string"}, "content_html": {"type": "string"},
           "social_text": {"type": "string"}, "official_url": {"type": "string"}, "apply_url": {"type": "string"},
+          "deadline_date": {"type": "string"}, "country": {"type": "string"},
+          "degree_level": {"type": "string"}, "funding_type": {"type": "string"},
           "fancy": {"type": "boolean"}, **IMAGE_PROPS}, ["id"]), t_update),
     ("delete_post", "Delete a post from the WEBSITE only. To take it off social media too, call remove_from_social FIRST. Delete a post for good. Ask the user first, then call with confirm=true.",
      obj({**ID, "confirm": {"type": "boolean"}}, ["id"]), t_delete),

@@ -31,6 +31,8 @@
   <button class="menu-toggle" type="button" id="menuBtn" aria-expanded="false" aria-controls="navRow"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg> MENU</button>
   <div class="wrap nav-row" id="navRow">
     <a href="{{ url_for('home') }}" class="{{ 'on' if active=='latest' }}">Latest Articles</a>
+    <a href="{{ url_for('scholarships') }}" class="{{ 'on' if active=='scholarships' }}">Scholarships by Country</a>
+    <a href="{{ url_for('deadline_soon') }}" class="{{ 'on' if active=='deadline-soon' }}">Deadline Soon</a>
     {% for slug, name in CATEGORIES.items() %}<a href="{{ url_for('category', slug=slug) }}" class="{{ 'on' if active==slug }}">{{ name }}</a>{% endfor %}
     <a class="nav-admin" href="{{ url_for('dashboard') }}">Admin</a>
   </div></nav>

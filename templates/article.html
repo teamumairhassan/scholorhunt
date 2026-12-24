@@ -8,6 +8,15 @@
     {% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="{{ post.title }}" fetchpriority="high">{% endif %}
     <h1>{{ post.title }}</h1>
     <time>{{ (post.published_at or post.created_at)|nicedate }}</time>
+    {% set di = deadline_info(post) %}
+    {% if di or post.country or post.degree_level or post.funding_type %}
+    <ul class="key-details">
+      {% if post.country and post.country in COUNTRIES %}<li>Host Country: <a href="{{ url_for('country_page', slug=post.country) }}">{{ COUNTRIES[post.country][0] }}</a></li>{% endif %}
+      {% if post.degree_level %}<li>Degree Level: {{ post.degree_level }}</li>{% endif %}
+      {% if post.funding_type %}<li>Funding Type: {{ post.funding_type }}</li>{% endif %}
+      {% if di %}<li>Deadline: {{ di.label }}{% if di.passed %} <span class="deadline-badge passed">Deadline Passed</span>{% else %} ({{ di.text|lower }}){% endif %}</li>{% endif %}
+    </ul>
+    {% endif %}
     {% if post.apply_url and post.category == 'jobs' %}<div class="cta cta-top"><a href="{{ post.apply_url }}" data-track="apply" target="_blank" rel="noopener noreferrer">Apply Now</a></div>{% endif %}
     <div class="content">{{ post.content_html|safe }}</div>
     {% if post.official_url or (post.apply_url and post.category != 'jobs') %}

@@ -4,5 +4,6 @@
   <a href="{{ url_for('article', slug=p.slug) }}" aria-label="{{ p.title }}">{% if dz %}{{ dz }}{% else %}<img src="{{ url_for('media', name=p.thumb, w=480) }}" srcset="{{ media_srcset(p.thumb) }}" sizes="(max-width:600px) 100vw, 330px" alt="{{ p.title }}" width="318" height="170"{% if eager and loop.index <= 4 %}{% if loop.first %} fetchpriority="high"{% endif %}{% else %} loading="lazy"{% endif %}>{% endif %}</a>
   <h2><a href="{{ url_for('article', slug=p.slug) }}">{{ p.title }}</a></h2>
   <time>{{ p.published_at|nicedate }}</time>
+  {% set di = deadline_info(p) %}{% if di %}<span class="deadline-badge{{ ' passed' if di.passed }}">{{ di.text }}{% if not di.passed %} ({{ di.label }}){% endif %}</span>{% endif %}
 </article>
 {% endfor %}

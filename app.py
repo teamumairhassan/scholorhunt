@@ -65,6 +65,182 @@ CATEGORIES = {
     "jobs": "Jobs",
 }
 
+
+# Country pages (/scholarships/<slug>): slug -> (display name, aliases found in titles/designs)
+COUNTRIES = {
+    "china": ("China", ("china", "chinese")),
+    "malaysia": ("Malaysia", ("malaysia", "malaysian")),
+    "germany": ("Germany", ("germany", "german")),
+    "turkey": ("Turkey", ("turkey", "türkiye", "turkiye", "turkish")),
+    "canada": ("Canada", ("canada", "canadian")),
+    "netherlands": ("Netherlands", ("netherlands", "dutch", "holland")),
+    "australia": ("Australia", ("australia", "australian")),
+    "usa": ("USA", ("usa", "united states", "america", "american")),
+    "sweden": ("Sweden", ("sweden", "swedish")),
+    "south-korea": ("South Korea", ("south korea", "korea", "korean")),
+    "uk": ("United Kingdom", ("united kingdom", "uk", "britain", "british", "england", "scotland", "wales")),
+    "italy": ("Italy", ("italy", "italian")),
+    "japan": ("Japan", ("japan", "japanese")),
+    "france": ("France", ("france", "french")),
+    "spain": ("Spain", ("spain", "spanish")),
+    "ireland": ("Ireland", ("ireland", "irish")),
+    "romania": ("Romania", ("romania", "romanian")),
+    "brunei": ("Brunei", ("brunei",)),
+    "hungary": ("Hungary", ("hungary", "hungarian")),
+    "indonesia": ("Indonesia", ("indonesia", "indonesian")),
+    "india": ("India", ("india", "indian")),
+    "pakistan": ("Pakistan", ("pakistan", "pakistani")),
+    "saudi-arabia": ("Saudi Arabia", ("saudi arabia", "saudi")),
+    "qatar": ("Qatar", ("qatar",)),
+    "uae": ("UAE", ("uae", "united arab emirates", "emirates")),
+    "singapore": ("Singapore", ("singapore",)),
+    "new-zealand": ("New Zealand", ("new zealand",)),
+    "norway": ("Norway", ("norway", "norwegian")),
+    "finland": ("Finland", ("finland", "finnish")),
+    "denmark": ("Denmark", ("denmark", "danish")),
+    "belgium": ("Belgium", ("belgium", "belgian")),
+    "austria": ("Austria", ("austria", "austrian")),
+    "switzerland": ("Switzerland", ("switzerland", "swiss")),
+    "poland": ("Poland", ("poland", "polish")),
+    "portugal": ("Portugal", ("portugal", "portuguese")),
+    "greece": ("Greece", ("greece", "greek")),
+    "brazil": ("Brazil", ("brazil", "brazilian")),
+    "mexico": ("Mexico", ("mexico", "mexican")),
+    "south-africa": ("South Africa", ("south africa",)),
+    "egypt": ("Egypt", ("egypt", "egyptian")),
+    "thailand": ("Thailand", ("thailand", "thai")),
+    "vietnam": ("Vietnam", ("vietnam", "vietnamese")),
+    "taiwan": ("Taiwan", ("taiwan",)),
+    "hong-kong": ("Hong Kong", ("hong kong",)),
+    "russia": ("Russia", ("russia", "russian")),
+    "europe": ("Europe", ("europe", "european")),
+}
+COUNTRY_CODES = {"cn": "china", "my": "malaysia", "de": "germany", "tr": "turkey", "ca": "canada",
+                 "nl": "netherlands", "au": "australia", "us": "usa", "se": "sweden", "kr": "south-korea",
+                 "gb": "uk", "it": "italy", "jp": "japan", "fr": "france", "es": "spain", "ie": "ireland",
+                 "ro": "romania", "bn": "brunei", "hu": "hungary", "id": "indonesia", "in": "india",
+                 "pk": "pakistan", "sa": "saudi-arabia", "qa": "qatar", "ae": "uae", "sg": "singapore",
+                 "nz": "new-zealand", "no": "norway", "fi": "finland", "dk": "denmark", "be": "belgium",
+                 "at": "austria", "ch": "switzerland", "pl": "poland", "pt": "portugal", "gr": "greece",
+                 "br": "brazil", "mx": "mexico", "za": "south-africa", "eg": "egypt", "th": "thailand",
+                 "vn": "vietnam", "tw": "taiwan", "hk": "hong-kong", "ru": "russia"}
+DEGREE_BY_CATEGORY = {"bs-ms-scholarships": "Bachelor's / Master's", "phd-scholarships": "PhD",
+                      "postdoc-fellowships": "PostDoc", "summer-schools": "Summer School",
+                      "conferences": "Conference", "internships": "Internship", "jobs": "Job"}
+
+
+def country_slug(value):
+    """'Germany' / 'de' / 'United Kingdom' -> the /scholarships/<slug> slug, or ''."""
+    v = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower()).strip("-")
+    if v in COUNTRIES:
+        return v
+    if v in COUNTRY_CODES:
+        return COUNTRY_CODES[v]
+    for slug, (name, aliases) in COUNTRIES.items():
+        if v == re.sub(r"[^a-z0-9]+", "-", name.lower()) or v.replace("-", " ") in aliases:
+            return slug
+    return ""
+
+
+def _design_dict(design):
+    try:
+        d = json.loads(design or "{}")
+        return d if isinstance(d, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def derive_country(title="", design=""):
+    """Host country slug from the design card (country / Host Country fact), else from the title."""
+    spec = _design_dict(design)
+    for value in (spec.get("country"), spec.get("location")):
+        if slug := country_slug(value):
+            return slug
+    for rows in (spec.get("facts"), spec.get("key_details")):
+        for row in rows or []:
+            if isinstance(row, dict) and re.search(r"country|location", str(row.get("label", "")), re.I):
+                if slug := country_slug(row.get("value")):
+                    return slug
+    text = " " + re.sub(r"[^a-z0-9]+", " ", (title or "").lower()) + " "
+    best = ""
+    for slug, (_name, aliases) in COUNTRIES.items():
+        for alias in aliases:
+            if f" {alias} " in text and len(alias) > len(best):
+                best, found = alias, slug
+    return found if best else ""
+
+
+_MONTHS = {m: i for i, m in enumerate(
+    ("january", "february", "march", "april", "may", "june", "july", "august", "september",
+     "october", "november", "december"), 1)}
+
+
+def parse_deadline(text):
+    """'15 February 2027' / 'February 15, 2027' / '2027-02-15' -> '2027-02-15', else ''."""
+    t = str(text or "")
+    m = re.search(r"\b(20\d\d)-(\d{1,2})-(\d{1,2})\b", t)
+    if m:
+        y, mo, d = map(int, m.groups())
+    else:
+        m = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\s+(20\d\d)\b", t)
+        if m and m.group(2).lower() in _MONTHS:
+            d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))
+        else:
+            m = re.search(r"\b([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d\d)\b", t)
+            if not (m and m.group(1).lower() in _MONTHS):
+                return ""
+            mo, d, y = _MONTHS[m.group(1).lower()], int(m.group(2)), int(m.group(3))
+    try:
+        return date(y, mo, d).isoformat()
+    except ValueError:
+        return ""
+
+
+def derive_deadline(design="", social_html=""):
+    spec = _design_dict(design)
+    if (d := parse_deadline(spec.get("deadline"))):
+        return d
+    plain = re.sub(r"<[^>]+>", " ", social_html or "")
+    m = re.search(r"[Dd]eadline[:\s]*([^\n<]{0,60})", plain)
+    return parse_deadline(m.group(1)) if m else ""
+
+
+def post_country(post):
+    try:
+        stored = post["country"]
+    except Exception:
+        stored = ""
+    return country_slug(stored) or derive_country(post["title"], post["design"] if "design" in post.keys() else "")
+
+
+def post_deadline(post):
+    try:
+        stored = post["deadline_date"]
+    except Exception:
+        stored = ""
+    return parse_deadline(stored) or derive_deadline(
+        post["design"] if "design" in post.keys() else "", post["social_html"] if "social_html" in post.keys() else "")
+
+
+def deadline_info(post):
+    """{'date', 'label', 'days', 'passed'} for cards/article, or None when no deadline is known."""
+    iso = post_deadline(post)
+    if not iso:
+        return None
+    d = date.fromisoformat(iso)
+    days = (d - datetime.now(BERLIN).date()).days
+    label = f"{d:%B} {d.day}, {d.year}"
+    if days < 0:
+        text = "Deadline Passed"
+    elif days == 0:
+        text = "Deadline: Today"
+    elif days == 1:
+        text = "Deadline: Tomorrow"
+    else:
+        text = f"Deadline in {days} days"
+    return {"date": iso, "label": label, "days": days, "passed": days < 0, "text": text}
+
+
 SOCIALS = [  # (setting key, label, Font Awesome brand icon file, colour) - order of the Join Us icons
     ("facebook", "Facebook", "facebook", "#1877f2"),
     ("youtube", "YouTube", "youtube", "#ff0000"),
@@ -85,7 +261,9 @@ CREATE TABLE IF NOT EXISTS posts(
   content_html TEXT NOT NULL, social_html TEXT NOT NULL, thumb TEXT NOT NULL, social_image TEXT NOT NULL,
   fancy INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, created_at TEXT NOT NULL,
   published_at TEXT, share_count INTEGER NOT NULL DEFAULT 0, position INTEGER,
-  official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '', emailed_at TEXT, design TEXT NOT NULL DEFAULT '');
+  official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '', emailed_at TEXT, design TEXT NOT NULL DEFAULT '',
+  deadline_date TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '',
+  degree_level TEXT NOT NULL DEFAULT '', funding_type TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS api_keys(
   id {PK}, label TEXT NOT NULL, api_key TEXT NOT NULL UNIQUE,
   accounts TEXT NOT NULL DEFAULT '[]', disabled TEXT NOT NULL DEFAULT '[]');
@@ -235,6 +413,24 @@ def migrate(con):
         con.rollback()
         con.execute("ALTER TABLE posts ADD COLUMN design TEXT NOT NULL DEFAULT ''")
         con.commit()
+    for col in ("deadline_date", "country", "degree_level", "funding_type"):  # structured fields for filters/country pages
+        try:
+            con.execute(f"SELECT {col} FROM posts LIMIT 1")
+        except Exception:
+            con.rollback()
+            con.execute(f"ALTER TABLE posts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+            con.commit()
+    # backfill structured fields from the design card / title where they are still empty
+    for r in con.execute("SELECT id, title, category, design, social_html, deadline_date, country, degree_level, funding_type "
+                         "FROM posts WHERE deadline_date='' OR country='' OR degree_level='' OR funding_type=''").fetchall():
+        vals = {"deadline_date": r["deadline_date"] or derive_deadline(r["design"], r["social_html"]),
+                "country": r["country"] or derive_country(r["title"], r["design"]),
+                "degree_level": r["degree_level"] or DEGREE_BY_CATEGORY.get(r["category"], ""),
+                "funding_type": r["funding_type"] or ("Fully Funded" if "fully funded" in (r["title"] + r["social_html"]).lower() else "")}
+        if any(vals[k] != r[k] for k in vals):
+            con.execute("UPDATE posts SET deadline_date=?, country=?, degree_level=?, funding_type=? WHERE id=?",
+                        (vals["deadline_date"], vals["country"], vals["degree_level"], vals["funding_type"], r["id"]))
+    con.commit()
 
 
 def init_db():
@@ -349,6 +545,17 @@ def jsonld(data):
     return Markup(json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
 
 
+@app.before_request
+def www_redirect():
+    """Old www.scholarhunt.site links (still in Google) go to the canonical non-www address."""
+    host = request.host.split(":")[0].lower()
+    if host.startswith("www."):
+        target = f"{request.scheme}://{host[4:]}{request.path}"
+        if request.query_string:
+            target += "?" + request.query_string.decode()
+        return redirect(target, code=301)
+
+
 @app.after_request
 def robots_header(resp):
     """Keep admin, forms and search results out of Google (no visible change for visitors)."""
@@ -371,7 +578,10 @@ def sitemap_xml():
     newest = {r["category"]: (r["d"] or "")[:10] for r in db().execute(
         "SELECT category, MAX(published_at) AS d FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
         "GROUP BY category").fetchall()}
-    urls = [(base + "/", max(newest.values(), default="") or None)] \
+    urls = [(base + "/", max(newest.values(), default="") or None),
+            (base + "/scholarships", max(newest.values(), default="") or None),
+            (base + "/deadline-soon", max(newest.values(), default="") or None)] \
+        + [(f"{base}/scholarships/{slug}", None) for slug in COUNTRIES] \
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
         + [(f"{base}/page/{slug}", None) for slug in PAGES]
     for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
@@ -384,7 +594,8 @@ def sitemap_xml():
 
 @app.context_processor
 def inject():
-    return {"CATEGORIES": CATEGORIES, "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year,
+    return {"CATEGORIES": CATEGORIES, "COUNTRIES": COUNTRIES, "deadline_info": deadline_info,
+            "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year,
             "media_srcset": media_srcset, "SITE": site_url(), "CANONICAL": site_url() + request.path, "DEFAULT_DESC": DEFAULT_DESC}
 
 
@@ -422,6 +633,7 @@ def listing(heading, category=None):
     if request.args.get("partial"):
         return jsonify(html=render_template("_cards.html", posts=rows), more=more)
     sections = []
+    deadline_posts = deadline_soon_posts(8) if not category and not query else []
     if not category and not query:  # home page: a 2-row block for every category that has posts
         for slug, name in CATEGORIES.items():
             posts, more_posts = published(slug, None, 0, PER_SECTION)
@@ -441,7 +653,7 @@ def listing(heading, category=None):
              "logo": base + url_for("static", filename="logo-full.png"), "sameAs": same,
              "founder": {"@type": "Person", "name": "Engr. Umair Hassan"}}])
     return render_template("list.html", posts=rows, more=more, heading=heading, active=category or "latest", q=query,
-                           socials=social_links(), sections=sections, jsonld=data,
+                           socials=social_links(), sections=sections, jsonld=data, deadline_posts=deadline_posts,
                            meta_description=CATEGORY_DESC.get(category))
 
 
@@ -489,6 +701,94 @@ def social_links():
     return out
 
 
+
+def _all_published():
+    return db().execute("SELECT * FROM posts WHERE status='published' AND category<>'jobs'" + hide_sql() +
+                        " ORDER BY published_at DESC, id DESC LIMIT 1000").fetchall()
+
+
+def deadline_soon_posts(limit=50):
+    """Published posts whose deadline falls in the next 30 days, soonest first."""
+    today = datetime.now(BERLIN).date()
+    out = []
+    for r in _all_published():
+        info = deadline_info(r)
+        if info and 0 <= info["days"] <= 30:
+            out.append(r)
+    out.sort(key=lambda r: deadline_info(r)["date"])
+    return out[:limit]
+
+
+def scholarship_listing(heading, country=None, deadline_soon=False, meta_description=None, active="scholarships"):
+    """All scholarships (no jobs) with country / degree / funding / deadline filters."""
+    query = request.args.get("q", "").strip()
+    offset = max(0, request.args.get("offset", 0, type=int))
+    f_country = country or country_slug(request.args.get("country", ""))
+    f_degree = request.args.get("degree", "").strip()
+    f_funding = request.args.get("funding", "").strip()
+    f_deadline = request.args.get("deadline", "").strip()
+    f_category = request.args.get("category", "").strip()
+    rows = deadline_soon_posts(1000) if deadline_soon else _all_published()
+    def keep(r):
+        if query and query.lower() not in r["title"].lower():
+            return False
+        if f_country and post_country(r) != f_country:
+            return False
+        if f_category in CATEGORIES and r["category"] != f_category:
+            return False
+        if f_degree and f_degree.lower() not in ((r["degree_level"] or DEGREE_BY_CATEGORY.get(r["category"], "")).lower()):
+            return False
+        if f_funding and f_funding.lower() not in (r["funding_type"] or "").lower():
+            return False
+        if f_deadline in ("30", "90"):
+            info = deadline_info(r)
+            if not info or not 0 <= info["days"] <= int(f_deadline):
+                return False
+        return True
+    rows = [r for r in rows if keep(r)]
+    page_rows, more = rows[offset:offset + PER_PAGE], len(rows) > offset + PER_PAGE
+    if request.args.get("partial"):
+        return jsonify(html=render_template("_cards.html", posts=page_rows), more=more)
+    trail = [("Scholarships", "/scholarships")]
+    if country:
+        trail.append((heading, f"/scholarships/{country}"))
+    elif deadline_soon:
+        trail = [("Deadline Soon", "/deadline-soon")]
+    filters = {"country": f_country, "degree": f_degree, "funding": f_funding,
+               "deadline": f_deadline, "category": f_category}
+    return render_template("list.html", posts=page_rows, more=more, heading=heading, active=active, q=query,
+                           socials=social_links(), sections=[], deadline_posts=[], filters=filters,
+                           country_locked=bool(country), jsonld=jsonld(breadcrumbs(*trail)),
+                           meta_description=meta_description)
+
+
+@app.get("/scholarships")
+def scholarships():
+    return scholarship_listing(
+        "Scholarships",
+        meta_description="Fully funded scholarships for international students by country, degree level and deadline: "
+                         "eligibility, benefits and how to apply.")
+
+
+@app.get("/scholarships/<slug>")
+def country_page(slug):
+    slug = country_slug(slug)
+    if not slug:
+        abort(404)
+    name = COUNTRIES[slug][0]
+    return scholarship_listing(
+        f"Scholarships in {name}", country=slug,
+        meta_description=f"Fully funded scholarships in {name} for international students: eligibility, funding, "
+                         f"deadlines and how to apply.")
+
+
+@app.get("/deadline-soon")
+def deadline_soon():
+    return scholarship_listing(
+        "Deadline Soon", deadline_soon=True, active="deadline-soon",
+        meta_description="Scholarships closing in the next 30 days, sorted by deadline. Apply before it is too late.")
+
+
 @app.get("/")
 def home():
     return listing("Latest Articles")
@@ -497,6 +797,12 @@ def home():
 @app.get("/category/<slug>")
 def category(slug):
     if slug not in CATEGORIES:
+        # old country category URLs Google still sends people to, e.g. /category/china-scholarships
+        m = re.fullmatch(r"(.+)-scholarships", slug)
+        if m and (c := country_slug(m.group(1))):
+            return redirect(url_for("country_page", slug=c), code=301)
+        if slug in ("scholarships", "fully-funded-scholarships"):
+            return redirect(url_for("scholarships"), code=301)
         abort(404)
     return listing(CATEGORIES[slug], slug)
 
@@ -1394,6 +1700,13 @@ def insert_post(con, data, status="queued"):
     position = con.execute("SELECT COALESCE(MAX(position),0)+1 AS n FROM posts").fetchone()["n"]
     data = {**data, "slug": slug, "status": status, "created_at": now_utc().isoformat(), "position": position}
     data.setdefault("share_count", random.randint(500, 3500))
+    data["country"] = country_slug(data.get("country")) or derive_country(data["title"], data.get("design", ""))
+    data["deadline_date"] = parse_deadline(data.get("deadline_date")) or derive_deadline(
+        data.get("design", ""), data.get("social_html", ""))
+    data.setdefault("degree_level", DEGREE_BY_CATEGORY.get(data["category"], ""))
+    if not data.get("funding_type") and "fully funded" in (data["title"] + data.get("social_html", "")).lower():
+        data["funding_type"] = "Fully Funded"
+    data.setdefault("funding_type", "")
     new_id = con.execute(f"INSERT INTO posts({', '.join(data)}) VALUES({', '.join('?' * len(data))}) RETURNING id",
                          tuple(data.values())).fetchone()["id"]
     con.commit()

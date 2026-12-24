@@ -3,10 +3,38 @@
 {% block body %}
 {% include "_social.html" %}
 <h1 class="section-title">{{ heading }}</h1>
+{% if filters is defined %}
+<p class="page-intro">{{ meta_description }}</p>
+{% if not country_locked %}
+<nav class="country-chips" aria-label="Scholarships by country">
+  <span>Popular countries:</span>
+  {% for slug in ["china","malaysia","germany","turkey","canada","uk","usa","australia","japan","italy","netherlands","south-korea"] %}
+  <a href="{{ url_for('country_page', slug=slug) }}">{{ COUNTRIES[slug][0] }}</a>{% endfor %}
+</nav>
+{% endif %}
+<form class="filters" method="get" action="{{ request.path }}" aria-label="Filter scholarships">
+  <span class="filters-title">Find your scholarship:</span>
+  {% if not country_locked %}<label>Host country <select name="country"><option value="">All countries</option>
+    {% for slug, (name, _a) in COUNTRIES.items() %}<option value="{{ slug }}"{{ ' selected' if filters.country == slug }}>{{ name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Degree level <select name="degree"><option value="">All levels</option>
+    {% for d in ["Bachelor's", "Master's", "PhD", "PostDoc", "Internship"] %}<option{{ ' selected' if filters.degree == d }}>{{ d }}</option>{% endfor %}</select></label>
+  <label>Funding type <select name="funding"><option value="">Any funding</option>
+    <option{{ ' selected' if filters.funding == 'Fully Funded' }}>Fully Funded</option></select></label>
+  <label>Application deadline <select name="deadline"><option value="">Any time</option>
+    <option value="30"{{ ' selected' if filters.deadline == '30' }}>Next 30 days</option>
+    <option value="90"{{ ' selected' if filters.deadline == '90' }}>Next 90 days</option></select></label>
+  <button class="btn" type="submit">Show results</button>
+  <a class="filter-clear" href="{{ request.path }}">Clear filters</a>
+</form>
+{% endif %}
 {% if posts %}
 {% set eager = true %}<div class="grid" id="grid-main">{% include "_cards.html" %}</div>{% set eager = false %}
-{% if more %}<button class="load-more" data-grid="grid-main" data-url="{{ url_for(request.endpoint, q=q or None, **(request.view_args or {})) }}" data-offset="{{ posts|length }}">Load More</button>{% endif %}
-{% else %}<p class="empty">{{ 'Nothing matches your search.' if q else 'No articles here yet.' }}</p>{% endif %}
+{% if more %}<button class="load-more" data-grid="grid-main" data-url="{{ request.path }}?{{ request.query_string.decode() }}" data-offset="{{ posts|length }}">Load More</button>{% endif %}
+{% else %}<p class="empty">{{ 'Nothing matches your search. Try different words or clear the filters.' if q or filters is defined else 'No articles here yet. New scholarships are added every day.' }}</p>{% endif %}
+{% if deadline_posts %}
+<h2 class="section-title sub"><a href="{{ url_for('deadline_soon') }}">Deadline Soon</a></h2>
+<div class="grid" id="grid-deadline">{% set posts = deadline_posts %}{% include "_cards.html" %}</div>
+{% endif %}
 {% for sec in sections %}
 <h2 class="section-title sub"><a href="{{ url_for('category', slug=sec.slug) }}">{{ sec.name }}</a></h2>
 <div class="grid" id="grid-{{ sec.slug }}">{% set posts = sec.posts %}{% include "_cards.html" %}</div>
