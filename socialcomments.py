@@ -386,6 +386,26 @@ def trigger_delivery(base, secret, cid):
     return True
 
 
+def trigger_process(base, secret, raw):
+    """Start /api/zernio/process for one event without waiting for it.
+
+    Zernio wants a 2xx within 5 seconds, but handling a comment (fetching
+    comments, drafting a reply) takes far longer, so the webhook itself must
+    only acknowledge and let a separate invocation do the work. Returns False
+    only when the call could not be started at all, so the caller can fall
+    back to handling the event inline (the 15-minute check also catches up).
+    """
+    sig = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    try:
+        r = requests.post(f"{base}/api/zernio/process", data=raw,
+                          headers={"X-Signature": sig, "Content-Type": "application/json"}, timeout=(3, 1))
+    except requests.exceptions.ReadTimeout:
+        return True  # sent; it is still running, which is what we want
+    except requests.RequestException:
+        return False
+    return r.status_code < 300
+
+
 def register_webhooks(con):
     """Tell every Zernio key to call /api/zernio/webhook when a comment arrives. Returns (ok_count, [problems])."""
     base = A.public_base(con)
@@ -483,7 +503,9 @@ def init(app_module):
         con = A.db()
         secret = setting(con, "zernio_webhook_secret")
         raw = request.get_data()
-        sent = request.headers.get("X-Zernio-Signature") or request.headers.get("X-Late-Signature") or ""
+        sent = (request.headers.get("X-Zernio-Signature") or request.headers.get("X-Late-Signature") or "").strip()
+        if sent.lower().startswith("sha256="):
+            sent = sent[7:]
         good = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest() if secret else ""
         if not secret or not hmac.compare_digest(sent.lower(), good):
             A.abort(401)
@@ -493,10 +515,36 @@ def init(app_module):
             return "", 204
         if payload.get("event") != "comment.received":
             return "", 204
+        # Acknowledge fast: Zernio pauses endpoints that do not answer 2xx
+        # within 5 seconds, and handling a comment takes much longer than
+        # that. A separate invocation of this same site does the work; only
+        # if that call cannot even start do we handle it inline here.
+        base = request.url_root.rstrip("/")
+        if not trigger_process(base, secret, raw):
+            try:
+                handle_event(con, payload)
+            except Exception:
+                app.logger.exception("Comment webhook failed")  # the 15-minute check will catch up
+        return "", 204
+
+    @app.post("/api/zernio/process", endpoint="zernio_process")
+    def zernio_process():
+        """Do the slow work for one comment event. Only our own webhook handler may call it."""
+        con = A.db()
+        secret = setting(con, "zernio_webhook_secret")
+        raw = request.get_data()
+        good = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest() if secret else ""
+        if not secret or not hmac.compare_digest((request.headers.get("X-Signature") or "").strip().lower(), good):
+            A.abort(401)
         try:
-            handle_event(con, payload)
-        except Exception:
-            app.logger.exception("Comment webhook failed")  # the 15-minute check will catch up
+            payload = json.loads(raw or b"{}")
+        except ValueError:
+            return "", 204
+        if payload.get("event") == "comment.received":
+            try:
+                handle_event(con, payload)
+            except Exception:
+                app.logger.exception("Comment webhook failed")  # the 15-minute check will catch up
         return "", 204
 
     @app.post("/api/zernio/deliver", endpoint="zernio_deliver")
