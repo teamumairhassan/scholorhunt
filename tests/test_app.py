@@ -1292,6 +1292,12 @@ r = c.post("/admin/connector", data={"csrf": token(), "what": "new_key"})
 H = {"Authorization": "Bearer " + _re.search(r"shc_[A-Za-z0-9_\-]+", r.get_data(as_text=True)).group(0)}
 out, err = tool("remove_from_social", {})
 assert err and "Jobs America" in out["error"] and f"id {jid} " in out["error"], out
+for spelled in ("jobs-america", "America Jobs", "job page"):
+    out, err = tool("remove_from_social", {"id": jid, "account": spelled})
+    assert "Jobs America" in out["error"] and "Ask the user to confirm" in out["error"], (spelled, out)
+for args in ({"id": jid, "account": "Globex"}, {"account": "Globex"}):
+    out, err = tool("remove_from_social", args)
+    assert err and "Jobs America" in out["error"], out  # says which pages do hold it
 del CALLS[:]
 out, err = tool("remove_from_social", {"id": jid, "confirm": True})
 assert not err and out["removed_from"] == ["Jobs America"] and not out["failed"], out

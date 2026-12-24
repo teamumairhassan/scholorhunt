@@ -749,8 +749,20 @@ def t_remove_social(a):
         raise ToolError(f"Posts cannot be removed from {platform} through Zernio. Delete it in the {platform} app.")
     wanted = (a.get("account") or "").strip().lower()
 
+    words = re.findall(r"[a-z0-9]+", wanted)
+
     def copies(post_id):
-        return [c for c in _social_copies(con, post_id, platform) if wanted in c["account"].lower()]
+        every = _social_copies(con, post_id, platform)
+        if not words:
+            return every
+        # "Jobs America" also finds a page stored as jobs-america or America Jobs
+        named = [c for c in every if all(w in re.sub(r"[^a-z0-9]", "", c["account"].lower()) for w in words)]
+        if not named and any(w.startswith("job") for w in words):  # else: the page marked 'jobs only' in Settings
+            named = [c for c in every if c["account_id"] in A.jobs_accounts(con)]
+        return named
+
+    def pages(post_id):
+        return ", ".join(sorted({c["account"] for c in _social_copies(con, post_id, platform)}))
 
     if a.get("id") is not None or a.get("slug"):
         r = _get(a)
@@ -759,10 +771,15 @@ def t_remove_social(a):
                            "ORDER BY published_at DESC, id DESC LIMIT 100").fetchall()
         r = next((x for x in rows if copies(x["id"])), None)
         if not r:
-            raise ToolError(f"No job that is still on {platform} was found.")
+            have = sorted({p for x in rows for p in pages(x["id"]).split(", ") if p})
+            raise ToolError(f"No job that is still on {platform} was found" + (f" on a page matching '{wanted}'. The pages "
+                            f"holding jobs are: {', '.join(have)}. Ask the user which one is meant." if have else "."))
     found = copies(r["id"])
     if not found:
-        raise ToolError(f"'{r['title']}' has no copy on {platform} that this site can remove.")
+        have = pages(r["id"])
+        raise ToolError(f"'{r['title']}' has no copy on a {platform} page matching '{wanted}'. It is on: {have}. "
+                        "Ask the user which one is meant." if have else
+                        f"'{r['title']}' has no copy on {platform} that this site can remove.")
     if a.get("confirm") is not True:
         raise ToolError(f"Ask the user to confirm: remove post id {r['id']} '{r['title']}' from {platform} page(s) "
                         f"{', '.join(sorted({c['account'] for c in found}))}. This cannot be undone. "
