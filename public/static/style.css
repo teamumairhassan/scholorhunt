@@ -492,7 +492,7 @@ body.sp-open{overflow:hidden}
 /* Umair UI fixes 2026-12-24: deadline overlay, save icon, clean breadcrumbs */
 .hero-wrap,.thumb-wrap{position:relative;display:block}
 .thumb-wrap svg.dz,.thumb-wrap img{width:100%;display:block}
-.deadline-overlay{position:absolute;right:.6rem;bottom:.6rem;background:#c62828;color:#fff;font-weight:700;font-size:.85rem;line-height:1;padding:.45rem .7rem;border-radius:2rem;box-shadow:0 2px 8px #0006;pointer-events:none}
+.deadline-overlay{position:absolute;right:.6rem;top:.6rem;background:#c62828;color:#fff;font-weight:700;font-size:.85rem;line-height:1;padding:.45rem .7rem;border-radius:2rem;box-shadow:0 2px 8px #0006;pointer-events:none}
 .deadline-overlay.passed{background:#616161}
 .title-row{display:flex;align-items:flex-start;gap:.6rem}
 .title-row h1{flex:1}
@@ -509,20 +509,20 @@ body.sp-open{overflow:hidden}
 .crumbs{background:none;padding:0;margin:0 0 .8rem;line-height:1.5}
 .crumbs a{padding:0;color:var(--blue);font-weight:600}
 .crumbs a:hover{background:none;text-decoration:underline}
-@media(max-width:640px){.save-icon{width:2.75rem;height:2.75rem}.deadline-overlay{font-size:.8rem;right:.45rem;bottom:.45rem}}
+@media(max-width:640px){.save-icon{width:2.75rem;height:2.75rem}.deadline-overlay{font-size:.8rem;right:.45rem;top:.45rem}}
 
-/* Mobile: compact icon rows (Umair 2026-12-24) */
+/* Mobile: social icons in an even 5 + 5 grid (Umair 2026-12-24).
+   A wrapping flex row left 8 icons on row one and 2 stranded on row two
+   with empty gaps either side; a fixed 5-column grid keeps both rows
+   balanced and spread across the width, with full-size tap targets. */
 @media(max-width:640px){
-  .join-icons,aside .join-icons{flex-wrap:nowrap;justify-content:center;gap:.35rem}
-  .join-icons a,aside .join-icons a{width:2.3rem;height:2.3rem;min-width:0;min-height:0;flex:none}
-  .join-icons a svg{width:1.05rem;height:1.05rem}
+  .join-icons,aside .join-icons{display:grid;grid-template-columns:repeat(5,1fr);justify-items:center;gap:.65rem .5rem;width:min(100%,21rem);margin-inline:auto}
+  .join-icons li,aside .join-icons li{margin:0;line-height:1}
+  .join-icons a,aside .join-icons a{width:2.75rem;height:2.75rem;min-width:2.75rem;min-height:2.75rem}
+  .join-icons a svg{width:1.15rem;height:1.15rem}
   .shares{gap:.4rem}
   .s.lab{flex:1 1 calc(50% - .2rem);min-width:0}
   .s.ico{flex:none;width:2.9rem}
   .country-chips{gap:.4rem}
   footer .links{gap:.45rem .9rem}
-}
-@media(max-width:380px){
-  .join-icons,aside .join-icons{gap:.28rem}
-  .join-icons a,aside .join-icons a{width:2.1rem;height:2.1rem}
 }
