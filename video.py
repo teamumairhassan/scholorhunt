@@ -219,3 +219,34 @@ def init(app_module):
         except VideoError as e:
             return str(e), 500
         return Response(data, mimetype="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+def _light_music_wav(seconds=12):
+    """Original gentle piano-like arpeggio generated in code (no copyrighted track)."""
+    import io, math, struct, wave
+    rate = 44100
+    chords = [(261.63, 329.63, 392.00), (196.00, 246.94, 293.66),
+              (220.00, 261.63, 329.63), (174.61, 220.00, 261.63)]  # C G Am F
+    frames = [0.0] * int(rate * seconds)
+    note_len = 0.75
+    for i in range(int(seconds / note_len)):
+        chord = chords[(i // 4) % len(chords)]
+        freq = chord[i % 3] * (2 if i % 4 == 3 else 1)
+        start = int(i * note_len * rate)
+        for j in range(int(rate * 1.4)):
+            if start + j >= len(frames):
+                break
+            t = j / rate
+            env = math.exp(-3.2 * t)
+            frames[start + j] += 0.16 * env * (math.sin(2 * math.pi * freq * t)
+                                               + 0.35 * math.sin(4 * math.pi * freq * t))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", max(-32767, min(32767, int(f * 32767)))) for f in frames))
+    return out.getvalue()
+
+
+def make_story_video(image):
+    """9:16 story picture as a short MP4 with light generated background music."""
+    return make_video(image, _light_music_wav(12), ".wav")

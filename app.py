@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from markupsafe import Markup, escape
 from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template, request,
                    session, url_for)
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -1322,6 +1322,27 @@ def post_first_comments(post_id, link, sent):
     return sorted(done), sorted(failed)
 
 
+def story_image(data):
+    """JPEG bytes of the social picture fitted whole onto a 1080x1920 (9:16) Story canvas.
+
+    The social picture is portrait 4:5 (1080x1350). Sent as-is, Instagram/Facebook may
+    crop-to-fill the 9:16 Story frame and cut off the left and right edges of the card
+    (title, Key Details labels, QR code). Padding it onto a true 9:16 canvas first —
+    full card centred over a blurred, lightened copy of itself — leaves nothing to crop,
+    whatever the source picture's aspect ratio."""
+    with Image.open(io.BytesIO(data)) as opened:
+        img = ImageOps.exif_transpose(opened).convert("RGB")
+    if img.size == (1080, 1920):
+        return data
+    background = ImageOps.fit(img, (1080, 1920), Image.LANCZOS).filter(ImageFilter.GaussianBlur(60))
+    background = Image.blend(background, Image.new("RGB", (1080, 1920), "white"), 0.35)
+    card = ImageOps.contain(img, (1000, 1760), Image.LANCZOS)  # safe margins: nothing near the edges
+    background.paste(card, ((1080 - card.width) // 2, (1920 - card.height) // 2))
+    out = io.BytesIO()
+    background.save(out, "JPEG", quality=90, optimize=True)
+    return out.getvalue()
+
+
 def post_to_social(con, post_id):
     """Send one post to every enabled account of every Zernio key, all at the same time.
 
@@ -1329,8 +1350,9 @@ def post_to_social(con, post_id):
 
     The picture goes to all accounts. Platforms ticked on the Reels video page also get a video (the same
     picture with the active sound behind it), sent as a second post. A failed video never stops the picture.
-    Non-job posts also go to Instagram and Facebook Stories (the portrait social picture, image only:
-    the API shows no caption or link sticker on a Story). A failed story never stops the picture either."""
+    Non-job posts also go to Instagram and Facebook Stories (image only: the API shows no caption or
+    link sticker on a Story), with the picture first padded to a 9:16 canvas by story_image() so the
+    whole card fits uncropped. A failed story never stops the picture either."""
     post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
     keys = con.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
     public_url = get_setting(con, "public_url").rstrip("/")
@@ -1386,6 +1408,19 @@ def post_to_social(con, post_id):
     sjobs = []
     if not is_job:
         _, sjobs = plan("story_deliveries", set(zernio.STORY_PLATFORMS))
+    story_pic = None
+    if sjobs and image:
+        try:
+            story_pic = story_image(image)
+        except Exception:
+            app.logger.exception("Could not pad the story picture; sending the original")
+            story_pic = image
+    story_clip = None
+    if sjobs and story_pic:
+        try:
+            story_clip = video.make_story_video(story_pic)
+        except Exception:
+            app.logger.exception("Could not make story video; sending story picture")
     clip, clip_error = None, ""
     if vjobs:
         try:
@@ -1409,16 +1444,22 @@ def post_to_social(con, post_id):
                 if old and old["status"] == "failed" and (old["detail"] or "")[:1] == "4":
                     idem, payload = str(uuid.uuid4()), None  # rejected request: build a fresh one
                 if not payload:
-                    if kind == "video":
-                        if clip is None:
+                    story_video = kind == "story" and bool(story_clip)
+                    if kind == "video" or story_video:
+                        data = clip if kind == "video" else story_clip
+                        if data is None:
                             raise zernio.ZernioError(clip_error or "The video could not be made.")
-                        media_url = zernio.upload_media(k["api_key"], f"{post['slug']}.mp4", clip)
+                        media_url = zernio.upload_media(k["api_key"], f"{post['slug']}.mp4", data)
                     else:
                         if image is None:
                             raise zernio.ZernioError("The social media image is missing.")
-                        media_url = zernio.upload_media(k["api_key"], post["social_image"], image)
+                        if kind == "story":  # 9:16 padded copy, so the card is never cropped
+                            media_url = zernio.upload_media(k["api_key"], f"{post['slug']}-story.jpg",
+                                                            story_pic or image)
+                        else:
+                            media_url = zernio.upload_media(k["api_key"], post["social_image"], image)
                     payload = json.dumps(zernio.build_payload(accounts, text, link, post["title"], media_url, tiktok,
-                                                                video=kind == "video", story=kind == "story",
+                                                                video=kind == "video" or story_video, story=kind == "story",
                                                                 pinterest_board=pinterest_board))
                 status, detail, new_id = zernio.create_post(k["api_key"], json.loads(payload), idem)
             out[k["id"]] = (status, detail, new_id or zid, idem, payload)
