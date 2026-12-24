@@ -481,7 +481,8 @@ body.sp-open{overflow:hidden}
 .skip-link{position:absolute;left:-9999px;top:0;background:var(--navy);color:#fff;padding:.6rem 1rem;z-index:99}
 .skip-link:focus{left:0}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.join-title{font-size:1.35rem;font-weight:800;color:var(--navy);margin:.4rem 0}
+.join-title{font-size:1.35rem;font-weight:400;color:var(--navy);margin:.4rem 0}
+.join h2{font-weight:400}
 .crumbs{font-size:.9rem;color:var(--grey);margin:0 0 .6rem}
 .crumbs a{color:var(--blue)}
 .expired-note{background:#fff7e0;border-color:#ecd48a}
