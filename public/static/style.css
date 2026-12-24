@@ -1,5 +1,5 @@
 html{font-size:94%;-webkit-text-size-adjust:100%}
-@media(min-width:1000px){html{font-size:100%}}
+@media(min-width:1000px){html{font-size:90%}}
 :root{--navy:#0b2457;--gold:#fca50a;--blue:#1e73be;--ink:#111;--grey:#555;--line:#e3e6ea}
 *{box-sizing:border-box}
 body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:#fff;line-height:1.5}
@@ -451,17 +451,32 @@ body.sp-open{overflow:hidden}
 .key-details li{margin:.3rem 0}
 
 .page-intro{font-size:1.05rem;line-height:1.55;max-width:46rem;margin:-.75rem 0 1.25rem}
-.country-chips{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:0 0 1.25rem}
-.country-chips span{font-weight:700}
-.country-chips a{padding:.35rem .8rem;border:1.5px solid var(--blue);border-radius:2rem;color:var(--blue);text-decoration:none;font-weight:600}
+nav.country-chips{background:#f4f7fb;border:1px solid var(--line);border-radius:.8rem;padding:.8rem 1rem}
+.country-chips{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:0 0 1.25rem;color:var(--ink)}
+.country-chips span{font-weight:700;color:var(--navy)}
+.country-chips a{padding:.35rem .8rem;border:1.5px solid var(--blue);border-radius:2rem;background:#fff;color:var(--blue);text-decoration:none;font-weight:600}
 .country-chips a:hover{background:var(--blue);color:#fff}
 .filters-title{font-weight:800;align-self:center}
 @media(max-width:640px){.filters{flex-direction:column;align-items:stretch}.filters select{width:100%;min-height:2.75rem}.filters .btn{min-height:2.75rem}.country-chips a{padding:.5rem .9rem}}
 
 /* Guides + accounts + saved scholarships */
 .guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:1.25rem;margin:0 0 2rem}
-.guide-card{border:1px solid var(--line);border-radius:.9rem;padding:1.25rem;background:#fff}
-.guide-card h2{margin-top:0;font-size:1.25rem;line-height:1.35}
+.guide-card{border:1px solid var(--line);border-radius:.9rem;padding:0;background:#fff;overflow:hidden;display:flex;flex-direction:column}
+.guide-thumb{position:relative;display:block;aspect-ratio:318/170;overflow:hidden;color:#fff}
+.guide-thumb svg{position:absolute;inset:0;width:100%;height:100%}
+.guide-thumb.g1{background:linear-gradient(120deg,#0b2457,#1e73be)}
+.guide-thumb.g2{background:linear-gradient(120deg,#063b4d,#0e7c86)}
+.guide-thumb.g3{background:linear-gradient(120deg,#3a2a63,#7a4fa3)}
+.guide-thumb-text{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:.35rem;padding:1.1rem 5.5rem 1.1rem 1.2rem}
+.guide-kicker{color:var(--gold);font-weight:800;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase}
+.guide-big{font-size:1.65rem;font-weight:800;line-height:1.15}
+.guide-small{font-size:.92rem;line-height:1.35;opacity:.92}
+.guide-thumb:hover .guide-big{text-decoration:underline}
+.guide-body{padding:1.1rem 1.25rem 1.25rem;display:flex;flex-direction:column;gap:.4rem;flex:1}
+.guide-body p{margin:0;flex:1}
+.guide-body .btn{align-self:flex-start;margin-top:.6rem}
+.guide-card h2{margin:0;font-size:1.25rem;line-height:1.35}
+.guide-card h2 a{color:var(--ink)}.guide-card h2 a:hover{color:var(--blue)}
 .account-panel{max-width:44rem}
 .account-form label{display:block;font-weight:700;margin:0 0 1rem}
 .account-form input{display:block;width:100%;box-sizing:border-box;margin-top:.35rem;padding:.75rem;border:1.5px solid #bbb;border-radius:.5rem;font:inherit;min-height:3rem}
@@ -481,7 +496,8 @@ body.sp-open{overflow:hidden}
 .skip-link{position:absolute;left:-9999px;top:0;background:var(--navy);color:#fff;padding:.6rem 1rem;z-index:99}
 .skip-link:focus{left:0}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.join-title{font-size:1.35rem;font-weight:800;color:var(--navy);margin:.4rem 0}
+.join-title{font-size:1.35rem;font-weight:400;color:var(--navy);margin:.4rem 0}
+.join h2{font-weight:400}
 .crumbs{font-size:.9rem;color:var(--grey);margin:0 0 .6rem}
 .crumbs a{color:var(--blue)}
 .expired-note{background:#fff7e0;border-color:#ecd48a}
@@ -501,6 +517,10 @@ body.sp-open{overflow:hidden}
 .save-form{margin:0}
 .title-row .save-form{margin-top:1.35rem}
 .card-title-row .save-form{margin-top:1.3rem}
+/* Align bookmark with first title line: title has 1.375rem top margin,
+   1.25rem/1.4 first line; centre the 2.4rem icon on that line. */
+.card-title-row .save-icon{margin-top:1.05rem;flex:none}
+@media(max-width:640px){.card-title-row .save-icon{margin-top:.16rem}}
 .save-icon{display:inline-flex;align-items:center;justify-content:center;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;background:transparent;color:var(--navy);cursor:pointer}
 .save-icon svg{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 .save-icon:hover{background:#eef3ff}
@@ -525,4 +545,11 @@ body.sp-open{overflow:hidden}
   .s.ico{flex:none;width:2.9rem}
   .country-chips{gap:.4rem}
   footer .links{gap:.45rem .9rem}
+}
+
+/* Umair 2026-12-24: Join Us label visible, compact mobile icons */
+.join>p.join-title{display:block}
+@media(max-width:640px){
+  .join-icons,aside .join-icons{width:min(100%,16.5rem);gap:.55rem .4rem}
+  .join-icons a,aside .join-icons a{width:2.35rem;height:2.35rem;min-width:0;min-height:0}
 }
