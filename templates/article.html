@@ -5,9 +5,12 @@
   <article class="article">
     {% if post.status != 'published' %}<p class="flash">Preview: this post is still in the queue. Only you can see it.</p>{% endif %}
     {% set dz = design_svg(post, 'thumb') %}
-    {% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="{{ post.title }}" fetchpriority="high">{% endif %}
+    {% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" width="1280" height="720" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="{{ post.title }}" fetchpriority="high">{% endif %}
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('home') }}">Home</a> &rsaquo;
+      {% if post.country and post.country in COUNTRIES %}<a href="{{ url_for('country_page', slug=post.country) }}">Scholarships in {{ COUNTRIES[post.country][0] }}</a> &rsaquo; {% elif post.category in CATEGORIES %}<a href="{{ url_for('category', slug=post.category) }}">{{ CATEGORIES[post.category] }}</a> &rsaquo; {% endif %}
+      <span aria-current="page">{{ post.title }}</span></nav>
     <h1>{{ post.title }}</h1>
-    <time>{{ (post.published_at or post.created_at)|nicedate }}</time>
+    <time datetime="{{ post.published_at or post.created_at }}">{{ (post.published_at or post.created_at)|nicedate }}</time>
     <form method="post" action="{{ url_for('toggle_save', post_id=post.id) }}" class="save-form">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <input type="hidden" name="next" value="{{ request.path }}">
@@ -23,6 +26,8 @@
     </ul>
     {% endif %}
     {% if post.apply_url and post.category == 'jobs' %}<div class="cta cta-top"><a href="{{ post.apply_url }}" data-track="apply" target="_blank" rel="noopener noreferrer">Apply Now</a></div>{% endif %}
+    {% if di and di.passed %}<p class="flash expired-note">This deadline has passed ({{ di.label }}).
+      {% if post.country and post.country in COUNTRIES %}See <a href="{{ url_for('country_page', slug=post.country) }}">currently open scholarships in {{ COUNTRIES[post.country][0] }}</a> or {% endif %}<a href="{{ url_for('deadline_soon') }}">deadlines closing soon</a>. Many programmes open again next year — save this page and check back.</p>{% endif %}
     <div class="content">{{ post.content_html|safe }}</div>
     {% if post.official_url or (post.apply_url and post.category != 'jobs') %}
     <div class="cta">
@@ -50,7 +55,7 @@
           {% set rdz = design_svg(r, 'thumb') %}
           <a class="thumb" href="{{ url_for('article', slug=r.slug) }}" aria-label="{{ r.title }}">{% if rdz %}{{ rdz }}{% else %}<img src="{{ url_for('media', name=r.thumb, w=480) }}" srcset="{{ media_srcset(r.thumb) }}" sizes="(max-width:600px) 100vw, 250px" alt="{{ r.title }}" width="318" height="190" loading="lazy">{% endif %}</a>
           <a class="rt" href="{{ url_for('article', slug=r.slug) }}">{{ r.title }}</a>
-          <time>{{ (r.published_at or r.created_at)|nicedate }}</time>
+          <time datetime="{{ r.published_at or r.created_at }}">{{ (r.published_at or r.created_at)|nicedate }}</time>
           <span class="in-cat">In “{{ CATEGORIES.get(r.category, r.category) }}”</span>
         </article>
         {% endfor %}
@@ -69,7 +74,7 @@
     <p>Enter your email address to be added to our list for new posts.</p>
     <form method="post" action="{{ url_for('subscribe') }}">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <input type="email" name="email" placeholder="Email address" required>
+      <input type="email" name="email" placeholder="Email address" aria-label="Email address" required>
       <button class="btn">Subscribe</button>
     </form>
   </aside>

@@ -18,9 +18,9 @@
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <input type="text" name="hp" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
     <textarea name="comment" rows="9" maxlength="3000" required aria-label="Comment"></textarea>
-    <input name="name" placeholder="Name *" maxlength="100" required autocomplete="name">
-    <input type="email" name="email" placeholder="Email *" maxlength="200" required autocomplete="email">
-    <input name="website" placeholder="Website" maxlength="200" autocomplete="url">
+    <input name="name" placeholder="Name *" aria-label="Your name" maxlength="100" required autocomplete="name">
+    <input type="email" name="email" placeholder="Email *" aria-label="Your email" maxlength="200" required autocomplete="email">
+    <input name="website" placeholder="Website" aria-label="Your website (optional)" maxlength="200" autocomplete="url">
     <label class="chk"><input type="checkbox" id="cSave"> Save my name, email, and website in this browser for the next time I comment.</label>
     <label class="chk"><input type="checkbox" name="notify" value="1"> Notify me of new posts by email.</label>
     <button class="btn gold">Post Comment</button>

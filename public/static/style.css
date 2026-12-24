@@ -476,3 +476,15 @@ body.sp-open{overflow:hidden}
 .save-btn.saved{background:var(--gold);border-color:var(--gold);color:var(--navy)}
 .save-btn.big{padding:.55rem 1.4rem;font-size:1rem;margin:.4rem 0 .6rem}
 @media(max-width:640px){.account-form .btn,.save-btn.big{width:100%}}
+
+/* SEO/a11y polish */
+.skip-link{position:absolute;left:-9999px;top:0;background:var(--navy);color:#fff;padding:.6rem 1rem;z-index:99}
+.skip-link:focus{left:0}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.join-title{font-size:1.35rem;font-weight:800;color:var(--navy);margin:.4rem 0}
+.crumbs{font-size:.9rem;color:var(--grey);margin:0 0 .6rem}
+.crumbs a{color:var(--blue)}
+.expired-note{background:#fff7e0;border-color:#ecd48a}
+.related time,.related .in-cat{color:#6b6b6b}
+.footer-cats{margin-top:.4rem}
+@media(max-width:640px){.join-icons a{min-width:2.75rem;min-height:2.75rem}.save-btn{min-height:2.75rem}}

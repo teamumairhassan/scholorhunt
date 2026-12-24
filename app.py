@@ -501,7 +501,7 @@ CSRF_EXEMPT = {"zernio_webhook", "zernio_process", "zernio_deliver", "unsubscrib
 def check_csrf():
     if request.method == "POST" and request.endpoint not in CSRF_EXEMPT:
         sent = request.form.get("csrf") or request.headers.get("X-CSRF")
-        if not sent or sent != session.get("csrf"):
+        if not sent or not secrets.compare_digest(sent, session.get("csrf") or ""):
             abort(400, "Your session expired. Go back, reload the page and try again.")
 
 
@@ -553,6 +553,16 @@ def jsonld(data):
 
 
 @app.before_request
+def trailing_slash_redirect():
+    """One canonical URL per page: /scholarships/ -> /scholarships (except the home page)."""
+    if request.method in ("GET", "HEAD") and len(request.path) > 1 and request.path.endswith("/"):
+        target = request.path.rstrip("/") or "/"
+        if request.query_string:
+            target += "?" + request.query_string.decode()
+        return redirect(target, code=301)
+
+
+@app.before_request
 def www_redirect():
     """Old www.scholarhunt.site links (still in Google) go to the canonical non-www address."""
     host = request.host.split(":")[0].lower()
@@ -570,6 +580,14 @@ def robots_header(resp):
     if path.startswith(("/admin", "/unsubscribe", "/confirm", "/subscribe", "/api/", "/mcp", "/oauth", "/share", "/account")) \
             or request.args.get("q") or request.args.get("partial") or path.startswith("/post/sample-"):
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    elif any(request.args.get(k) for k in ("country", "degree", "funding", "deadline", "category", "offset", "sec")):
+        resp.headers["X-Robots-Tag"] = "noindex, follow"  # filter duplicates of the listing pages
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if path.startswith("/static/") and request.args.get("v"):
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return resp
 
 
@@ -585,13 +603,16 @@ def sitemap_xml():
     newest = {r["category"]: (r["d"] or "")[:10] for r in db().execute(
         "SELECT category, MAX(published_at) AS d FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
         "GROUP BY category").fetchall()}
+    live_countries = {post_country(r) for r in db().execute(
+        "SELECT title, design, country FROM posts WHERE status='published' AND category<>'jobs'"
+        " AND slug NOT LIKE 'sample-%'").fetchall()}
     urls = [(base + "/", max(newest.values(), default="") or None),
             (base + "/scholarships", max(newest.values(), default="") or None),
             (base + "/deadline-soon", max(newest.values(), default="") or None)] \
-        + [(f"{base}/scholarships/{slug}", None) for slug in COUNTRIES] \
+        + [(f"{base}/scholarships/{slug}", None) for slug in COUNTRIES if slug in live_countries] \
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
-        + [(base + "/guides", None)] + [(f"{base}/guides/{slug}", None) for slug in GUIDES] \
-        + [(f"{base}/page/{slug}", None) for slug in PAGES]
+        + [(base + "/guides", "2026-12-24")] + [(f"{base}/guides/{slug}", "2026-12-24") for slug in GUIDES] \
+        + [(f"{base}/page/{slug}", "2026-12-24") for slug in PAGES]
     for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
                           "ORDER BY published_at DESC LIMIT 5000").fetchall():
         urls.append((f"{base}/post/{r['slug']}", (r["published_at"] or "")[:10] or None))
@@ -620,12 +641,18 @@ def saved_ids():
         return set()
 
 
+try:
+    STATIC_V = str(int(os.path.getmtime(os.path.join(ROOT, "public", "static", "style.css"))))
+except OSError:
+    STATIC_V = "1"
+
+
 @app.context_processor
 def inject():
     return {"CATEGORIES": CATEGORIES, "COUNTRIES": COUNTRIES, "GUIDES": GUIDES, "deadline_info": deadline_info,
             "current_user": current_user(), "saved_ids": saved_ids(),
             "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year,
-            "media_srcset": media_srcset, "SITE": site_url(), "CANONICAL": site_url() + request.path, "DEFAULT_DESC": DEFAULT_DESC}
+            "media_srcset": media_srcset, "STATIC_V": STATIC_V, "SITE": site_url(), "CANONICAL": site_url() + request.path, "DEFAULT_DESC": DEFAULT_DESC}
 
 
 # ---------------------------------------------------------------- public site
@@ -683,6 +710,7 @@ def listing(heading, category=None):
              "founder": {"@type": "Person", "name": "Engr. Umair Hassan"}}])
     return render_template("list.html", posts=rows, more=more, heading=heading, active=category or "latest", q=query,
                            socials=social_links(), sections=sections, jsonld=data, deadline_posts=deadline_posts,
+                           og_title=heading if category else "ScholarHunt: Scholarships, Fellowships, Internships, Jobs & Conferences",
                            meta_description=CATEGORY_DESC.get(category))
 
 
@@ -785,10 +813,18 @@ def scholarship_listing(heading, country=None, deadline_soon=False, meta_descrip
         trail = [("Deadline Soon", "/deadline-soon")]
     filters = {"country": f_country, "degree": f_degree, "funding": f_funding,
                "deadline": f_deadline, "category": f_category}
-    return render_template("list.html", posts=page_rows, more=more, heading=heading, active=active, q=query,
+    base = site_url()
+    items = {"@context": "https://schema.org", "@type": "ItemList", "name": heading,
+             "itemListElement": [{"@type": "ListItem", "position": i, "url": f"{base}/post/{r['slug']}",
+                                  "name": r["title"]} for i, r in enumerate(page_rows, 1)]}
+    resp = app.make_response(render_template("list.html", posts=page_rows, more=more, heading=heading, active=active, q=query,
                            socials=social_links(), sections=[], deadline_posts=[], filters=filters,
-                           country_locked=bool(country), jsonld=jsonld(breadcrumbs(*trail)),
-                           meta_description=meta_description)
+                           country_locked=bool(country), jsonld=jsonld([breadcrumbs(*trail), items]),
+                           og_title=heading, meta_description=meta_description,
+                           empty_country=bool(country) and not rows))
+    if country and not rows:
+        resp.headers["X-Robots-Tag"] = "noindex, follow"  # empty country page: keep out of Google until it has posts
+    return resp
 
 
 @app.get("/scholarships")
@@ -854,7 +890,21 @@ def article(slug):
     comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
     base = site_url()
     image = f"{base}/media/{post['thumb']}"
-    desc = mailer.excerpt(post["content_html"], 155)
+    desc = mailer.excerpt(post["content_html"], 155).replace(" […]", "…")
+    desc = re.sub(r"^(Overview|Introduction|About the [^:]{0,40})[:\s]+", "", desc)
+    if len(desc) < 60:  # weak excerpt: describe the opportunity from its structured fields instead
+        bits = [post["title"] + "."]
+        if post["country"] in COUNTRIES:
+            bits.append(f"Host country: {COUNTRIES[post['country']][0]}.")
+        if post["degree_level"]:
+            bits.append(f"Degree level: {post['degree_level']}.")
+        if post["funding_type"]:
+            bits.append(f"Funding: {post['funding_type']}.")
+        info = deadline_info(post)
+        if info:
+            bits.append(f"Deadline: {info['label']}.")
+        bits.append("Eligibility, benefits and how to apply.")
+        desc = " ".join(bits)[:300]
     crumbs = [(CATEGORIES[post["category"]], f"/category/{post['category']}")] if post["category"] in CATEGORIES else []
     data = jsonld([{"@context": "https://schema.org", "@type": "Article", "headline": post["title"][:110],
                    "description": desc, "image": [image], "mainEntityOfPage": f"{base}/post/{post['slug']}",
@@ -920,7 +970,7 @@ def page(slug):
         block = "<p>Please use the contact details given on this website.</p>"
         inline = ""
     html = html.replace("{email_block}", block).replace("{email_inline}", inline)
-    return render_template("page.html", title=title, html=Markup(html), meta_description=mailer.excerpt(html, 155))
+    return render_template("page.html", title=title, html=Markup(html), og_title=title, meta_description=mailer.excerpt(html, 155))
 
 
 @app.get("/guides")
@@ -960,6 +1010,10 @@ def _safe_next(value):
 
 
 def _login_user(user_id):
+    csrf = session.get("csrf")
+    session.clear()  # new session id after sign-in (fixation protection), keep CSRF token for forms
+    if csrf:
+        session["csrf"] = csrf
     session["user_id"] = user_id
     session.permanent = True
 
@@ -1875,7 +1929,10 @@ def save_image(field, required=True):
 
 def insert_post(con, data, status="queued"):
     """Add a post at the end of the queue (the caller publishes it if it should go out now)."""
-    base = re.sub(r"[^a-z0-9]+", "-", data["title"].lower()).strip("-")[:70] or "post"
+    base = re.sub(r"[^a-z0-9]+", "-", data["title"].lower()).strip("-")
+    if len(base) > 70:
+        base = base[:70].rsplit("-", 1)[0].strip("-")
+    base = base or "post"
     slug = designer.slug_in_design(data.get("design")) or base  # a designed picture may carry a QR code for this address
     while con.execute("SELECT 1 FROM posts WHERE slug=?", (slug,)).fetchone():
         slug = f"{base}-{secrets.token_hex(2)}"
@@ -2121,7 +2178,14 @@ def too_big(_):
 
 @app.errorhandler(404)
 def not_found(_):
-    return render_template("page.html", title="Page not found", text="This page does not exist."), 404
+    html = ('<p>Sorry, this page does not exist or has moved. Try one of these instead:</p><ul>'
+            '<li><a href="/scholarships">Scholarships by country</a></li>'
+            '<li><a href="/deadline-soon">Deadlines closing soon</a></li>'
+            '<li><a href="/guides">Guides for students</a></li>'
+            '<li><a href="/">Latest articles</a></li></ul>'
+            '<form action="/" method="get"><input type="search" name="q" placeholder="Search opportunities" '
+            'aria-label="Search opportunities"> <button class="btn">Search</button></form>')
+    return render_template("page.html", title="Page not found", html=Markup(html), og_title="Page not found"), 404
 
 
 import designer  # noqa: E402  (thumbnail + social post designer; adds its own routes)
