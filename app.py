@@ -249,7 +249,7 @@ SOCIALS = [  # (setting key, label, Font Awesome brand icon file, colour) - orde
     ("instagram", "Instagram", "instagram", "#e1306c"),
     ("tiktok", "TikTok", "tiktok", "#010101"),
     ("linkedin", "LinkedIn", "linkedin-in", "#0a66c2"),
-    ("snapchat", "Snapchat", "snapchat", "#fffc00"),
+    ("telegram", "Telegram", "telegram", "#229ed9"),
     ("threads", "Threads", "threads", "#000000"),
     ("pinterest", "Pinterest", "pinterest", "#e60023"),
     ("x", "X", "x-twitter", "#000000"),
@@ -700,7 +700,7 @@ def listing(heading, category=None):
         data = jsonld(breadcrumbs((heading, f"/category/{category}")))
     if not category and not query:  # home page: tell Google who the site is
         base, con = site_url(), db()
-        same = [u for k, _, _, _ in SOCIALS if (u := get_setting(con, "social_" + k))]  # only links saved in Admin
+        same = [u for k, _, _, _ in SOCIALS if (u := get_setting(con, "social_" + k) or (SOCIAL_DEFAULTS[k] if k == "telegram" else ""))]
         data = jsonld([
             {"@context": "https://schema.org", "@type": "WebSite", "name": "ScholarHunt", "alternateName": "Scholar Hunt",
              "url": base + "/", "potentialAction": {"@type": "SearchAction", "target": base + "/?q={search_term_string}",
@@ -740,7 +740,7 @@ SOCIAL_DEFAULTS = {  # placeholder links, used until you save real ones in Admin
     "instagram": "https://www.instagram.com/scholarhunt",
     "tiktok": "https://www.tiktok.com/@scholarhunt",
     "linkedin": "https://www.linkedin.com/company/scholarhunt",
-    "snapchat": "https://www.snapchat.com/add/scholarhunt",
+    "telegram": "https://t.me/scholarhunt",
     "threads": "https://www.threads.net/@scholarhunt",
     "pinterest": "https://www.pinterest.com/scholarhunt",
     "x": "https://x.com/scholarhunt",
