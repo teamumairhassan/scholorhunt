@@ -736,7 +736,7 @@ def breadcrumbs(*trail):
 SOCIAL_DEFAULTS = {  # placeholder links, used until you save real ones in Admin > Settings
     "facebook": "https://www.facebook.com/scholarhunt",
     "youtube": "https://www.youtube.com/@scholarhunt",
-    "whatsapp_channel": "https://www.whatsapp.com/channel/scholarhunt",
+    "whatsapp_channel": "https://whatsapp.com/channel/0029Vb9U84RJpe8lVC1ZAG01",
     "instagram": "https://www.instagram.com/scholarhunt",
     "tiktok": "https://www.tiktok.com/@scholarhunt",
     "linkedin": "https://www.linkedin.com/company/scholarhunt",
