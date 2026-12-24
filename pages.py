@@ -1,7 +1,7 @@
 """Text of the public pages (/page/<slug>). Written in plain English.
 {email} is replaced by the contact email from Admin > Settings."""
 
-UPDATED = "December 12, 2026"
+UPDATED = "December 24, 2026"
 
 PAGES = {
 "about-us": ("About Us", """
@@ -25,6 +25,9 @@ PAGES = {
 
 <h2>Join Our Community</h2>
 <p>Follow us on social media and <a href="/subscribe">subscribe</a> to get new opportunities as soon as we post them. If you ask a question in the comments of one of our social media posts, you may get a quick reply from our team or from our automatic assistant. The assistant only uses the information in our article and points you to the official source when it is not sure.</p>
+
+<h2>Guides and Free Accounts</h2>
+<p>Our <a href="/guides">guides</a> explain things like how to write a motivation letter and which documents to prepare, in simple words. You can also create a <a href="/account/register">free account</a> to save scholarships and find them again under <a href="/account">My Saved</a>. Browsing and reading ScholarHunt is always free, with or without an account.</p>
 
 <p>Have a question or a suggestion? <a href="/page/contact-us">Contact us</a>.</p>
 """),
@@ -66,7 +69,8 @@ PAGES = {
 
 <h2>1. Information We Collect</h2>
 <p><b>Links in our emails.</b> A link from one of our emails to this website carries a code, so we can see that the link was opened. Some emails also contain a small hidden image that tells us the email was opened.</p>
-<p><b>Your email address.</b> We only collect your email if you type it into our subscribe form.</p>
+<p><b>Your email address.</b> We collect your email if you type it into our subscribe form or create a free account.</p>
+<p><b>Your account and saved scholarships.</b> If you create an account, we store your name, your email address, a scrambled (hashed) version of your password — never the password itself — and the list of scholarships you save. We use this only so you can sign in and see your saved list. You can delete your account and saved list at any time from your account page, or ask us to delete them.</p>
 <p><b>Basic technical data.</b> Like most websites, our hosting service may record things such as your IP address, browser type and the pages you open. This is used to keep the site running and safe.</p>
 <p><b>Visit statistics.</b> To see which scholarships people read, we count page views and clicks on the Apply Now and Official Website buttons. For this we keep the approximate country and city, the device, system, browser and language, the website you came from and a scrambled code made from your IP address and browser. We do not save your IP address itself, we do not use tracking cookies and we cannot tell who you are from this data. It is deleted automatically after 90 days. We do not count visitors who send a "Do Not Track" or "Global Privacy Control" signal.</p>
 <p><b>Comments on our social media posts.</b> When you comment on a ScholarHunt post on Facebook, Instagram, YouTube, TikTok, LinkedIn or X, the platform passes your comment and your public username to us through our posting service. We use it only to answer you. We may use an AI service (Google Gemini) to write the reply. We send it the text of your comment and the text of our article, but not your name or username. Replies can be posted automatically and may start with your @username so that you get a notification. Please do not put personal data in a public comment.</p>
@@ -75,6 +79,7 @@ PAGES = {
 <h2>2. How We Use It</h2>
 <ul>
 <li>To send you updates about new opportunities, if you subscribed.</li>
+<li>To let you sign in and keep your saved scholarships, if you created an account.</li>
 <li>To keep the website working, safe and fast, and to see which pages are useful.</li>
 <li>To answer your messages and your comments on our social media posts.</li>
 <li>To follow the law when we have to.</li>
@@ -83,7 +88,7 @@ PAGES = {
 <h2>3. Sharing Your Information</h2>
 <p>We do not sell or rent your personal information. We may share it only with:</p>
 <ul>
-<li><b>Service providers</b> who help us run the website, such as our hosting and database company (Vercel and Neon), our email sender (Resend), our social media posting service (Zernio) and our AI service for reply drafts (Google Gemini). They may only use the data to give us their service. Google may use the content sent through its free service to improve its products, which is why we do not send names.</li>
+<li><b>Service providers</b> who help us run the website, such as our web hosting company, our email service, our social media posting service (Zernio) and our AI service for reply drafts (Google Gemini). They may only use the data to give us their service. Google may use the content sent through its free service to improve its products, which is why we do not send names.</li>
 <li><b>Authorities</b>, if the law requires it.</li>
 </ul>
 
@@ -97,7 +102,7 @@ PAGES = {
 <p>We take reasonable steps to protect your information. No website can be 100% safe, so we cannot promise complete security.</p>
 
 <h2>7. Your Choices</h2>
-<p>You can ask us to show you, correct or delete the information we hold about you. You can also unsubscribe at any time. To do this, contact us{email_inline}.</p>
+<p>You can ask us to show you, correct or delete the information we hold about you. You can unsubscribe at any time, and you can delete your account and saved scholarships yourself from your <a href="/account">account page</a>. For anything else, contact us{email_inline}.</p>
 
 <h2>8. Children</h2>
 <p>ScholarHunt is not meant for children under 13. We do not knowingly collect information from them. If you think a child gave us their information, please tell us and we will delete it.</p>
@@ -117,7 +122,7 @@ PAGES = {
 <p>Cookies are small text files that a website saves on your phone or computer. They help a website remember things, like your settings or that you are signed in.</p>
 
 <h2>2. Cookies We Use</h2>
-<p><b>Necessary cookies.</b> We use a small session cookie that helps our forms work safely and lets the site owner sign in to the admin area. The website cannot work properly without it.</p>
+<p><b>Necessary cookies.</b> We use a small session cookie that helps our forms work safely, keeps you signed in to your free ScholarHunt account (so your saved scholarships are there when you return), and lets the site owner sign in to the admin area. The website cannot work properly without it.</p>
 <p>Our visit statistics do not use cookies at all (see the Privacy Policy).</p>
 <p>We do not use advertising cookies. We do not use cookies to track you across other websites.</p>
 
@@ -125,7 +130,7 @@ PAGES = {
 <p>If you click a share button or a social media link, you will go to another website such as Facebook, WhatsApp, X or LinkedIn. That website may set its own cookies. We do not control them. Please read the cookie policy of that website.</p>
 
 <h2>4. How to Control Cookies</h2>
-<p>You can block or delete cookies in your browser settings. If you block them, some parts of our website, like the subscribe form, may not work well.</p>
+<p>You can block or delete cookies in your browser settings. If you block them, some parts of our website, like the subscribe form and signing in to your account, may not work.</p>
 
 <h2>5. Changes</h2>
 <p>If we change how we use cookies, we will update this page and its date.</p>
@@ -150,6 +155,9 @@ PAGES = {
 
 <h2>3a. Jobs and Internships</h2>
 <p>Jobs and internships on ScholarHunt are collected from public sources and from employers' own career pages. We are not the employer or a recruiter, we do not take applications and we cannot promise that a job is still open, that a visa will be given or that you will be hired. Salaries and benefits are those published by the employer and can change. A real employer never asks you to pay to apply. If someone does, do not pay and please tell us.</p>
+
+<h2>3c. Guides</h2>
+<p>Our <a href="/guides">guides</a> give general advice to help you prepare applications. They are not official instructions from any university or scholarship provider, and following a guide does not guarantee selection. Always follow the official rules of the programme you apply to.</p>
 
 <h2>3b. Replies on Social Media</h2>
 <p>Some replies to comments on our social media posts are written with the help of AI. They can contain mistakes and are not official advice. Always check the official source linked in the article.</p>
@@ -191,6 +199,9 @@ PAGES = {
 
 <h2>5a. Links to Other Websites</h2>
 <p>We link to websites that are not ours. We are not responsible for their content or rules.</p>
+
+<h2>5b. Free Accounts and Saved Scholarships</h2>
+<p>You may create a free account with your name, email and a password to save scholarships. Please use a real email address that belongs to you, keep your password private, and do not create accounts for other people. You are responsible for activity under your account. Saving a scholarship does not apply for it and does not reserve any place — you must still apply on the official website before its deadline. You can delete your account at any time from your account page. We may close accounts that break these terms, for example spam or fake accounts.</p>
 
 <h2>6. Subscribing</h2>
 <p>If you subscribe, you allow us to send you emails about new posts. You can unsubscribe at any time. See our <a href="/page/privacy-policy">Privacy Policy</a> to learn how we handle your email.</p>
