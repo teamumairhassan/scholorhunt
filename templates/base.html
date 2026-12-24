@@ -33,6 +33,8 @@
     <a href="{{ url_for('home') }}" class="{{ 'on' if active=='latest' }}">Latest Articles</a>
     <a href="{{ url_for('scholarships') }}" class="{{ 'on' if active=='scholarships' }}">Scholarships by Country</a>
     <a href="{{ url_for('deadline_soon') }}" class="{{ 'on' if active=='deadline-soon' }}">Deadline Soon</a>
+    <a href="{{ url_for('guides') }}" class="{{ 'on' if active=='guides' }}">Guides</a>
+    {% if current_user %}<a href="{{ url_for('account') }}" class="{{ 'on' if active=='account' }}">My Saved</a>{% else %}<a href="{{ url_for('account_login') }}">Sign In</a>{% endif %}
     {% for slug, name in CATEGORIES.items() %}<a href="{{ url_for('category', slug=slug) }}" class="{{ 'on' if active==slug }}">{{ name }}</a>{% endfor %}
     <a class="nav-admin" href="{{ url_for('dashboard') }}">Admin</a>
   </div></nav>
@@ -50,6 +52,8 @@
   <div class="links">
     <a class="home" href="{{ url_for('home') }}">Home</a>
     {% for slug, name in [('privacy-policy','Privacy Policy'),('about-us','About Us'),('contact-us','Contact Us'),('cookie-policy','Cookie Policy'),('disclaimer','Disclaimer')] %}<a href="{{ url_for('page', slug=slug) }}">{{ name }}</a>{% endfor %}
+    <a href="{{ url_for('guides') }}">Guides</a>
+    <a href="{{ url_for('account') }}">My Saved Scholarships</a>
     <a href="{{ url_for('subscribe') }}">Subscribe</a>
     <a href="{{ url_for('page', slug='terms-and-conditions') }}">Terms and Conditions</a>
   </div>

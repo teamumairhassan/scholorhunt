@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Guides - ScholarHunt{% endblock %}
+{% block body %}
+<h1>Guides for Students</h1>
+<p class="page-intro">Simple, practical guides to help you apply with confidence. No hard words, no false promises — just clear steps.</p>
+<div class="guide-grid">
+{% for slug, (title, desc, html) in GUIDES.items() %}
+<article class="guide-card">
+  <h2><a href="{{ url_for('guide', slug=slug) }}">{{ title }}</a></h2>
+  <p>{{ desc }}</p>
+  <a class="btn" href="{{ url_for('guide', slug=slug) }}">Read guide</a>
+</article>
+{% endfor %}
+</div>
+<p>Looking for a scholarship to apply to? Browse <a href="{{ url_for('scholarships') }}">scholarships by country</a> or see <a href="{{ url_for('deadline_soon') }}">deadlines closing soon</a>.</p>
+{% endblock %}

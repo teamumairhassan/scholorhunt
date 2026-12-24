@@ -26,6 +26,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from icons import ICONS
 from pages import PAGES
+from guides import GUIDES
 import mailer
 import richtext
 import samples
@@ -307,6 +308,12 @@ CREATE TABLE IF NOT EXISTS story_deliveries(
   post_id INTEGER NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
   zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
   PRIMARY KEY(post_id, key_id));
+CREATE TABLE IF NOT EXISTS users(
+  id {PK}, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS saved_posts(
+  user_id INTEGER NOT NULL, post_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, post_id));
 """
 
 
@@ -371,7 +378,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "social_comments"):
+    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "social_comments", "users", "saved_posts"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
@@ -560,7 +567,7 @@ def www_redirect():
 def robots_header(resp):
     """Keep admin, forms and search results out of Google (no visible change for visitors)."""
     path = request.path
-    if path.startswith(("/admin", "/unsubscribe", "/confirm", "/subscribe", "/api/", "/mcp", "/oauth", "/share")) \
+    if path.startswith(("/admin", "/unsubscribe", "/confirm", "/subscribe", "/api/", "/mcp", "/oauth", "/share", "/account")) \
             or request.args.get("q") or request.args.get("partial") or path.startswith("/post/sample-"):
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
     return resp
@@ -568,7 +575,7 @@ def robots_header(resp):
 
 @app.get("/robots.txt")
 def robots_txt():
-    body = f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: {site_url()}/sitemap.xml\n"
+    body = f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /account\n\nSitemap: {site_url()}/sitemap.xml\n"
     return Response(body, mimetype="text/plain")
 
 
@@ -583,6 +590,7 @@ def sitemap_xml():
             (base + "/deadline-soon", max(newest.values(), default="") or None)] \
         + [(f"{base}/scholarships/{slug}", None) for slug in COUNTRIES] \
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
+        + [(base + "/guides", None)] + [(f"{base}/guides/{slug}", None) for slug in GUIDES] \
         + [(f"{base}/page/{slug}", None) for slug in PAGES]
     for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
                           "ORDER BY published_at DESC LIMIT 5000").fetchall():
@@ -592,9 +600,30 @@ def sitemap_xml():
     return Response(xml, mimetype="application/xml")
 
 
+def current_user():
+    uid = session.get("user_id")
+    if not uid:
+        return None
+    try:
+        return db().execute("SELECT id, name, email FROM users WHERE id=?", (uid,)).fetchone()
+    except Exception:
+        return None
+
+
+def saved_ids():
+    uid = session.get("user_id")
+    if not uid:
+        return set()
+    try:
+        return {r["post_id"] for r in db().execute("SELECT post_id FROM saved_posts WHERE user_id=?", (uid,)).fetchall()}
+    except Exception:
+        return set()
+
+
 @app.context_processor
 def inject():
-    return {"CATEGORIES": CATEGORIES, "COUNTRIES": COUNTRIES, "deadline_info": deadline_info,
+    return {"CATEGORIES": CATEGORIES, "COUNTRIES": COUNTRIES, "GUIDES": GUIDES, "deadline_info": deadline_info,
+            "current_user": current_user(), "saved_ids": saved_ids(),
             "ICONS": ICONS, "csrf_token": csrf_token, "year": datetime.now(BERLIN).year,
             "media_srcset": media_srcset, "SITE": site_url(), "CANONICAL": site_url() + request.path, "DEFAULT_DESC": DEFAULT_DESC}
 
@@ -892,6 +921,159 @@ def page(slug):
         inline = ""
     html = html.replace("{email_block}", block).replace("{email_inline}", inline)
     return render_template("page.html", title=title, html=Markup(html), meta_description=mailer.excerpt(html, 155))
+
+
+@app.get("/guides")
+def guides():
+    return render_template("guides.html", active="guides",
+                           meta_description="Simple guides for students: how to write a motivation letter, "
+                                            "the Erasmus Mundus scholarship explained, and a documents checklist.",
+                           jsonld=jsonld(breadcrumbs(("Guides", "/guides"))))
+
+
+@app.get("/guides/<slug>")
+def guide(slug):
+    if slug not in GUIDES:
+        abort(404)
+    title, desc, html = GUIDES[slug]
+    base = site_url()
+    data = jsonld([{"@context": "https://schema.org", "@type": "Article", "headline": title,
+                    "description": desc, "mainEntityOfPage": f"{base}/guides/{slug}",
+                    "author": {"@type": "Organization", "name": "ScholarHunt"},
+                    "publisher": {"@type": "Organization", "name": "ScholarHunt",
+                                  "logo": {"@type": "ImageObject",
+                                           "url": base + url_for("static", filename="logo-full.png")}}},
+                   breadcrumbs(("Guides", "/guides"), (title, f"/guides/{slug}"))])
+    return render_template("guide.html", slug=slug, title=title, html=Markup(html), active="guides",
+                           meta_description=desc, og_title=title, og_type="article", jsonld=data)
+
+
+# ---------------------------------------------------------------- user accounts + saved scholarships
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _safe_next(value):
+    """Only allow returning to a page on this site after sign-in."""
+    if value and value.startswith("/") and not value.startswith("//") and not value.startswith("/admin"):
+        return value
+    return url_for("account")
+
+
+def _login_user(user_id):
+    session["user_id"] = user_id
+    session.permanent = True
+
+
+@app.route("/account/register", methods=["GET", "POST"])
+def account_register():
+    if current_user():
+        return redirect(url_for("account"))
+    name = email = ""
+    if request.method == "POST":
+        con = db()
+        name = request.form.get("name", "").strip()[:100]
+        email = request.form.get("email", "").strip().lower()[:200]
+        password = request.form.get("password", "")
+        if not name or not EMAIL_RE.match(email):
+            flash("Please write your name and a valid email address.")
+        elif len(password) < 8:
+            flash("Your password must be at least 8 characters long.")
+        elif con.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone():
+            flash("An account with this email already exists. Please sign in instead.")
+        else:
+            uid = con.execute("INSERT INTO users(name, email, password_hash, created_at) VALUES(?,?,?,?) RETURNING id",
+                              (name, email, generate_password_hash(password), now_utc().isoformat())).fetchone()["id"]
+            con.commit()
+            _login_user(uid)
+            flash("Welcome to ScholarHunt! Your free account is ready. Tap Save on any scholarship to keep it here.")
+            return redirect(_safe_next(request.args.get("next")))
+    return render_template("account.html", mode="register", title="Create your free account",
+                           form_name=name, form_email=email)
+
+
+@app.route("/account/login", methods=["GET", "POST"])
+def account_login():
+    if current_user():
+        return redirect(url_for("account"))
+    email = ""
+    if request.method == "POST":
+        con = db()
+        email = request.form.get("email", "").strip().lower()[:200]
+        ip = "user:" + (request.remote_addr or "?")
+        con.execute("DELETE FROM login_attempts WHERE ts < ?", (int(time.time()) - 600,))
+        recent = con.execute("SELECT COUNT(*) AS n FROM login_attempts WHERE ip=?", (ip,)).fetchone()["n"]
+        user = con.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone() if EMAIL_RE.match(email) else None
+        if recent >= 10:
+            flash("Too many wrong attempts. Please wait 10 minutes and try again.")
+        elif user and check_password_hash(user["password_hash"], request.form.get("password", "")):
+            con.execute("DELETE FROM login_attempts WHERE ip=?", (ip,))
+            con.commit()
+            _login_user(user["id"])
+            flash(f"Welcome back, {user['name']}!")
+            return redirect(_safe_next(request.args.get("next")))
+        else:
+            con.execute("INSERT INTO login_attempts VALUES(?,?)", (ip, int(time.time())))
+            flash("Wrong email or password. Please check and try again.")
+        con.commit()
+    return render_template("account.html", mode="login", title="Sign in", form_email=email)
+
+
+@app.post("/account/logout")
+def account_logout():
+    session.pop("user_id", None)
+    flash("You are signed out. See you soon!")
+    return redirect(url_for("home"))
+
+
+@app.get("/account")
+def account():
+    user = current_user()
+    if not user:
+        return redirect(url_for("account_login", next="/account"))
+    posts = db().execute(
+        "SELECT p.* FROM saved_posts s JOIN posts p ON p.id=s.post_id "
+        "WHERE s.user_id=? AND p.status='published' ORDER BY s.created_at DESC", (user["id"],)).fetchall()
+    return render_template("account.html", mode="saved", title="My Saved Scholarships", posts=posts)
+
+
+@app.post("/account/delete")
+def account_delete():
+    user = current_user()
+    if not user:
+        return redirect(url_for("account_login"))
+    con = db()
+    row = con.execute("SELECT password_hash FROM users WHERE id=?", (user["id"],)).fetchone()
+    if not row or not check_password_hash(row["password_hash"], request.form.get("password", "")):
+        flash("Wrong password, so your account was not deleted.")
+        return redirect(url_for("account"))
+    con.execute("DELETE FROM saved_posts WHERE user_id=?", (user["id"],))
+    con.execute("DELETE FROM users WHERE id=?", (user["id"],))
+    con.commit()
+    session.pop("user_id", None)
+    flash("Your account and saved scholarships have been deleted.")
+    return redirect(url_for("home"))
+
+
+@app.post("/save/<int:post_id>")
+def toggle_save(post_id):
+    user = current_user()
+    post = db().execute("SELECT slug, status FROM posts WHERE id=?", (post_id,)).fetchone()
+    if not post or post["status"] != "published":
+        abort(404)
+    back = _safe_next(request.form.get("next")) if request.form.get("next") else url_for("article", slug=post["slug"])
+    if not user:
+        flash("Create a free account (it takes 20 seconds) to save scholarships.")
+        return redirect(url_for("account_register", next=back))
+    con = db()
+    if con.execute("SELECT 1 AS x FROM saved_posts WHERE user_id=? AND post_id=?", (user["id"], post_id)).fetchone():
+        con.execute("DELETE FROM saved_posts WHERE user_id=? AND post_id=?", (user["id"], post_id))
+        flash("Removed from your saved scholarships.")
+    else:
+        con.execute("INSERT INTO saved_posts(user_id, post_id, created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+                    (user["id"], post_id, now_utc().isoformat()))
+        flash("Saved! Find it any time under My Saved.")
+    con.commit()
+    return redirect(back)
 
 
 def _back_to_page():

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - ScholarHunt{% endblock %}
+{% block body %}
+<div class="panel narrow">
+  <p><a href="{{ url_for('guides') }}">&larr; All guides</a></p>
+  <h1>{{ title }}</h1>
+  <div class="legal">{{ html }}</div>
+  <hr>
+  <h2>More guides</h2>
+  <ul>
+  {% for s, (t, d, h) in GUIDES.items() %}{% if s != slug %}<li><a href="{{ url_for('guide', slug=s) }}">{{ t }}</a></li>{% endif %}{% endfor %}
+  </ul>
+</div>
+{% endblock %}

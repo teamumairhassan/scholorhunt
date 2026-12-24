@@ -457,3 +457,22 @@ body.sp-open{overflow:hidden}
 .country-chips a:hover{background:var(--blue);color:#fff}
 .filters-title{font-weight:800;align-self:center}
 @media(max-width:640px){.filters{flex-direction:column;align-items:stretch}.filters select{width:100%;min-height:2.75rem}.filters .btn{min-height:2.75rem}.country-chips a{padding:.5rem .9rem}}
+
+/* Guides + accounts + saved scholarships */
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:1.25rem;margin:0 0 2rem}
+.guide-card{border:1px solid var(--line);border-radius:.9rem;padding:1.25rem;background:#fff}
+.guide-card h2{margin-top:0;font-size:1.25rem;line-height:1.35}
+.account-panel{max-width:44rem}
+.account-form label{display:block;font-weight:700;margin:0 0 1rem}
+.account-form input{display:block;width:100%;box-sizing:border-box;margin-top:.35rem;padding:.75rem;border:1.5px solid #bbb;border-radius:.5rem;font:inherit;min-height:3rem}
+.account-form .btn{width:100%;min-height:3rem;font-size:1.05rem}
+.account-delete{margin-top:1.5rem}
+.account-delete label{display:block;font-weight:700;margin:.75rem 0}
+.account-delete input{display:block;width:100%;box-sizing:border-box;margin-top:.35rem;padding:.7rem;border:1.5px solid #bbb;border-radius:.5rem;font:inherit}
+.btn.danger{background:#b42318;color:#fff}
+.save-form{display:inline-block;margin:.45rem 0 0}
+.save-btn{font:inherit;font-weight:700;cursor:pointer;background:#fff;color:var(--navy);border:1.5px solid var(--navy);border-radius:2rem;padding:.35rem 1rem;min-height:2.4rem}
+.save-btn:hover{background:#eef3ff}
+.save-btn.saved{background:var(--gold);border-color:var(--gold);color:var(--navy)}
+.save-btn.big{padding:.55rem 1.4rem;font-size:1rem;margin:.4rem 0 .6rem}
+@media(max-width:640px){.account-form .btn,.save-btn.big{width:100%}}

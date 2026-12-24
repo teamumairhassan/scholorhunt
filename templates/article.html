@@ -8,6 +8,11 @@
     {% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="{{ post.title }}" fetchpriority="high">{% endif %}
     <h1>{{ post.title }}</h1>
     <time>{{ (post.published_at or post.created_at)|nicedate }}</time>
+    <form method="post" action="{{ url_for('toggle_save', post_id=post.id) }}" class="save-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <button type="submit" class="save-btn big{{ ' saved' if post.id in saved_ids }}">{{ '★ Saved — tap to remove' if post.id in saved_ids else '☆ Save this scholarship' }}</button>
+    </form>
     {% set di = deadline_info(post) %}
     {% if di or post.country or post.degree_level or post.funding_type %}
     <ul class="key-details">

@@ -5,5 +5,10 @@
   <h2><a href="{{ url_for('article', slug=p.slug) }}">{{ p.title }}</a></h2>
   <time>{{ p.published_at|nicedate }}</time>
   {% set di = deadline_info(p) %}{% if di %}<span class="deadline-badge{{ ' passed' if di.passed }}">{{ di.text }}{% if not di.passed %} ({{ di.label }}){% endif %}</span>{% endif %}
+  <form method="post" action="{{ url_for('toggle_save', post_id=p.id) }}" class="save-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button type="submit" class="save-btn{{ ' saved' if p.id in saved_ids }}" aria-label="{{ 'Remove from saved' if p.id in saved_ids else 'Save this scholarship' }}">{{ '★ Saved' if p.id in saved_ids else '☆ Save' }}</button>
+  </form>
 </article>
 {% endfor %}

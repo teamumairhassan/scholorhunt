@@ -1,0 +1,142 @@
+"""Guides section (/guides). Plain, practical advice for students.
+No deadlines or amounts are stated here, because they change every cycle:
+readers are always pointed to the official page of the programme they apply to."""
+
+GUIDES = {
+"how-to-write-a-motivation-letter": (
+    "How to Write a Motivation Letter for a Scholarship",
+    "A simple step-by-step guide to writing a clear, honest motivation letter that scholarship committees actually want to read.",
+    """
+<p class="hint">Reading time: about 5 minutes. Works for most scholarships, fellowships and university applications.</p>
+<p>A motivation letter (sometimes called a statement of purpose or personal statement) is your chance to explain, in your own words, <b>why you want this scholarship, why you are a good fit, and what you will do with it</b>. Committees read hundreds of letters. The ones that win are clear, specific and honest — not the ones with the hardest English.</p>
+
+<h2>1. Before you write</h2>
+<ul>
+<li><b>Read the official page first.</b> Note what the programme values: academic results, leadership, community work, research, returning home afterwards, or something else. Your letter must speak to those points.</li>
+<li><b>Check the rules.</b> Word limit, page limit, font, and whether they ask specific questions. Answer the questions they asked, in the order they asked them.</li>
+<li><b>Collect your facts.</b> Your degree, results, projects, work, volunteering, awards. Specific numbers and examples are stronger than adjectives.</li>
+</ul>
+
+<h2>2. A simple structure that works</h2>
+<p><b>Opening (2–3 sentences).</b> Say who you are, what you are applying for, and your main reason in one clear sentence. Do not start with a famous quote.</p>
+<p><b>Your background.</b> Your studies and experience so far, and the moment or problem that made you choose this field. Keep it short and relevant.</p>
+<p><b>Why this programme and this country/university.</b> Name specific courses, labs, professors or features that fit your goal. This proves you did your homework. Never send the same paragraph to every scholarship.</p>
+<p><b>Why you.</b> Your strongest achievements and skills, with evidence: a project you built, a result you achieved, people you helped. If your grades are not perfect, explain briefly and show what improved.</p>
+<p><b>Your future plan.</b> What you will do during and after the programme, and how it helps your community or country. Committees fund people with a plan, not only a dream.</p>
+<p><b>Closing (2–3 sentences).</b> Thank them, restate your goal in one line, and finish politely.</p>
+
+<h2>3. Mistakes that lose scholarships</h2>
+<ul>
+<li>Copying a sample letter from the internet. Committees recognise copied text quickly, and many check for it.</li>
+<li>Writing only about yourself and never about the programme, or the opposite.</li>
+<li>Big claims with no evidence ("I am a born leader") instead of examples ("I organised a study group of 30 students").</li>
+<li>Repeating your CV line by line. The letter should explain the story behind the CV.</li>
+<li>Spelling the programme or university name wrong, or naming the wrong country. Always re-read the final version.</li>
+<li>Going over the word limit. It shows you cannot follow instructions.</li>
+</ul>
+
+<h2>4. Final check before you submit</h2>
+<ul>
+<li>Read it out loud once. If a sentence is hard to say, it is hard to read.</li>
+<li>Ask a teacher or friend to read it and tell you, in one sentence, what your goal is. If they cannot, your letter is not clear yet.</li>
+<li>Save it with a clear file name, for example <i>YourName-Motivation-Letter.pdf</i>, if a PDF is asked for.</li>
+</ul>
+<p>Ready to find a scholarship to apply to? Browse <a href="/scholarships">scholarships by country</a> or see what is <a href="/deadline-soon">closing soon</a>. You can also read our <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a> so nothing is missing.</p>
+"""),
+
+"erasmus-mundus-complete-guide": (
+    "Erasmus Mundus Scholarship: Complete Guide for International Students",
+    "What Erasmus Mundus Joint Masters are, who can apply, what the scholarship covers, and how to apply step by step.",
+    """
+<p class="hint">Reading time: about 6 minutes. Always confirm details on the official programme page, because each Erasmus Mundus master has its own rules and deadline.</p>
+
+<h2>What is Erasmus Mundus?</h2>
+<p>Erasmus Mundus Joint Masters are master's programmes run together by universities in <b>at least three different countries</b>, funded by the European Union. You study in two or more of those countries during the programme and receive a joint or multiple degree at the end. Many of these programmes come with a full scholarship for the best applicants from around the world.</p>
+
+<h2>Who can apply?</h2>
+<ul>
+<li>Students from almost every country in the world, including Pakistan, India, Bangladesh, Nigeria and other non-EU countries. A separate, smaller number of scholarships is usually reserved for students from programme (mostly EU) countries.</li>
+<li>You normally need a <b>bachelor's degree</b> (or be in your final year, finishing before the programme starts).</li>
+<li>Each programme has its own subject background and language requirements. Most are taught in English, so an English test such as IELTS or TOEFL is often required — check the programme page, because some accept other proof.</li>
+<li>You can usually apply to a <b>limited number of Erasmus Mundus programmes</b> in the same year. The official catalogue states the current limit, so choose carefully instead of applying everywhere.</li>
+</ul>
+
+<h2>What does the scholarship cover?</h2>
+<p>The Erasmus Mundus scholarship is designed to cover your main costs. In general it includes:</p>
+<ul>
+<li><b>Tuition / participation costs</b> for the whole programme.</li>
+<li>A <b>monthly living allowance</b> for the duration of the master.</li>
+<li><b>Travel and installation support</b> for moving between countries.</li>
+<li><b>Insurance</b> during the programme.</li>
+</ul>
+<p>The exact amounts and conditions are set by the European Commission and shown on each programme's official page. Read them there before you apply, and do not rely on old blog posts, because amounts can change between funding periods.</p>
+
+<h2>How to apply, step by step</h2>
+<ol>
+<li><b>Find programmes</b> in the official Erasmus Mundus catalogue on the European Commission website, filtered by your subject. Also watch <a href="/scholarships/europe">scholarships in Europe</a> on ScholarHunt.</li>
+<li><b>Shortlist 2–3 programmes</b> that truly match your degree and career goal. Fit matters more than fame.</li>
+<li><b>Check eligibility and documents</b> on each programme's own website: degree, transcripts, language proof, references, motivation letter, CV (often in Europass format).</li>
+<li><b>Prepare early.</b> Transcripts, degree certificates and translations take time. See our <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a>.</li>
+<li><b>Write a tailored motivation letter</b> for each programme — our <a href="/guides/how-to-write-a-motivation-letter">motivation letter guide</a> shows how.</li>
+<li><b>Submit before the deadline</b> on the programme's own application portal. Deadlines differ per programme and are usually in the winter for a start the following autumn, but always trust the date on the official page.</li>
+<li><b>Wait for results.</b> Programmes inform selected, reserve-list and rejected applicants by email. If you are on the reserve list, a place can still open, so keep checking your email.</li>
+</ol>
+
+<h2>Tips that improve your chances</h2>
+<ul>
+<li>Apply to programmes where your background is a <b>direct match</b>, not only famous ones.</li>
+<li>Show a clear plan for how you will use the degree afterwards, especially in your home country.</li>
+<li>Ask referees early and give them your CV and the programme description.</li>
+<li>Never pay anyone who promises you an Erasmus Mundus seat. Applying is free, and selection is done only by the universities.</li>
+</ul>
+<p>New Erasmus Mundus and other European opportunities are posted on ScholarHunt as they open. Browse <a href="/scholarships">all scholarships</a>, check <a href="/deadline-soon">deadlines closing soon</a>, and create a free account to save the ones you like.</p>
+"""),
+
+"documents-checklist-for-scholarship-applications": (
+    "Documents Checklist for Scholarship Applications",
+    "The documents almost every scholarship asks for, how to prepare them early, and the small mistakes that get applications rejected.",
+    """
+<p class="hint">Reading time: about 4 minutes. Every scholarship has its own list — use this checklist to prepare early, then follow the official list exactly.</p>
+<p>Most scholarship applications are not rejected because the student was weak. They are rejected because a document was missing, expired, badly scanned or uploaded in the wrong format. Prepare these documents once, keep them in one folder, and every application becomes faster.</p>
+
+<h2>Documents almost every scholarship asks for</h2>
+<ul>
+<li><b>Passport or national ID.</b> Check the expiry date now. Many programmes want a passport valid for the whole study period. If you do not have a passport yet, apply for one early — it can take weeks.</li>
+<li><b>Degree certificate and transcripts.</b> For the degree you finished, and sometimes for school as well. If they are not in English (or the language the programme asks for), get them translated by an authorised translator.</li>
+<li><b>CV / résumé.</b> One or two pages, clear and honest. Some European programmes ask for the Europass format.</li>
+<li><b>Motivation letter / statement of purpose.</b> Written for that specific programme — see our <a href="/guides/how-to-write-a-motivation-letter">motivation letter guide</a>.</li>
+<li><b>Recommendation letters.</b> Usually from teachers or employers who know your work. Ask early, give them your CV and the deadline, and thank them.</li>
+<li><b>Language test result.</b> IELTS, TOEFL or another accepted test, if the programme requires it. Results are usually valid for two years, so plan the test date around your applications.</li>
+<li><b>Passport-size photograph.</b> Recent, plain background, in the size the form asks for.</li>
+</ul>
+
+<h2>Documents some scholarships also ask for</h2>
+<ul>
+<li><b>Research proposal</b> — common for PhD and research scholarships.</li>
+<li><b>Study plan</b> — what you will study and why, common for government scholarships.</li>
+<li><b>Proof of work experience</b> — employer letter stating your role and dates.</li>
+<li><b>Medical certificate</b> — required by some government programmes, usually on their own form.</li>
+<li><b>Police clearance certificate</b> — sometimes needed for the visa stage rather than the application.</li>
+<li><b>Acceptance / admission letter</b> — some scholarships need you to be admitted to a university first; others admit you themselves. Read the official page carefully.</li>
+</ul>
+
+<h2>How to prepare them properly</h2>
+<ol>
+<li><b>Scan in colour, clearly.</b> Every word and stamp must be readable. A phone photo taken at an angle is not a scan.</li>
+<li><b>Use PDF</b> unless the form asks for something else, and keep each file under the size limit shown on the form.</li>
+<li><b>Name files clearly:</b> <i>YourName-Transcript.pdf</i>, <i>YourName-Passport.pdf</i>. It helps the committee and it helps you.</li>
+<li><b>Keep one master folder</b> with all documents, and a copy in cloud storage or email, so a lost laptop does not lose your application.</li>
+<li><b>Check names match.</b> Your name should be spelled the same way in your passport, degree and application form. If it is not, ask the university or scholarship office what proof they need.</li>
+</ol>
+
+<h2>Small mistakes that cause rejection</h2>
+<ul>
+<li>Uploading the wrong document in a field (for example, transcript instead of degree).</li>
+<li>Expired language test or passport.</li>
+<li>Recommendation letters without signature, stamp or official email of the referee, when those are required.</li>
+<li>Submitting after the deadline in the programme's time zone. Deadlines are usually in the host country's time — check, and submit a day early.</li>
+<li>Paying an agent who promises a guaranteed scholarship. Real scholarships do not work that way.</li>
+</ul>
+<p>Documents ready? Find your next opportunity in <a href="/scholarships">scholarships by country</a> or see <a href="/deadline-soon">what closes soon</a>, and save the ones you like with a free ScholarHunt account.</p>
+"""),
+}

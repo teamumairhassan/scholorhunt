@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - ScholarHunt{% endblock %}
+{% block body %}
+<div class="panel narrow account-panel">
+  <h1>{{ title }}</h1>
+  {% if mode == 'register' %}
+  <p>Create a free account to save scholarships and find them again easily. We only ask for your name, email and a password.</p>
+  <form method="post" class="account-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Your name <input type="text" name="name" autocomplete="name" maxlength="100" required value="{{ form_name or '' }}"></label>
+    <label>Email address <input type="email" name="email" autocomplete="email" maxlength="200" required value="{{ form_email or '' }}"></label>
+    <label>Password (at least 8 characters) <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+    <button class="btn">Create free account</button>
+  </form>
+  <p>Already have an account? <a href="{{ url_for('account_login') }}">Sign in</a>.</p>
+  {% elif mode == 'login' %}
+  <p>Sign in to see your saved scholarships.</p>
+  <form method="post" class="account-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Email address <input type="email" name="email" autocomplete="email" maxlength="200" required value="{{ form_email or '' }}"></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn">Sign in</button>
+  </form>
+  <p>New to ScholarHunt? <a href="{{ url_for('account_register') }}">Create a free account</a>.</p>
+  {% else %}
+  <p>Hello, <b>{{ current_user.name }}</b> ({{ current_user.email }}). Here are the scholarships you saved.</p>
+  {% if posts %}
+  <div class="grid">{% include "_cards.html" %}</div>
+  {% else %}
+  <p class="empty">You have not saved anything yet. Open any scholarship and tap <b>Save</b>, and it will appear here.</p>
+  <p><a class="btn" href="{{ url_for('scholarships') }}">Browse scholarships</a> <a class="btn ghost" href="{{ url_for('deadline_soon') }}">Deadline soon</a></p>
+  {% endif %}
+  <hr>
+  <form method="post" action="{{ url_for('account_logout') }}" style="display:inline">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn ghost">Sign out</button>
+  </form>
+  <details class="account-delete">
+    <summary>Delete my account</summary>
+    <p>This deletes your account and your saved scholarships. It cannot be undone.</p>
+    <form method="post" action="{{ url_for('account_delete') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label>Type your password to confirm <input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="btn danger">Delete my account</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endblock %}
