@@ -714,6 +714,20 @@ def jobs_accounts(con):
         return set()
 
 
+JOB_CTA = 'Interested? Comment "Interested" below and we will reply with the application link.'
+
+
+def job_caption(text):
+    """A job goes out without any link: people comment 'Interested' and get the link in a reply."""
+    lines = [ln for ln in text.split("\n") if not re.search(r"\{link\}|https?://|www\.|more details", ln, re.I)]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if re.search(r"comment\W+interested", text, re.I):
+        return text
+    tags = re.search(r"(\n[ \t]*#\w+[^\n]*)+$", text)  # the hashtag lines stay at the end
+    body, tail = (text[:tags.start()].rstrip(), text[tags.start():].strip()) if tags else (text, "")
+    return "\n\n".join(x for x in (body, JOB_CTA, tail) if x)
+
+
 def post_to_social(con, post_id):
     """Send one post to every enabled account of every Zernio key, all at the same time.
 
@@ -728,6 +742,8 @@ def post_to_social(con, post_id):
         public_url = "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
     link = f"{public_url}/post/{post['slug']}" if public_url else ""
     text = richtext.to_plain(post["social_html"], bool(post["fancy"]))
+    if post["category"] == "jobs":
+        text, link = job_caption(text), ""
     tiktok = get_setting(con, "tiktok_privacy")
     pinterest_board = get_setting(con, "pinterest_board_id")
 

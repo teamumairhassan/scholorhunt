@@ -142,6 +142,29 @@ def listing_for(con, caption):
     return con.execute("SELECT * FROM posts WHERE slug=?", (m.group(1),)).fetchone() if m else None
 
 
+def _squash(text):
+    return "".join(c for c in text.lower() if c.isalnum())[:200]
+
+
+def job_for(con, zpost_id, caption):
+    """The job behind a social post. Job captions carry no link, so match what was sent, then the caption text."""
+    row = con.execute("SELECT p.* FROM deliveries d JOIN posts p ON p.id=d.post_id WHERE d.zernio_post_id=? AND p.category='jobs'",
+                      (zpost_id,)).fetchone()
+    seen = _squash(caption or "")
+    if row or len(seen) < 40:
+        return row
+    for p in con.execute("SELECT * FROM posts WHERE category='jobs' AND status='published' ORDER BY published_at DESC, id DESC LIMIT 200").fetchall():
+        sent = _squash(A.job_caption(richtext.to_plain(p["social_html"], bool(p["fancy"]))))
+        n = min(len(seen), len(sent))
+        if n >= 40 and seen[:n] == sent[:n]:
+            return p
+    return None
+
+
+def wants_link(message):
+    return bool(re.search(r"\binterested\b", message, re.I)) and not re.search(r"\b(not|no longer)\s+interested\b|n't\s+interested", message, re.I)
+
+
 def listing_text(con, post, caption):
     links = []
     if post is None:
@@ -158,7 +181,7 @@ def ingest(con, k, zpost_id, account_id, platform, caption):
     """Store the new comments of one social post. Returns how many need an answer. Raises ZernioError."""
     cutoff = (A.now_utc() - timedelta(days=MAX_AGE_DAYS)).strftime("%Y-%m-%d")
     new = 0
-    site = listing_for(con, caption)
+    site = listing_for(con, caption) or job_for(con, zpost_id, caption)
     for cm in zernio.post_comments(k["api_key"], zpost_id, account_id):
         frm = cm.get("from") or {}
         cid, msg = cm.get("id"), (cm.get("message") or "").strip()
@@ -204,6 +227,12 @@ def draft(con, row, timeout=25, wait_until=0):
     """Ask Gemini for a reply and store it. Returns the new status."""
     site = con.execute("SELECT * FROM posts WHERE id=?", (row["post_id"],)).fetchone() if row["post_id"] else None
     text, links = listing_text(con, site, row["caption"])
+    if site is not None and site["category"] == "jobs" and site["apply_url"] and wants_link(row["message"]):
+        # a fixed answer: no AI needed, and the link is exactly the one saved with the job
+        con.execute("UPDATE social_comments SET category='interested', reply=?, status='pending', detail='', updated_at=? WHERE id=?",
+                    (f"Thank you for your interest! You can apply on the company's career page: {site['apply_url']}", now_iso(), row["id"]))
+        con.commit()
+        return _deliver(con, row["id"], wait_until)
     try:
         cat, reply, confident = ask_gemini(con, row["message"], text, links, timeout)
     except GeminiError as e:
@@ -224,12 +253,17 @@ def draft(con, row, timeout=25, wait_until=0):
     con.execute("UPDATE social_comments SET category=?, reply=?, status=?, detail=?, updated_at=? WHERE id=?",
                 (cat, reply, status, detail, now_iso(), row["id"]))
     con.commit()
-    if status == "pending" and mode(con) == "auto":
+    return _deliver(con, row["id"], wait_until) if status == "pending" else status
+
+
+def _deliver(con, cid, wait_until=0):
+    """Send a drafted reply when the mode is automatic."""
+    if mode(con) == "auto":
         if wait_until:  # instant replies: wait so the answer does not appear the same second
             time.sleep(max(0, min(wait_until - time.time(), REPLY_DELAY)))
-        send(con, row["id"], reply)
-        return "replied"
-    return status
+        row = con.execute("SELECT reply FROM social_comments WHERE id=?", (cid,)).fetchone()
+        return "replied" if send(con, cid, row["reply"]) else "failed"
+    return "pending"
 
 
 def fallback_reply(links):

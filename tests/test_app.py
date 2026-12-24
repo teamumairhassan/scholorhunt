@@ -756,7 +756,7 @@ _con.execute("INSERT INTO media(name, data) VALUES(?,?)", ("flag-us.jpg", A.desi
 _con.commit(); _con.close()
 job = c.post("/api/tools/create_post", headers=H2, json={
     "title": "AI / Machine Learning Engineer (Entry Level) at Saudi Recruitment Firm", "category": "jobs", "action": "queue",
-    "job_posted_date": A.now_utc().date().isoformat(),
+    "social_text": "Acme is #hiring Analyst in Austin, Texas", "job_posted_date": A.now_utc().date().isoformat(),
     "content_html": "<h2>Overview</h2><p>Entry level AI role.</p>", "apply_url": "https://example.com/apply", "official_url": "https://example.com",
     "card": {"heading": "Artificial Intelligence / Machine Learning Engineer (Entry Level)", "company": "Saudi Recruitment Firm",
              "location": "Austin, Texas", "salary": "SAR 10,000 - 18,000 / month", "job_type": "Full-time", "country": "United States",
@@ -769,7 +769,7 @@ jpage = c.get("/post/" + jrow["slug"]).get_data(as_text=True)
 assert "NOW HIRING" in jpage and jpage.index('class="cta cta-top"') < jpage.index('class="content"') and "Saudi Recruitment Firm" in jpage
 assert "NOW HIRING" in DZJ.svg(DZJ.THUMB, jspec) and DZJ.render(DZJ.SOCIAL, jspec).size == (1080, 1350)
 auto = c.post("/api/tools/create_post", headers=H2, json={"title": "Data Analyst at Acme", "category": "jobs", "content_html": "<p>x</p>",
-    "action": "queue", "apply_url": "https://careers.acme.test/1", "job_posted_date": A.now_utc().date().isoformat()}).get_json()
+    "action": "queue", "apply_url": "https://careers.acme.test/1", "social_text": "Acme is #hiring Analyst in Austin, Texas", "job_posted_date": A.now_utc().date().isoformat()}).get_json()
 assert auto["created"] and DZJ.unpack(one("SELECT design FROM posts WHERE id=?", auto["id"])["design"])[0]["kind"] == "job"
 assert "cta-top" not in c.get("/post/sample-0").get_data(as_text=True)
 assert c.get("/admin/designer?post=%d" % jrow["id"]).status_code == 200 and c.get("/category/jobs").status_code == 200
@@ -1310,13 +1310,37 @@ assert tool("remove_from_social", {"id": jid, "confirm": True})[1]
 assert tool("remove_from_social", {"id": jid, "platform": "instagram"})[1]
 
 _today = A.now_utc().date()
-base = {"category": "jobs", "content_html": "<p>x</p>", "action": "queue", "job_posted_date": _today.isoformat(),
+base = {"category": "jobs", "social_text": "Globex is #hiring Forklift Operator in Reno, Nevada", "content_html": "<p>x</p>", "action": "queue", "job_posted_date": _today.isoformat(),
         "apply_url": "https://careers.globex.test/77"}
 for bad, words in (({"apply_url": "https://www.linkedin.com/jobs/view/1"}, "career page"), ({"apply_url": "https://uk.indeed.com/x"}, "career page"),
                    ({"apply_url": ""}, "apply_url is required"), ({"job_posted_date": ""}, "job_posted_date"),
                    ({"job_posted_date": (_today - timedelta(days=5)).isoformat()}, "24 hours"), ({"card": {"country_code": "gb"}}, "United States")):
     out, err = tool("create_post", {**base, "title": "Forklift Operator at Globex", **bad})
     assert err and words in out["error"], (bad, out)
+# job captions carry no link; an 'Interested' comment gets the career page link
+import socialcomments as SC
+cap = "Globex is #hiring Forklift Operator in Reno, Nevada\nMore Details\n{link}\n\n#RenoJobs #Forklift"
+sent = A.job_caption(cap)
+assert "{link}" not in sent and "More Details" not in sent and sent.index('Comment "Interested"') < sent.index("#RenoJobs"), sent
+assert A.job_caption(sent) == sent
+out, err = tool("create_post", {**base, "title": "Forklift Operator at Globex", "social_text": "Forklift job"})
+assert err and "is #hiring" in out["error"], out
+out, err = tool("create_post", {**base, "title": "Forklift Operator at Globex", "social_text": cap, "action": "now"})
+assert not err, out
+body = [x for x in CALLS if x[0] == "create"][-1][2]
+assert "http" not in body["content"] and 'Comment "Interested"' in body["content"], body["content"]
+job_ = SC.job_for(_con, "unknown", body["content"])
+assert job_ and job_["id"] == out["id"]
+assert SC.wants_link("Interested!") and not SC.wants_link("not interested") and not SC.wants_link("Is it remote?")
+A.set_setting(_con, "comment_mode", "auto"); A.set_setting(_con, "gemini_api_key", "g" * 30); _con.commit()
+_con.execute("INSERT INTO social_comments(key_id, account_id, platform, zpost_id, comment_id, author, handle, message, created, post_title,"
+             " post_id, caption, status, detail, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             (_kid, "li-job", "linkedin", "zpx", "c-int", "Sam", "sam", "Interested", "", "t", job_["id"], body["content"], "new", "", ""))
+_con.commit()
+del CALLS[:]
+with A.app.test_request_context():
+    assert SC.draft(_con, _con.execute("SELECT * FROM social_comments WHERE comment_id='c-int'").fetchone()) == "replied"
+assert "https://careers.globex.test/77" in [x for x in CALLS if x[0] == "comment-reply"][-1][1]["message"]
 _con.close()
 
 server.shutdown()

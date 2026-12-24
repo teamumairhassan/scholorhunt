@@ -461,7 +461,7 @@ def t_overview(a):
             "AT LEAST 400 WORDS (overview, who can apply, benefits, eligibility, documents, step-by-step how to apply, deadline, tips).",
             "2b. Social caption (social_text) in EXACTLY this layout (plain text, one item per line, emoji as shown; {link} is replaced by the post's "
             "address on OUR website, never put the official or apply link here, people must come to ScholarHunt first; hashtags are plain #Words):\n"
-            + CAPTION_TEMPLATE + "\nFor jobs use the same layout with 💼 title, 🏢 company | 📍 location, 💎 What You Get (salary, benefits) and 🔑 Key Details (job type, experience, deadline).",
+            + CAPTION_TEMPLATE + "\nThis layout is for scholarships. Jobs have their own layout, see JOBS below.",
             "3. Without library pictures call create_post with a FULL 'card' (best: heading, facts, deadline, intro, key_details, benefits, fields, "
             "country_code - the site designs the thumbnail and the social picture from it), the two links (official_url, apply_url) and action 'queue'. "
             "Use action 'now' only when the user asks to publish immediately.",
@@ -619,6 +619,8 @@ def t_create(a):
         check_job_link(apply_, "apply_url")
         check_job_link(official, "official_url")
         check_job_date(a.get("job_posted_date"))
+        if "is #hiring" not in (a.get("social_text") or ""):
+            raise ToolError("social_text is required for jobs, in this layout. " + JOB_CAPTION)
         card = a.get("card") if isinstance(a.get("card"), dict) else {}
         if str(card.get("country_code") or "us").lower() != "us":
             raise ToolError("Jobs must be located in the United States (card.country_code 'us').")
@@ -993,7 +995,23 @@ def call_tool(name, args):
 
 # ------------------------------------------------------------------ MCP + JSON API
 
-JOB_RULES = ("JOBS: when the user just says 'job' or 'find a new job', research one and publish it right away (action 'now'). It must be located in the United States, posted by the employer within the last 24 hours, and found and verified on the employer's OWN career page. apply_url and official_url must be that career page (or the employer's hiring system), never LinkedIn, Indeed, Glassdoor, ZipRecruiter or another job board. Send job_posted_date exactly as the career page shows it; if the page shows no date, pick another job and never guess. The site sends jobs only to the jobs LinkedIn page. If the user says to delete or remove a posted job, use remove_from_social.")
+JOB_CAPTION = """Job social_text must use EXACTLY this layout, as plain text, with the real facts of the job:
+<Company name> is #hiring <Job title> in <City>, <State>
+Expected Salary: <only if the career page states it, else leave this line out>
+Industry: <industry>
+Job Type: <Full Time / Part Time ...> - <On-site / Hybrid / Remote>
+
+Job Requirements:
+-<requirement from the career page>
+-<6 to 9 such lines: degree, years of experience, skills>
+-<a line naming well-known companies of this industry. Write 'is highly preferred' only if the career page says so; otherwise write 'Relevant experience may come from companies such as A, B, C.'>
+
+Comment "Interested" below and we will reply with the application link.
+
+#<City>Jobs #<State>Jobs #<JobTitle> #<Field>
+Never put any link in a job's social_text."""
+
+JOB_RULES = ("JOBS: when the user just says 'job' or 'find a new job', research one and publish it right away (action 'now'). It must be located in the United States, posted by the employer within the last 24 hours, and found and verified on the employer's OWN career page. apply_url and official_url must be that career page (or the employer's hiring system), never LinkedIn, Indeed, Glassdoor, ZipRecruiter or another job board. Send job_posted_date exactly as the career page shows it; if the page shows no date, pick another job and never guess. The site sends jobs only to the jobs LinkedIn page. If the user says to delete or remove a posted job, use remove_from_social.\n" + JOB_CAPTION)
 
 INSTRUCTIONS = ("ScholarHunt is a scholarship website. You can read, write, queue and publish posts like the admin. "
                 "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Before choosing a new scholarship or job call list_posted and skip anything already there; always call check_duplicate before create_post. Do deep research on the official source before every post, never invent deadlines or eligibility, write at least 400 words per article, use the caption layout from site_overview, for scholarships target the whole world and all categories: "
