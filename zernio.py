@@ -189,6 +189,14 @@ def reply_comment(key, post_id, account_id, comment_id, message, idem, mention_a
     return (data.get("data") or {}).get("commentId", "")
 
 
+def post_comment(key, post_id, account_id, message, idem):
+    """Post a new top-level comment on a post, as the account (no commentId = not a reply)."""
+    body = {"accountId": account_id, "message": message}
+    data = _check(requests.post(f"{BASE}/inbox/comments/{post_id}", headers=_headers(key, {"Idempotency-Key": idem}), timeout=60,
+                                json=body))
+    return (data.get("data") or {}).get("commentId", "")
+
+
 def create_webhook(key, name, url, secret, events):
     data = _check(requests.post(f"{BASE}/webhooks/settings", headers=_headers(key), timeout=30,
                                 json={"name": name, "url": url, "secret": secret, "events": events}))

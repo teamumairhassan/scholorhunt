@@ -728,6 +728,46 @@ def job_caption(text):
     return "\n\n".join(x for x in (body, JOB_CTA, tail) if x)
 
 
+def first_comment_message(link):
+    """The first comment under every social post: the link back to the article on the website."""
+    return f"🔗 Full details & how to apply: {link}"
+
+
+def post_first_comments(post_id, link, sent):
+    """Comment the article link as the first comment on each copy that just went out.
+
+    sent = [(api_key, zernio_post_id, accounts, detail)] for image and video deliveries.
+    Never raises: a failed comment must not break publishing. Returns (done, failed) as
+    lists of "platform/account" labels (failed entries carry the error).
+    """
+    done, failed = [], []
+
+    def one(api_key, zid, account):
+        label = f"{account['platform']}/{account.get('name') or account['id']}"
+        try:
+            zernio.post_comment(api_key, zid, account["id"], first_comment_message(link),
+                                f"sh-first-{post_id}-{account['id']}")
+            done.append(label)
+        except Exception as e:  # Zernio/network problems must never stop the website post
+            failed.append(f"{label}: {str(e)[:200]}")
+
+    threads = []
+    for api_key, zid, accounts, detail in sent:
+        if not zid:
+            continue
+        # detail lines look like "facebook: published; instagram: failed (error)": skip failed platforms
+        bad = {ln.split(":")[0].strip() for ln in (detail or "").split(";")
+               if ": failed" in ln or ": error" in ln}
+        for account in accounts:
+            if account["platform"] in zernio.COMMENT_PLATFORMS and account["platform"] not in bad:
+                threads.append(threading.Thread(target=one, args=(api_key, zid, account)))
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return sorted(done), sorted(failed)
+
+
 def post_to_social(con, post_id):
     """Send one post to every enabled account of every Zernio key, all at the same time.
 
@@ -740,7 +780,9 @@ def post_to_social(con, post_id):
     public_url = get_setting(con, "public_url").rstrip("/")
     if not public_url and os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"):
         public_url = "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
-    link = f"{public_url}/post/{post['slug']}" if public_url else ""
+    # UTM tags so Analytics can tell social traffic apart from Direct
+    link = f"{public_url}/post/{post['slug']}?utm_source=social&utm_medium=post" if public_url else ""
+    comment_link = f"{public_url}/post/{post['slug']}?utm_source=social&utm_medium=first_comment" if public_url else ""
     text = richtext.to_plain(post["social_html"], bool(post["fancy"]))
     if post["category"] == "jobs":
         text, link = job_caption(text), ""
@@ -837,6 +879,19 @@ def post_to_social(con, post_id):
                         "payload=excluded.payload, updated_at=excluded.updated_at",
                         (post_id, key_id, *row, now_utc().isoformat()))
     con.commit()
+    # first comment = link, on every copy that just went out (jobs keep their "Interested" funnel)
+    comment_note = ""
+    if comment_link and not is_job:
+        sent = [(k["api_key"], results[k["id"]][2], accounts, results[k["id"]][1])
+                for k, accounts, _old in jobs if k["id"] in results and results[k["id"]][0] in ("sent", "partial")]
+        sent += [(k["api_key"], vresults[k["id"]][2], accounts, vresults[k["id"]][1])
+                 for k, accounts, _old in vjobs if k["id"] in vresults and vresults[k["id"]][0] in ("sent", "partial")]
+        if sent:
+            done, failed = post_first_comments(post_id, comment_link, sent)
+            if done:
+                comment_note = f" First comment with the link posted on: {', '.join(done)}."
+            if failed:
+                comment_note += " First comment failed on: " + " | ".join(failed) + "."
     if not keys:
         return "Published on the website. No Zernio API key has been added, so nothing went to social media."
     if is_job and not seen:
@@ -868,7 +923,7 @@ def post_to_social(con, post_id):
             why.append(f"{pf.capitalize()}: not ticked on Admin > Reels video")
     if why:
         msg += " No video for " + "; ".join(why) + "."
-    return msg + vnote
+    return msg + comment_note + vnote
 
 
 def public_base(con):
