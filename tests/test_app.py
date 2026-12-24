@@ -160,6 +160,16 @@ creates = [x for x in CALLS if x[0] == "create"]
 # picture to every account, plus an Instagram/Facebook story copy (here: facebook) per key
 stories = [x for x in creates if any(p.get("platformSpecificData", {}).get("contentType") == "story" for p in x[2]["platforms"])]
 assert sorted(x[1] for x in stories) == ["k1", "k2"] and all({p["platform"] for p in x[2]["platforms"]} == {"facebook"} for x in stories)
+# story picture: the 4:5 card is padded whole onto a 9:16 canvas, edges (incl. corners) intact
+_card = Image.new("RGB", (1080, 1350), "white")
+for _x in (0, 1079):
+    for _y in range(1350):
+        _card.putpixel((_x, _y), (255, 0, 0))
+_buf = io.BytesIO(); _card.save(_buf, "JPEG", quality=95)
+_story = Image.open(io.BytesIO(A.story_image(_buf.getvalue())))
+assert _story.size == (1080, 1920)
+assert _story.getpixel((41, 960))[0] > 200 and _story.getpixel((1038, 960))[0] > 200  # card edges inside safe margins, not cropped
+assert _story.getpixel((540, 960)) == (255, 255, 255)  # card centred inside the canvas
 creates = [x for x in creates if x not in stories]
 assert sorted(x[1] for x in creates) == ["k1", "k2"]
 payload = creates[0][2]
@@ -717,7 +727,8 @@ subprocess.run([VID.ffmpeg(), "-loglevel", "error", "-f", "lavfi", "-i", "sine=f
 assert av.get("/admin/video").status_code == 302 and c.get("/admin/video").status_code == 200
 n_before = len(CALLS)
 new_post("No Sound Post", "now")
-assert not [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "video"]  # no sound: picture only
+assert not [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "video"
+            and not any(p.get("platformSpecificData", {}).get("contentType") == "story" for p in x[2]["platforms"])]  # no sound: no reel video (story video has its own music)
 bad = c.post("/admin/video/sound", data={"csrf": token(), "sound": (io.BytesIO(b"not audio"), "x.mp3")}, content_type="multipart/form-data")
 assert one("SELECT COUNT(*) n FROM sounds")["n"] == 0
 c.post("/admin/video/sound", data={"csrf": token(), "sound": (open(_snd, "rb"), "tone.mp3")}, content_type="multipart/form-data")
@@ -727,7 +738,8 @@ c.post("/admin/video/platforms", data={"csrf": token(), "p_facebook": "1", "p_yo
 assert A.video.platforms(A.connect()) == {"facebook", "youtube"}
 n_before = len(CALLS)
 new_post("Video Post", "now")
-vids = [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "video"]
+vids = [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "video"
+        and not any(p.get("platformSpecificData", {}).get("contentType") == "story" for p in x[2]["platforms"])]
 assert sorted(x[1] for x in vids) == ["k1", "k2"], CALLS[n_before:]
 pl = {p["platform"]: p for p in vids[0][2]["platforms"]}
 assert set(pl) == {"facebook", "youtube"} and pl["facebook"]["platformSpecificData"] == {"contentType": "reel"} \
