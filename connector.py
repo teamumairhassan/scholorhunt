@@ -26,6 +26,7 @@ import re
 import secrets
 import socket
 import textwrap
+import threading
 import time
 from html import escape
 from urllib.parse import urlencode, urlparse
@@ -817,6 +818,125 @@ def t_retry(a):
     return {"id": r["id"], "result": A.post_to_social(A.db(), r["id"])}
 
 
+def _comment_targets(con, post_id, platform=""):
+    """Every social copy of a post that can take a comment: (api_key, zernio_post_id, account dict, video)."""
+    out = []
+    keys = {k["id"]: k for k in con.execute("SELECT * FROM api_keys").fetchall()}
+    for table in ("deliveries", "video_deliveries"):
+        for d in con.execute(f"SELECT * FROM {table} WHERE post_id=?", (post_id,)).fetchall():
+            k = keys.get(d["key_id"])
+            if not (k and d["zernio_post_id"] and d["payload"] and d["status"] in ("sent", "partial")):
+                continue
+            names = {x["id"]: x["name"] for x in json.loads(k["accounts"])}
+            bad = {ln.split(":")[0].strip() for ln in (d["detail"] or "").split(";")
+                   if ": failed" in ln or ": error" in ln}
+            for p in json.loads(d["payload"])["platforms"]:
+                if p["platform"] not in A.zernio.COMMENT_PLATFORMS or p["platform"] in bad:
+                    continue
+                if platform and p["platform"] != platform:
+                    continue
+                if f"removed:{p['accountId']}" in (d["detail"] or ""):
+                    continue
+                out.append((k["api_key"], d["zernio_post_id"],
+                            {"id": p["accountId"], "platform": p["platform"],
+                             "name": names.get(p["accountId"], p["accountId"])},
+                            table == "video_deliveries"))
+    return out
+
+
+def t_first_comment(a):
+    """Post the link comment under an already published post's social copies (also happens automatically on publish)."""
+    r = _get(a)
+    con = A.db()
+    platform = (a.get("platform") or "").strip().lower()
+    link = f"{base_url()}/post/{r['slug']}?utm_source=social&utm_medium=first_comment"
+    message = (a.get("message") or "").strip() or A.first_comment_message(link)
+    targets = _comment_targets(con, r["id"], platform)
+    if not targets:
+        raise ToolError(f"'{r['title']}' has no sent social copy that can take a comment"
+                        + (f" on {platform}." if platform else "."))
+    done, failed = [], []
+
+    def one(api_key, zid, account, video):
+        label = f"{account['platform']}/{account['name']}" + (" (video)" if video else "")
+        idem = f"sh-first-{r['id']}-{account['id']}" + (f"-{secrets.token_hex(4)}" if a.get("force") else "")
+        try:
+            cid = A.zernio.post_comment(api_key, zid, account["id"], message, idem)
+            done.append({"platform": account["platform"], "account": account["name"], "video": video,
+                         "comment_id": cid})
+        except Exception as e:
+            failed.append({"platform": account["platform"], "account": account["name"], "video": video,
+                           "error": str(e)[:300]})
+
+    threads = [threading.Thread(target=one, args=t) for t in targets]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return {"id": r["id"], "title": r["title"], "message": message,
+            "commented": sorted(done, key=lambda x: x["platform"]),
+            "failed": sorted(failed, key=lambda x: x["platform"]),
+            "note": "Calling again without force=true is safe: the same idempotency key stops a duplicate comment."}
+
+
+def t_list_comments(a):
+    con = A.db()
+    if a.get("sync"):
+        new, problems = A.socialcomments.sync(con)
+    else:
+        new, problems = None, []
+    limit = max(1, min(int(a.get("limit") or 30), 100))
+    if a.get("id") is not None or a.get("slug"):
+        r = _get(a)
+        rows = con.execute("SELECT * FROM social_comments WHERE post_id=? ORDER BY id DESC LIMIT ?",
+                           (r["id"], limit)).fetchall()
+    else:
+        status = (a.get("status") or "").strip().lower()
+        if status:
+            rows = con.execute("SELECT * FROM social_comments WHERE status=? ORDER BY id DESC LIMIT ?",
+                               (status, limit)).fetchall()
+        else:
+            rows = con.execute("SELECT * FROM social_comments ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    out = {"comments": [{"stored_comment_id": x["id"], "platform": x["platform"], "author": x["author"],
+                         "message": x["message"], "created": x["created"], "post_id": x["post_id"],
+                         "post_title": x["post_title"], "status": x["status"], "category": x["category"],
+                         "reply": x["reply"], "detail": x["detail"]} for x in rows],
+           "how_to_reply": "Call reply_comment with stored_comment_id and your message. "
+                           "Use sync=true first to fetch fresh comments from Zernio."}
+    if new is not None:
+        out["synced_new"] = new
+        out["sync_problems"] = problems
+    return out
+
+
+def t_reply_comment(a):
+    con = A.db()
+    cid = a.get("stored_comment_id")
+    message = (a.get("message") or "").strip()
+    if cid is None or not message:
+        raise ToolError("Give stored_comment_id (from list_comments) and message.")
+    row = con.execute("SELECT * FROM social_comments WHERE id=?", (int(cid),)).fetchone()
+    if not row:
+        raise ToolError("No stored comment with that id. Call list_comments (sync=true) first.")
+    if row["status"] == "replied":
+        raise ToolError("That comment already has a reply.")
+    ok = A.socialcomments.send(con, int(cid), message)
+    row = con.execute("SELECT * FROM social_comments WHERE id=?", (int(cid),)).fetchone()
+    return {"stored_comment_id": int(cid), "platform": row["platform"], "sent": ok,
+            "status": row["status"], "reply": row["reply"], "detail": row["detail"]}
+
+
+def t_analytics(a):
+    con = A.db()
+    days = max(1, min(int(a.get("days") or 30), 90))
+    rep = A.analytics.report(con, days)
+    keep = ("visitors", "views", "returning", "returning_pct", "apply", "official", "active_now",
+            "apply_rate", "per_visitor", "series", "visitors_delta", "views_delta", "vs_label",
+            "countries", "cities", "sources", "devices", "systems", "browsers", "languages",
+            "pages", "best_clicked", "interest")
+    return {"days": days, **{k: rep.get(k) for k in keep}}
+
+
 def t_queue(a):
     con = A.db()
     rows = con.execute("SELECT * FROM posts WHERE status='queued' ORDER BY position, id").fetchall()
@@ -968,6 +1088,23 @@ TOOLS = [
           "confirm": {"type": "boolean"}}), t_remove_social),
     ("publish_post_now", "Publish a queued post immediately on the website and all connected social accounts.", obj(ID, ["id"]), t_publish),
     ("retry_social", "Retry social media sending for a published post whose delivery failed.", obj(ID, ["id"]), t_retry),
+    ("post_first_comment", "Post the first comment (the link to the article on the website) under a published post's social copies. "
+     "This already happens automatically when a post is published; use this for older posts. Safe to call again "
+     "(idempotent) unless force=true.",
+     obj({**ID, "platform": {"type": "string", "description": "Only this platform, e.g. facebook."},
+          "message": {"type": "string", "description": "Custom comment text instead of the standard link comment."},
+          "force": {"type": "boolean", "description": "Post again even if the link comment is already there."}}, ["id"]),
+     t_first_comment),
+    ("list_comments", "List comments people left on the social posts (newest first), with the stored_comment_id needed to reply. "
+     "sync=true fetches fresh comments from Zernio first. Filter by status (new, pending, replied, skipped, failed) or by post id.",
+     obj({**ID, "status": {"type": "string"}, "sync": {"type": "boolean"}, "limit": {"type": "integer"}}),
+     t_list_comments),
+    ("reply_comment", "Reply to one social comment as the page/account. Get stored_comment_id from list_comments first.",
+     obj({"stored_comment_id": {"type": "integer"}, "message": {"type": "string"}},
+         ["stored_comment_id", "message"]), t_reply_comment),
+    ("get_analytics", "Website visitor analytics (same numbers as Admin > Analytics): visitors, page views, Apply/official clicks, "
+     "daily series, sources, countries, devices, top pages and category interest. days defaults to 30, max 90.",
+     obj({"days": {"type": "integer"}}), t_analytics),
     ("get_queue", "Show the queue in order with the expected publish time of each post, and the posts-per-day setting.",
      obj({"limit": {"type": "integer"}}), t_queue),
     ("move_queue_item", "Move a queued post: to top, bottom, up or down.",
