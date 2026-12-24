@@ -9,7 +9,7 @@ LOCAL TEST (optional, needs Python 3.12+)
 
 ADMIN
 Press "Admin" (top right). User name: admin
-Password: the value you set as ADMIN_PASSWORD on Vercel (locally: admin999).
+Password: the value you set as ADMIN_PASSWORD on Vercel (never write it here).
 Change it under "Zernio keys & settings" any time.
 
 FIRST SETUP
