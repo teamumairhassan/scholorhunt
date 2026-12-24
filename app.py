@@ -232,14 +232,14 @@ def deadline_info(post):
     days = (d - datetime.now(BERLIN).date()).days
     label = f"{d:%B} {d.day}, {d.year}"
     if days < 0:
-        text = "Deadline Passed"
+        text, short = "Deadline Passed", "Deadline Passed"
     elif days == 0:
-        text = "Deadline: Today"
+        text, short = "Deadline: Today", "Today"
     elif days == 1:
-        text = "Deadline: Tomorrow"
+        text, short = "Deadline: Tomorrow", "in 1 day"
     else:
-        text = f"Deadline in {days} days"
-    return {"date": iso, "label": label, "days": days, "passed": days < 0, "text": text}
+        text, short = f"Deadline in {days} days", f"in {days} days"
+    return {"date": iso, "label": label, "days": days, "passed": days < 0, "text": text, "short": short}
 
 
 SOCIALS = [  # (setting key, label, Font Awesome brand icon file, colour) - order of the Join Us icons
@@ -1057,6 +1057,14 @@ def account_login():
         con.execute("DELETE FROM login_attempts WHERE ts < ?", (int(time.time()) - 600,))
         recent = con.execute("SELECT COUNT(*) AS n FROM login_attempts WHERE ip=?", (ip,)).fetchone()["n"]
         user = con.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone() if EMAIL_RE.match(email) else None
+        if email == "admin" and recent < 8 and check_password_hash(
+                get_setting(con, "password"), request.form.get("password", "")):
+            con.execute("DELETE FROM login_attempts WHERE ip=?", (ip,))
+            con.commit()
+            session.clear()
+            session["admin"] = True
+            session.permanent = True
+            return redirect(url_for("dashboard"))
         if recent >= 10:
             flash("Too many wrong attempts. Please wait 10 minutes and try again.")
         elif user and check_password_hash(user["password_hash"], request.form.get("password", "")):

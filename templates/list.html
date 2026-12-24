@@ -31,10 +31,6 @@
 {% set eager = true %}<div class="grid" id="grid-main">{% include "_cards.html" %}</div>{% set eager = false %}
 {% if more %}<button class="load-more" data-grid="grid-main" data-url="{{ request.path }}?{{ request.query_string.decode() }}" data-offset="{{ posts|length }}">Load More</button>{% endif %}
 {% else %}<p class="empty">{{ 'Nothing matches your search. Try different words or clear the filters.' if q or filters is defined else 'No articles here yet. New scholarships are added every day.' }}</p>{% endif %}
-{% if deadline_posts %}
-<h2 class="section-title sub"><a href="{{ url_for('deadline_soon') }}">Deadline Soon</a></h2>
-<div class="grid" id="grid-deadline">{% set posts = deadline_posts %}{% include "_cards.html" %}</div>
-{% endif %}
 {% for sec in sections %}
 <h2 class="section-title sub"><a href="{{ url_for('category', slug=sec.slug) }}">{{ sec.name }}</a></h2>
 <div class="grid" id="grid-{{ sec.slug }}">{% set posts = sec.posts %}{% include "_cards.html" %}</div>

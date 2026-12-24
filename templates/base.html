@@ -31,18 +31,17 @@
   <div class="wrap top-row">
     <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo-header.svg', v=STATIC_V) }}" alt="ScholarHunt - Discover. Apply. Achieve." width="220" height="48"></a>
     <form class="search" action="{{ url_for('home') }}"><input name="q" placeholder="Search opportunities" aria-label="Search" value="{{ q or '' }}"><button aria-label="Search"><span class="txt">Search</span><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button></form>
-    <a class="admin-btn" href="{{ url_for('dashboard') }}">Admin</a>
+    {% if current_user %}<a class="admin-btn" href="{{ url_for('account') }}">My Saved</a>{% else %}<a class="admin-btn" href="{{ url_for('account_login') }}">Sign in</a>{% endif %}
   </div>
   <nav id="nav">
   <button class="menu-toggle" type="button" id="menuBtn" aria-expanded="false" aria-controls="navRow"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg> MENU</button>
   <div class="wrap nav-row" id="navRow">
     <a href="{{ url_for('home') }}" class="{{ 'on' if active=='latest' }}">Latest Articles</a>
+    {% for slug, name in CATEGORIES.items() %}{% if slug != 'jobs' %}<a href="{{ url_for('category', slug=slug) }}" class="{{ 'on' if active==slug }}">{{ name }}</a>{% endif %}{% endfor %}
     <a href="{{ url_for('scholarships') }}" class="{{ 'on' if active=='scholarships' }}">Scholarships by Country</a>
-    <a href="{{ url_for('deadline_soon') }}" class="{{ 'on' if active=='deadline-soon' }}">Deadline Soon</a>
     <a href="{{ url_for('guides') }}" class="{{ 'on' if active=='guides' }}">Guides</a>
-    {% if current_user %}<a href="{{ url_for('account') }}" class="{{ 'on' if active=='account' }}">My Saved</a>{% else %}<a href="{{ url_for('account_login') }}">Sign In</a>{% endif %}
-    {% for slug, name in CATEGORIES.items() %}<a href="{{ url_for('category', slug=slug) }}" class="{{ 'on' if active==slug }}">{{ name }}</a>{% endfor %}
-    <a class="nav-admin" href="{{ url_for('dashboard') }}">Admin</a>
+    <a href="{{ url_for('category', slug='jobs') }}" class="{{ 'on' if active=='jobs' }}">Jobs</a>
+    {% if current_user %}<a href="{{ url_for('account') }}" class="{{ 'on' if active=='account' }}">My Saved</a>{% else %}<a class="nav-admin" href="{{ url_for('account_login') }}">Sign in</a>{% endif %}
   </div></nav>
 </header>
 <main class="wrap" id="main">
@@ -58,14 +57,8 @@
   <div class="links">
     <a class="home" href="{{ url_for('home') }}">Home</a>
     {% for slug, name in [('privacy-policy','Privacy Policy'),('about-us','About Us'),('contact-us','Contact Us'),('cookie-policy','Cookie Policy'),('disclaimer','Disclaimer')] %}<a href="{{ url_for('page', slug=slug) }}">{{ name }}</a>{% endfor %}
-    <a href="{{ url_for('guides') }}">Guides</a>
-    <a href="{{ url_for('account') }}">My Saved Scholarships</a>
     <a href="{{ url_for('subscribe') }}">Subscribe</a>
     <a href="{{ url_for('page', slug='terms-and-conditions') }}">Terms and Conditions</a>
-  </div>
-  <div class="links footer-cats">
-    {% for slug, name in CATEGORIES.items() %}<a href="{{ url_for('category', slug=slug) }}">{{ name }}</a>{% endfor %}
-    <a href="{{ url_for('deadline_soon') }}">Deadline Soon</a>
   </div>
   <p>Copyright © {{ year }} ScholarHunt</p>
 </footer>

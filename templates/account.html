@@ -17,7 +17,7 @@
   <p>Sign in to see your saved scholarships.</p>
   <form method="post" class="account-form">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <label>Email address <input type="email" name="email" autocomplete="email" maxlength="200" required value="{{ form_email or '' }}"></label>
+    <label>Email address <input type="text" inputmode="email" name="email" autocomplete="username" maxlength="200" required value="{{ form_email or '' }}"></label>
     <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn">Sign in</button>
   </form>
@@ -28,7 +28,7 @@
   <div class="grid">{% include "_cards.html" %}</div>
   {% else %}
   <p class="empty">You have not saved anything yet. Open any scholarship and tap <b>Save</b>, and it will appear here.</p>
-  <p><a class="btn" href="{{ url_for('scholarships') }}">Browse scholarships</a> <a class="btn ghost" href="{{ url_for('deadline_soon') }}">Deadline soon</a></p>
+  <p><a class="btn" href="{{ url_for('scholarships') }}">Browse scholarships</a> </p>
   {% endif %}
   <hr>
   <form method="post" action="{{ url_for('account_logout') }}" style="display:inline">

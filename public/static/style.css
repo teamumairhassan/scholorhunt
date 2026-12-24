@@ -488,3 +488,25 @@ body.sp-open{overflow:hidden}
 .related time,.related .in-cat{color:#6b6b6b}
 .footer-cats{margin-top:.4rem}
 @media(max-width:640px){.join-icons a{min-width:2.75rem;min-height:2.75rem}.save-btn{min-height:2.75rem}}
+
+/* Umair UI fixes 2026-12-24: deadline overlay, save icon, clean breadcrumbs */
+.hero-wrap,.thumb-wrap{position:relative;display:block}
+.thumb-wrap svg.dz,.thumb-wrap img{width:100%;display:block}
+.deadline-overlay{position:absolute;right:.6rem;bottom:.6rem;background:#c62828;color:#fff;font-weight:700;font-size:.85rem;line-height:1;padding:.45rem .7rem;border-radius:2rem;box-shadow:0 2px 8px #0006;pointer-events:none}
+.deadline-overlay.passed{background:#616161}
+.title-row{display:flex;align-items:flex-start;gap:.6rem}
+.title-row h1{flex:1}
+.card-title-row{display:flex;align-items:flex-start;gap:.4rem}
+.card-title-row h2{flex:1}
+.save-form{margin:0}
+.title-row .save-form{margin-top:1.35rem}
+.card-title-row .save-form{margin-top:1.3rem}
+.save-icon{display:inline-flex;align-items:center;justify-content:center;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;background:transparent;color:var(--navy);cursor:pointer}
+.save-icon svg{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.save-icon:hover{background:#eef3ff}
+.save-icon.saved{color:var(--gold)}
+.save-icon.saved svg{fill:currentColor}
+.crumbs{background:none;padding:0;margin:0 0 .8rem;line-height:1.5}
+.crumbs a{padding:0;color:var(--blue);font-weight:600}
+.crumbs a:hover{background:none;text-decoration:underline}
+@media(max-width:640px){.save-icon{width:2.75rem;height:2.75rem}.deadline-overlay{font-size:.8rem;right:.45rem;bottom:.45rem}}
