@@ -151,6 +151,18 @@ def retry_post(key, post_id):
     return _outcome(requests.post(f"{BASE}/posts/{post_id}/retry", headers=_headers(key), timeout=TIMEOUT))
 
 
+# Zernio cannot remove published posts from the other platforms (Instagram, TikTok, Snapchat ...).
+REMOVABLE = ("linkedin", "facebook", "twitter", "threads", "youtube", "pinterest", "bluesky", "telegram", "googlebusiness")
+
+
+def unpublish_post(key, post_id, platform, account_id):
+    """Delete an already published post from one account."""
+    data = _check(requests.post(f"{BASE}/posts/{post_id}/unpublish", headers=_headers(key), timeout=TIMEOUT,
+                                json={"platform": platform, "accountId": account_id}))
+    if data.get("success") is False:
+        raise ZernioError(data.get("message") or "The post was not removed.")
+
+
 # ---- comments (inbox) ----
 COMMENT_PLATFORMS = ("facebook", "instagram", "youtube", "linkedin", "threads", "tiktok", "twitter")
 

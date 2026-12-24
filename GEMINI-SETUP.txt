@@ -8,7 +8,7 @@ write posts, make the pictures, put them in the queue or publish them now, move 
 the number of posts per day. The connector lives at   https://YOUR-SITE/mcp
 
 Gemini's tools: site_overview, next_library_pairs, list_library_images, list_posts, check_duplicate, get_post, create_post, update_post, delete_post,
-publish_post_now, retry_social, get_queue, move_queue_item, set_posts_per_day.
+publish_post_now, remove_from_social, retry_social, get_queue, move_queue_item, set_posts_per_day.
 
 Step 1 - Put the new version online
 -----------------------------------
@@ -102,6 +102,16 @@ Vercel (free plan runs its cron only once a day): use GitHub:
    and press "Run workflow" once to test (it should end green).
 GitHub may start a run a few minutes late. In a public repo GitHub pauses scheduled runs after 60 days
 without any commit; open Actions and re-enable it if that happens.
+
+Jobs
+----
+- One-time setup: Admin > Settings > Zernio keys > tick "Use <page> for jobs only" under the jobs LinkedIn page,
+  then "Save choice". Until a page is ticked, jobs appear on the website but are not sent to social media.
+- Say "job" or "find a new job": Gemini publishes a US job, posted within the last 24 hours, linked to the
+  employer's career page. Links to LinkedIn, Indeed and other job boards are refused. The posting date is what
+  Gemini reads on the career page; the site cannot check it itself.
+- Say "delete the previous job from LinkedIn": Gemini shows which post and page, then removes it after you confirm.
+  Removing is not possible on Instagram, TikTok or Snapchat.
 
 Rules the connector follows
 ---------------------------

@@ -14,7 +14,7 @@ Sign-in: either the connector key (Authorization: Bearer shc_...) or an OAuth to
 Tokens are signed with the site secret, so nothing but the key hash is stored.
 """
 import base64
-from datetime import timedelta
+from datetime import datetime, timedelta
 import difflib
 import hashlib
 import hmac
@@ -137,6 +137,32 @@ def clean_url(value, label):
     if value and not re.match(r"^https?://[^\s]+$", value, re.I):
         raise ToolError(f"{label} must start with http:// or https://")
     return value[:500]
+
+
+# Job boards and social networks: a job link must lead to the employer's own career page (or its hiring system).
+JOB_BOARDS = ("linkedin.com", "lnkd.in", "indeed.com", "glassdoor.com", "ziprecruiter.com", "monster.com",
+              "simplyhired.com", "careerbuilder.com", "dice.com", "talent.com", "jooble.org", "adzuna.com",
+              "lensa.com", "snagajob.com", "wellfound.com", "joinhandshake.com", "google.com", "facebook.com",
+              "craigslist.org", "jobrapido.com", "neuvoo.com", "getwork.com", "builtin.com")
+
+
+def check_job_link(url, label):
+    host = (urlparse(url).hostname or "").lower()
+    board = next((d for d in JOB_BOARDS if host == d or host.endswith("." + d)), None)
+    if board or re.search(r"(^|\.)indeed\.", host):
+        raise ToolError(f"{label} points to {host}. Jobs must link to the employer's own career page, "
+                        "not to LinkedIn, Indeed or another job board. Find the job on the company's website.")
+
+
+def check_job_date(value):
+    """The day the employer posted the job: today or yesterday (a date has no time, so 'last 24 hours' is by day)."""
+    try:
+        day = datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00")).date()
+    except ValueError:
+        raise ToolError("job_posted_date is required for jobs: the date shown on the career page, as YYYY-MM-DD.")
+    age = (A.now_utc().date() - day).days
+    if not -1 <= age <= 1:
+        raise ToolError(f"This job was posted on {day}. Only jobs posted within the last 24 hours are accepted.")
 
 
 def post_url(slug):
@@ -424,9 +450,9 @@ def t_overview(a):
             "write each post about the scholarship named in the pair's label, and pass its thumb_image_id and social_image_id to create_post "
             "(they are ticked as used, so the next call offers the next pair).",
             "1. First call list_posted (for jobs also list_posted with category jobs and hours 24) and pick an opportunity that is not in it, "
-            "then call check_duplicate (or list_posts with query) before writing. Target the WHOLE WORLD (every continent, not a few countries) and "
-            "ALL categories; choose a country, field and category that the lists show are under-represented. For jobs pick a different country and "
-            "field from the jobs of the last 24 hours. When the user says 'post 2 scholarships and 1 job', make exactly that many posts, "
+            "then call check_duplicate (or list_posts with query) before writing. For scholarships target the WHOLE WORLD (every continent, not a few countries) and "
+            "ALL categories; choose a country, field and category that the lists show are under-represented. For jobs pick a different employer, "
+            "state and field from the jobs of the last 24 hours. When the user says 'post 2 scholarships and 1 job', make exactly that many posts, "
             "each one a different opportunity.",
             "2. DEEP RESEARCH FIRST: open the official page of the opportunity and confirm every fact (organisation, who may apply, funding, "
             "deadline, fees, documents, how to apply, links) from the official source, ideally a second source too. Never guess or copy from "
@@ -439,6 +465,7 @@ def t_overview(a):
             "3. Without library pictures call create_post with a FULL 'card' (best: heading, facts, deadline, intro, key_details, benefits, fields, "
             "country_code - the site designs the thumbnail and the social picture from it), the two links (official_url, apply_url) and action 'queue'. "
             "Use action 'now' only when the user asks to publish immediately.",
+            JOB_RULES,
             "4. Queued posts are published automatically, posts_per_day a day, oldest first, never on the day they were added.",
         ],
     }
@@ -585,7 +612,16 @@ def t_create(a):
     else:
         social = A.richtext.sanitize(_social_default(title, content))
     official, apply_ = clean_url(a.get("official_url"), "official_url"), clean_url(a.get("apply_url"), "apply_url")
-    action = (a.get("action") or "queue").lower()
+    action = (a.get("action") or ("now" if category == "jobs" else "queue")).lower()
+    if category == "jobs":
+        if not apply_:
+            raise ToolError("apply_url is required for jobs: the job's page on the employer's career site.")
+        check_job_link(apply_, "apply_url")
+        check_job_link(official, "official_url")
+        check_job_date(a.get("job_posted_date"))
+        card = a.get("card") if isinstance(a.get("card"), dict) else {}
+        if str(card.get("country_code") or "us").lower() != "us":
+            raise ToolError("Jobs must be located in the United States (card.country_code 'us').")
     if action not in ("queue", "now"):
         raise ToolError("action must be 'queue' or 'now'.")
     dupes = find_similar(con, title, official, apply_)
@@ -596,7 +632,7 @@ def t_create(a):
     lib = library_images(con, a)
     args["_auto_card"] = not lib and not any(args.get(k) for k in ("card", "image_prompt", "image_url", "image_base64"))
     if category == "jobs" and (args["_auto_card"] or isinstance(args.get("card"), dict)):  # job posts get the NOW HIRING design
-        args["card"] = {"kind": "job", **(args.get("card") or {})}
+        args["card"] = {"kind": "job", "country": "United States", **(args.get("card") or {})}
     design = ""
     if lib:
         thumb, social_image, lib_ids = lib
@@ -652,6 +688,10 @@ def t_update(a):
             sets[f] = clean_url(a[f], f)
     if "fancy" in a and a["fancy"] is not None:
         sets["fancy"] = 1 if a["fancy"] else 0
+    if sets.get("category", r["category"]) == "jobs":
+        for f in ("official_url", "apply_url"):
+            if f in sets:
+                check_job_link(sets[f], f)
     lib = library_images(con, a)
     if lib:
         sets["thumb"], sets["social_image"], lib_ids = lib
@@ -682,6 +722,65 @@ def t_delete(a):
     A.drop_media(con, (r["thumb"], r["social_image"], *D.design_image_names(r["design"])))
     con.commit()
     return {"deleted": True, "id": r["id"], "title": r["title"], "note": "Anything already on social media stays there."}
+
+
+def _social_copies(con, post_id, platform):
+    """Copies of one post on one platform that were sent through Zernio and not removed yet."""
+    out = []
+    keys = {k["id"]: k for k in con.execute("SELECT * FROM api_keys").fetchall()}
+    for table in ("deliveries", "video_deliveries"):
+        for d in con.execute(f"SELECT * FROM {table} WHERE post_id=?", (post_id,)).fetchall():
+            k = keys.get(d["key_id"])
+            if not (k and d["zernio_post_id"] and d["payload"]):
+                continue
+            names = {x["id"]: x["name"] for x in json.loads(k["accounts"])}
+            for p in json.loads(d["payload"])["platforms"]:
+                if p["platform"] == platform and f"removed:{p['accountId']}" not in (d["detail"] or ""):
+                    out.append({"table": table, "key_id": k["id"], "api_key": k["api_key"], "zid": d["zernio_post_id"],
+                                "account_id": p["accountId"], "account": names.get(p["accountId"], p["accountId"]),
+                                "video": table == "video_deliveries"})
+    return out
+
+
+def t_remove_social(a):
+    con = A.db()
+    platform = (a.get("platform") or "linkedin").strip().lower()
+    if platform not in A.zernio.REMOVABLE:
+        raise ToolError(f"Posts cannot be removed from {platform} through Zernio. Delete it in the {platform} app.")
+    wanted = (a.get("account") or "").strip().lower()
+
+    def copies(post_id):
+        return [c for c in _social_copies(con, post_id, platform) if wanted in c["account"].lower()]
+
+    if a.get("id") is not None or a.get("slug"):
+        r = _get(a)
+    else:  # "delete the previous one": the newest job that is still on that platform
+        rows = con.execute("SELECT * FROM posts WHERE status='published' AND category='jobs' "
+                           "ORDER BY published_at DESC, id DESC LIMIT 100").fetchall()
+        r = next((x for x in rows if copies(x["id"])), None)
+        if not r:
+            raise ToolError(f"No job that is still on {platform} was found.")
+    found = copies(r["id"])
+    if not found:
+        raise ToolError(f"'{r['title']}' has no copy on {platform} that this site can remove.")
+    if a.get("confirm") is not True:
+        raise ToolError(f"Ask the user to confirm: remove post id {r['id']} '{r['title']}' from {platform} page(s) "
+                        f"{', '.join(sorted({c['account'] for c in found}))}. This cannot be undone. "
+                        f"Then call again with id={r['id']} and confirm=true.")
+    removed, failed = [], []
+    for c in found:
+        try:
+            A.zernio.unpublish_post(c["api_key"], c["zid"], platform, c["account_id"])
+        except (A.zernio.ZernioError, OSError) as e:
+            failed.append({"account": c["account"], "error": str(e)[:300]})
+            continue
+        con.execute(f"UPDATE {c['table']} SET status='removed', detail=COALESCE(detail,'') || ?, updated_at=? "
+                    "WHERE post_id=? AND key_id=?",
+                    (f"; removed:{c['account_id']}", A.now_utc().isoformat(), r["id"], c["key_id"]))
+        con.commit()
+        removed.append(c["account"] + (" (video)" if c["video"] else ""))
+    return {"id": r["id"], "title": r["title"], "platform": platform, "removed_from": removed, "failed": failed,
+            "note": "The article is still on the website. Use delete_post if the user also wants it gone there."}
 
 
 def t_publish(a):
@@ -831,7 +930,8 @@ TOOLS = [
      obj({"title": {"type": "string"}, "category": {"type": "string", "description": "Category slug or name, see site_overview."},
           "content_html": {"type": "string"}, "social_text": {"type": "string"},
           "official_url": {"type": "string"}, "apply_url": {"type": "string"},
-          "action": {"type": "string", "enum": ["queue", "now"], "description": "'queue' (default) or 'now' = publish immediately on the site and social media."},
+          "job_posted_date": {"type": "string", "description": "Required for jobs: the date the career page says the job was posted (YYYY-MM-DD)."},
+          "action": {"type": "string", "enum": ["queue", "now"], "description": "'queue' (default, except jobs) or 'now' (default for jobs) = publish immediately on the site and social media."},
           "fancy": {"type": "boolean", "description": "Bold headings in social text (default true)."},
           "allow_duplicate": {"type": "boolean", "description": "Only when the user confirms it is a different round of the same program."},
           **IMAGE_PROPS}, ["title", "category", "content_html"]), t_create),
@@ -839,8 +939,14 @@ TOOLS = [
      obj({**ID, "title": {"type": "string"}, "category": {"type": "string"}, "content_html": {"type": "string"},
           "social_text": {"type": "string"}, "official_url": {"type": "string"}, "apply_url": {"type": "string"},
           "fancy": {"type": "boolean"}, **IMAGE_PROPS}, ["id"]), t_update),
-    ("delete_post", "Delete a post for good. Ask the user first, then call with confirm=true.",
+    ("delete_post", "Delete a post from the WEBSITE only. To take it off social media too, call remove_from_social FIRST. Delete a post for good. Ask the user first, then call with confirm=true.",
      obj({**ID, "confirm": {"type": "boolean"}}, ["id"]), t_delete),
+    ("remove_from_social", "Delete an ALREADY PUBLISHED post from a social media page (LinkedIn by default). Without id it takes "
+     "the newest job still on that platform ('delete the previous job'). The first call (without confirm) says which post and page "
+     "would be removed; ask the user, then call again with that id and confirm=true. Not possible on Instagram, TikTok or Snapchat.",
+     obj({**ID, "platform": {"type": "string", "description": "Default linkedin."},
+          "account": {"type": "string", "description": "Part of the page name, only to limit it to one page."},
+          "confirm": {"type": "boolean"}}), t_remove_social),
     ("publish_post_now", "Publish a queued post immediately on the website and all connected social accounts.", obj(ID, ["id"]), t_publish),
     ("retry_social", "Retry social media sending for a published post whose delivery failed.", obj(ID, ["id"]), t_retry),
     ("get_queue", "Show the queue in order with the expected publish time of each post, and the posts-per-day setting.",
@@ -870,9 +976,11 @@ def call_tool(name, args):
 
 # ------------------------------------------------------------------ MCP + JSON API
 
+JOB_RULES = ("JOBS: when the user just says 'job' or 'find a new job', research one and publish it right away (action 'now'). It must be located in the United States, posted by the employer within the last 24 hours, and found and verified on the employer's OWN career page. apply_url and official_url must be that career page (or the employer's hiring system), never LinkedIn, Indeed, Glassdoor, ZipRecruiter or another job board. Send job_posted_date exactly as the career page shows it; if the page shows no date, pick another job and never guess. The site sends jobs only to the jobs LinkedIn page. If the user says to delete or remove a posted job, use remove_from_social.")
+
 INSTRUCTIONS = ("ScholarHunt is a scholarship website. You can read, write, queue and publish posts like the admin. "
-                "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Before choosing a new scholarship or job call list_posted and skip anything already there; always call check_duplicate before create_post. Do deep research on the official source before every post, never invent deadlines or eligibility, write at least 400 words per article, use the caption layout from site_overview, target the whole world and all categories: "
-                "use the official source. Use action 'queue' unless the user asks to publish right now.")
+                "Call site_overview first. If the image library has unused pairs, take the next ones with next_library_pairs and pass their ids to create_post. Before choosing a new scholarship or job call list_posted and skip anything already there; always call check_duplicate before create_post. Do deep research on the official source before every post, never invent deadlines or eligibility, write at least 400 words per article, use the caption layout from site_overview, for scholarships target the whole world and all categories: "
+                "use the official source. Use action 'queue' for scholarships unless the user asks to publish right now. " + JOB_RULES)
 
 
 def rpc(msg):

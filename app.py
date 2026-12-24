@@ -706,8 +706,18 @@ def drop_media(con, names, keep=()):
 
 # ---------------------------------------------------------------- publishing
 
+def jobs_accounts(con):
+    """Ids of the accounts marked 'jobs only' in Admin > Settings."""
+    try:
+        return set(json.loads(get_setting(con, "jobs_accounts") or "[]"))
+    except ValueError:
+        return set()
+
+
 def post_to_social(con, post_id):
     """Send one post to every enabled account of every Zernio key, all at the same time.
+
+    Jobs go only to the accounts marked 'jobs only', and those accounts get nothing but jobs.
 
     The picture goes to all accounts. Platforms ticked on the Reels video page also get a video (the same
     picture with the active sound behind it), sent as a second post. A failed video never stops the picture."""
@@ -721,6 +731,9 @@ def post_to_social(con, post_id):
     tiktok = get_setting(con, "tiktok_privacy")
     pinterest_board = get_setting(con, "pinterest_board_id")
 
+    is_job = post["category"] == "jobs"
+    for_jobs = jobs_accounts(con)
+
     def plan(table, allowed):
         """[(key, accounts, old delivery row)] still to send, and every account id that was eligible."""
         seen, jobs = set(), []
@@ -728,10 +741,19 @@ def post_to_social(con, post_id):
             disabled = set(json.loads(k["disabled"]))
             accounts = [a for a in json.loads(k["accounts"])
                         if a["id"] not in disabled and a["id"] not in seen
+                        and (a["id"] in for_jobs) == is_job
                         and (a["platform"] in allowed if allowed is not None else a["platform"] not in zernio.UNSUPPORTED)
                         and (a["platform"] != "tiktok" or tiktok)]
             seen.update(a["id"] for a in accounts)
             old = con.execute(f"SELECT * FROM {table} WHERE post_id=? AND key_id=?", (post_id, k["id"])).fetchone()
+            if old and old["payload"]:  # an earlier attempt must not reach an account that is no longer allowed
+                before = {p["accountId"] for p in json.loads(old["payload"])["platforms"]}
+                if not before <= {a["id"] for a in accounts}:
+                    if old["status"] != "failed":
+                        continue
+                    old = None
+            if accounts and old and old["status"] == "removed":
+                continue  # taken down on purpose: never send it again
             if accounts and not (old and old["status"] == "sent"):
                 jobs.append((dict(k), accounts, dict(old) if old else None))
         return seen, jobs
@@ -801,16 +823,22 @@ def post_to_social(con, post_id):
     con.commit()
     if not keys:
         return "Published on the website. No Zernio API key has been added, so nothing went to social media."
+    if is_job and not seen:
+        return ("Published on the website. No enabled LinkedIn page is marked 'jobs only' in Admin > Settings, "
+                "so this job was not sent to social media.")
     if not jobs and not seen:
         return "Published on the website. No social account is enabled, so nothing went to social media."
     bad = [r for r in results.values() if r[0] != "sent"]
     vbad = [r for r in vresults.values() if r[0] != "sent"]
     msg = ("Published on the website, but some social posts did not finish: " + " | ".join(r[1] for r in bad)) if bad \
-        else "Published on the website and sent to your social accounts."
+        else ("Published on the website and sent to your jobs LinkedIn page only." if is_job
+              else "Published on the website and sent to your social accounts.")
     if vbad:
         msg += " The video did not finish: " + " | ".join(r[1] for r in vbad)
     elif vresults:
         msg += " The video was sent too."
+    if is_job:
+        return msg + vnote
     if not tiktok and any(a["platform"] == "tiktok" and a["id"] not in set(json.loads(k["disabled"]))
                           for k in keys for a in json.loads(k["accounts"])):
         msg += " TikTok was skipped: choose a privacy level for TikTok in Admin > Settings."
@@ -1433,6 +1461,9 @@ def settings():
                     enabled = set(request.form.getlist("enabled"))
                     off = [a["id"] for a in json.loads(row["accounts"]) if a["id"] not in enabled]
                     con.execute("UPDATE api_keys SET disabled=? WHERE id=?", (json.dumps(off), key_id))
+                    mine = {a["id"] for a in json.loads(row["accounts"])}
+                    marked = (jobs_accounts(con) - mine) | (set(request.form.getlist("jobs_only")) & mine)
+                    set_setting(con, "jobs_accounts", json.dumps(sorted(marked)))
                     flash("Account choice saved.")
                 else:
                     con.execute("DELETE FROM api_keys WHERE id=?", (key_id,))
@@ -1487,7 +1518,7 @@ def settings():
     keys = [{"id": r["id"], "label": r["label"], "tail": r["api_key"][-4:],
              "accounts": json.loads(r["accounts"]), "disabled": json.loads(r["disabled"])}
             for r in con.execute("SELECT * FROM api_keys ORDER BY id")]
-    return render_template("settings.html", keys=keys, unsupported=zernio.UNSUPPORTED, levels=TIKTOK_LEVELS,
+    return render_template("settings.html", jobs_only=jobs_accounts(con), keys=keys, unsupported=zernio.UNSUPPORTED, levels=TIKTOK_LEVELS,
                            public_url=get_setting(con, "public_url"),
                            contact_email=get_setting(con, "contact_email"),
                            email_on_publish=get_setting(con, "email_on_publish", "1") == "1",

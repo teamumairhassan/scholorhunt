@@ -5,7 +5,7 @@
 {% macro hidden(what, id='') %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="key_id" value="{{ id }}">{% endmacro %}
 <div class="panel">
   <h2>Zernio API keys</h2>
-  <p class="hint">Add as many keys as you like. Every ticked account receives each post at the same time.</p>
+  <p class="hint">Add as many keys as you like. Every ticked account receives each post at the same time. A LinkedIn page marked "for jobs only" receives jobs and nothing else, and jobs go nowhere else on social media.</p>
   {% for k in keys %}
   <div class="keybox">
     <h3>{{ k.label }} <small>ends in {{ k.tail }}</small></h3>
@@ -13,6 +13,7 @@
       {% for a in k.accounts %}
       <label class="check"><input type="checkbox" name="enabled" value="{{ a.id }}" {{ 'checked' if a.id not in k.disabled and a.platform not in unsupported }} {{ 'disabled' if a.platform in unsupported }}>
         <b>{{ a.platform }}</b> {{ a.name }}{% if a.platform in unsupported %} <em>skipped: {{ unsupported[a.platform] }}</em>{% endif %}</label>
+      {% if a.platform == 'linkedin' %}<label class="check"><input type="checkbox" name="jobs_only" value="{{ a.id }}" {{ 'checked' if a.id in jobs_only }}> Use {{ a.name }} for jobs only</label>{% endif %}
       {% else %}<p class="empty">No connected accounts. Connect them in your Zernio dashboard, then press Refresh.</p>{% endfor %}
       <button class="mini">Save choice</button>
     </form>

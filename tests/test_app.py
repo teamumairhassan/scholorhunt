@@ -206,13 +206,15 @@ H = {"Authorization": "Bearer " + KEY}
 assert c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers={"Authorization": "Bearer nope"}).status_code == 401
 
 
-def rpc(method, params=None, headers=H, id=1):
+def rpc(method, params=None, headers=None, id=1):
+    headers = headers or H
     r = c.post("/mcp", json={"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}}, headers=headers)
     assert r.status_code == 200, r.get_data(as_text=True)
     return r.get_json()
 
 
-def tool(name, args=None, headers=H):
+def tool(name, args=None, headers=None):
+    headers = headers or H
     res = rpc("tools/call", {"name": name, "arguments": args or {}}, headers)["result"]
     return json.loads(res["content"][0]["text"]), res["isError"]
 
@@ -750,22 +752,24 @@ r = c.post("/admin/connector", data={"csrf": token(), "what": "new_key"})
 KEY2 = _re.search(r"shc_[A-Za-z0-9_\-]+", r.get_data(as_text=True)).group(0)
 H2 = {"Authorization": "Bearer " + KEY2}
 _con = A.connect()  # flags are downloaded from flagcdn.com: keep this test offline by storing one up front
-_con.execute("INSERT INTO media(name, data) VALUES(?,?)", ("flag-sa.jpg", A.designer.to_jpeg(Image.new("RGB", (90, 60), "green"))))
+_con.execute("INSERT INTO media(name, data) VALUES(?,?)", ("flag-us.jpg", A.designer.to_jpeg(Image.new("RGB", (90, 60), "green"))))
 _con.commit(); _con.close()
 job = c.post("/api/tools/create_post", headers=H2, json={
-    "title": "AI / Machine Learning Engineer (Entry Level) at Saudi Recruitment Firm", "category": "jobs",
+    "title": "AI / Machine Learning Engineer (Entry Level) at Saudi Recruitment Firm", "category": "jobs", "action": "queue",
+    "job_posted_date": A.now_utc().date().isoformat(),
     "content_html": "<h2>Overview</h2><p>Entry level AI role.</p>", "apply_url": "https://example.com/apply", "official_url": "https://example.com",
     "card": {"heading": "Artificial Intelligence / Machine Learning Engineer (Entry Level)", "company": "Saudi Recruitment Firm",
-             "location": "Riyadh, Saudi Arabia", "salary": "SAR 10,000 - 18,000 / month", "job_type": "Full-time", "country": "Saudi Arabia",
-             "country_code": "sa", "deadline": "31 December 2026"}})
+             "location": "Austin, Texas", "salary": "SAR 10,000 - 18,000 / month", "job_type": "Full-time", "country": "United States",
+             "country_code": "us", "deadline": "31 December 2026"}})
 assert job.status_code == 200 and job.get_json().get("created"), job.get_data(as_text=True)
 jrow = one("SELECT * FROM posts WHERE category='jobs'")
 jspec = DZJ.unpack(jrow["design"])[0]
-assert jspec["kind"] == "job" and jspec["company"] == "Saudi Recruitment Firm" and jspec["country"] == "Saudi Arabia" and jspec["image"]
+assert jspec["kind"] == "job" and jspec["company"] == "Saudi Recruitment Firm" and jspec["country"] == "United States" and jspec["image"]
 jpage = c.get("/post/" + jrow["slug"]).get_data(as_text=True)
 assert "NOW HIRING" in jpage and jpage.index('class="cta cta-top"') < jpage.index('class="content"') and "Saudi Recruitment Firm" in jpage
 assert "NOW HIRING" in DZJ.svg(DZJ.THUMB, jspec) and DZJ.render(DZJ.SOCIAL, jspec).size == (1080, 1350)
-auto = c.post("/api/tools/create_post", headers=H2, json={"title": "Data Analyst at Acme", "category": "jobs", "content_html": "<p>x</p>"}).get_json()
+auto = c.post("/api/tools/create_post", headers=H2, json={"title": "Data Analyst at Acme", "category": "jobs", "content_html": "<p>x</p>",
+    "action": "queue", "apply_url": "https://careers.acme.test/1", "job_posted_date": A.now_utc().date().isoformat()}).get_json()
 assert auto["created"] and DZJ.unpack(one("SELECT design FROM posts WHERE id=?", auto["id"])["design"])[0]["kind"] == "job"
 assert "cta-top" not in c.get("/post/sample-0").get_data(as_text=True)
 assert c.get("/admin/designer?post=%d" % jrow["id"]).status_code == 200 and c.get("/category/jobs").status_code == 200
@@ -1252,6 +1256,62 @@ assert AP.decide(30, 30, 0, 0, 0)[0] == 45 and AP.decide(100, 100, 3, 0, 0)[0] =
 # validation: missing file / subject
 assert c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "", "body": ""}).status_code == 200
 assert "Excel or CSV" in c.post("/admin/email/campaign/new", data={"csrf": token(), "subject": "s", "body": "b"}, follow_redirects=True).get_data(as_text=True)
+
+# jobs go only to the 'jobs only' LinkedIn page, can be removed again, and must come from a career page
+_con = A.connect()
+for _t in ("api_keys", "deliveries", "video_deliveries", "sounds"):
+    _con.execute(f"DELETE FROM {_t}")
+_accts = [{"id": "li-sh", "platform": "linkedin", "name": "ScholarHunt"}, {"id": "li-job", "platform": "linkedin", "name": "Jobs America"},
+          {"id": "fb", "platform": "facebook", "name": "u"}]
+_con.execute("INSERT INTO api_keys(label, api_key, accounts) VALUES(?,?,?)", ("main", "k9", json.dumps(_accts)))
+_kid = _con.execute("SELECT id FROM api_keys").fetchone()["id"]
+_con.commit()
+
+
+def _send(category):
+    del CALLS[:]
+    pid = one("SELECT id FROM posts WHERE category" + ("=" if category == "jobs" else "<>") + "'jobs' AND slug NOT LIKE 'sample-%' ORDER BY id LIMIT 1")["id"]
+    _con.execute("DELETE FROM deliveries WHERE post_id=?", (pid,))
+    _con.commit()
+    with A.app.test_request_context():
+        msg = A.post_to_social(_con, pid)
+    return pid, msg, [p["accountId"] for x in CALLS if x[0] == "create" for p in x[2]["platforms"]]
+
+
+_, msg, got = _send("jobs")
+assert got == [] and "jobs only" in msg, (msg, got)  # nothing marked yet: jobs stay off social media
+c.post("/admin/settings", data={"csrf": token(), "what": "save_accounts", "key_id": _kid, "enabled": ["li-sh", "li-job", "fb"], "jobs_only": ["li-job"]})
+assert "for jobs only" in c.get("/admin/settings").get_data(as_text=True)
+assert sorted(_send("scholarship")[2]) == ["fb", "li-sh"]
+jid, msg, got = _send("jobs")
+assert got == ["li-job"] and "jobs LinkedIn page only" in msg, (msg, got)
+
+_con.execute("UPDATE posts SET status='published', published_at=? WHERE id=?", (A.now_utc().isoformat(), jid))
+_con.commit()
+r = c.post("/admin/connector", data={"csrf": token(), "what": "new_key"})
+H = {"Authorization": "Bearer " + _re.search(r"shc_[A-Za-z0-9_\-]+", r.get_data(as_text=True)).group(0)}
+out, err = tool("remove_from_social", {})
+assert err and "Jobs America" in out["error"] and f"id {jid} " in out["error"], out
+del CALLS[:]
+out, err = tool("remove_from_social", {"id": jid, "confirm": True})
+assert not err and out["removed_from"] == ["Jobs America"] and not out["failed"], out
+assert one("SELECT status FROM deliveries WHERE post_id=?", jid)["status"] == "removed"
+del CALLS[:]
+with A.app.test_request_context():
+    A.post_to_social(_con, jid)
+assert not [x for x in CALLS if x[0] == "create"]  # a removed post is never sent again
+assert tool("remove_from_social", {"id": jid, "confirm": True})[1]
+assert tool("remove_from_social", {"id": jid, "platform": "instagram"})[1]
+
+_today = A.now_utc().date()
+base = {"category": "jobs", "content_html": "<p>x</p>", "action": "queue", "job_posted_date": _today.isoformat(),
+        "apply_url": "https://careers.globex.test/77"}
+for bad, words in (({"apply_url": "https://www.linkedin.com/jobs/view/1"}, "career page"), ({"apply_url": "https://uk.indeed.com/x"}, "career page"),
+                   ({"apply_url": ""}, "apply_url is required"), ({"job_posted_date": ""}, "job_posted_date"),
+                   ({"job_posted_date": (_today - timedelta(days=5)).isoformat()}, "24 hours"), ({"card": {"country_code": "gb"}}, "United States")):
+    out, err = tool("create_post", {**base, "title": "Forklift Operator at Globex", **bad})
+    assert err and words in out["error"], (bad, out)
+_con.close()
 
 server.shutdown()
 
