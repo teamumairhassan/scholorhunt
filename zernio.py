@@ -15,6 +15,8 @@ UNSUPPORTED = {"youtube": "needs a video", "whatsapp": "needs message templates"
 # Platforms that can receive the reel-style video (image + sound) made by video.py. YouTube only takes videos,
 # so it is skipped for images but works here.
 VIDEO_PLATFORMS = ("facebook", "instagram", "tiktok", "youtube", "linkedin", "twitter", "threads", "bluesky", "snapchat", "telegram")
+# Platforms that take a 24-hour Story (image only through the API: no caption, no link sticker).
+STORY_PLATFORMS = ("facebook", "instagram")
 
 
 class ZernioError(Exception):
@@ -82,7 +84,7 @@ def shorten(text, limit, link=""):
     return cut.rstrip() + "…" + tail
 
 
-def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False, pinterest_board=""):
+def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False, pinterest_board="", story=False):
     """A caption may hold {link}: the website address of the post goes there (and is not added again at the end).
     Platforms with a short limit get the caption without it and the link at the end, as before."""
     short_text = text.replace("{link}", "").rstrip()
@@ -108,6 +110,8 @@ def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=
                      "youtube": {"title": title[:100], "visibility": "public"}}.get(a["platform"])
             if extra:
                 p["platformSpecificData"] = extra
+        if story:
+            p["platformSpecificData"] = {"contentType": "story"}
         platforms.append(p)
     payload = {"content": f"{text}\n\n{link}" if link else text, "platforms": platforms,
                "mediaItems": [{"type": "video" if video else "image", "url": media_url}], "publishNow": True}

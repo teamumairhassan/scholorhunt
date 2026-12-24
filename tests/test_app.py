@@ -157,6 +157,10 @@ assert "Sample: Doctoral" in c.get("/?q=doctoral").get_data(as_text=True)  # sea
 
 new_post("Now Post", "now", "<h2>Head</h2><ul><li><p>One</p></li><li>Two</li></ul><p>" + "word " * 100 + "</p>")
 creates = [x for x in CALLS if x[0] == "create"]
+# picture to every account, plus an Instagram/Facebook story copy (here: facebook) per key
+stories = [x for x in creates if any(p.get("platformSpecificData", {}).get("contentType") == "story" for p in x[2]["platforms"])]
+assert sorted(x[1] for x in stories) == ["k1", "k2"] and all({p["platform"] for p in x[2]["platforms"]} == {"facebook"} for x in stories)
+creates = [x for x in creates if x not in stories]
 assert sorted(x[1] for x in creates) == ["k1", "k2"]
 payload = creates[0][2]
 assert payload["publishNow"] and {p["platform"] for p in payload["platforms"]} == {"facebook", "twitter"}
@@ -170,7 +174,7 @@ np_ = one("SELECT thumb, social_image FROM posts WHERE title='Now Post'")
 assert one("SELECT COUNT(*) n FROM media WHERE name IN (?,?)", np_["thumb"], np_["social_image"])["n"] == 2
 pid = one("SELECT id FROM posts WHERE title='Now Post'")["id"]
 c.post(f"/admin/post/{pid}/retry", data={"csrf": token()})
-assert [x[0] for x in CALLS].count("create") == 2 and [x[0] for x in CALLS].count("retry") == 1  # no duplicates
+assert [x[0] for x in CALLS].count("create") == 4 and [x[0] for x in CALLS].count("retry") == 2  # no duplicates (2 picture + 2 story, k2 partial retried for each)
 
 # queue: 8 slots per Berlin day by default (00:00, 03:00 ...), never on the day it was added, FIFO
 assert A.slot_minutes(8) == [0, 180, 360, 540, 720, 900, 1080, 1260] and A.slot_minutes(12)[:3] == [0, 120, 240]
@@ -321,7 +325,7 @@ assert tool("delete_post", {"id": cid, "confirm": True})[0]["deleted"] and one("
 n_calls = [x[0] for x in CALLS].count("create")
 pub, err = tool("create_post", {"title": "Publish me now", "category": "internships", "content_html": "<p>x</p>", "action": "now", "card": {"heading": "Publish me now"}})
 assert not err and one("SELECT status FROM posts WHERE id=?", pub["id"])["status"] == "published"
-assert [x[0] for x in CALLS].count("create") == n_calls + 2  # sent to both Zernio keys
+assert [x[0] for x in CALLS].count("create") == n_calls + 4  # picture + story, to both Zernio keys
 
 # plain JSON API with the same key
 assert c.get("/api/tools").status_code == 401 and len(c.get("/api/tools", headers=H).get_json()["tools"]) == len(names)
@@ -728,7 +732,8 @@ assert sorted(x[1] for x in vids) == ["k1", "k2"], CALLS[n_before:]
 pl = {p["platform"]: p for p in vids[0][2]["platforms"]}
 assert set(pl) == {"facebook", "youtube"} and pl["facebook"]["platformSpecificData"] == {"contentType": "reel"} \
     and pl["youtube"]["platformSpecificData"]["title"] == "Video Post"
-imgs = [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "image"]
+imgs = [x for x in CALLS[n_before:] if x[0] == "create" and x[2]["mediaItems"][0]["type"] == "image"
+        and not any(p.get("platformSpecificData", {}).get("contentType") == "story" for p in x[2]["platforms"])]
 assert {p["platform"] for p in imgs[0][2]["platforms"]} == {"facebook", "twitter"}  # the picture still goes everywhere
 vid = one("SELECT id FROM posts WHERE title='Video Post'")["id"]
 assert one("SELECT COUNT(*) n FROM video_deliveries WHERE post_id=?", vid)["n"] == 2
@@ -1259,7 +1264,7 @@ assert "Excel or CSV" in c.post("/admin/email/campaign/new", data={"csrf": token
 
 # jobs go only to the 'jobs only' LinkedIn page, can be removed again, and must come from a career page
 _con = A.connect()
-for _t in ("api_keys", "deliveries", "video_deliveries", "sounds"):
+for _t in ("api_keys", "deliveries", "video_deliveries", "story_deliveries", "sounds"):
     _con.execute(f"DELETE FROM {_t}")
 _accts = [{"id": "li-sh", "platform": "linkedin", "name": "ScholarHunt"}, {"id": "li-job", "platform": "linkedin", "name": "Jobs America"},
           {"id": "fb", "platform": "facebook", "name": "u"}]
@@ -1272,6 +1277,7 @@ def _send(category):
     del CALLS[:]
     pid = one("SELECT id FROM posts WHERE category" + ("=" if category == "jobs" else "<>") + "'jobs' AND slug NOT LIKE 'sample-%' ORDER BY id LIMIT 1")["id"]
     _con.execute("DELETE FROM deliveries WHERE post_id=?", (pid,))
+    _con.execute("DELETE FROM story_deliveries WHERE post_id=?", (pid,))
     _con.commit()
     with A.app.test_request_context():
         msg = A.post_to_social(_con, pid)
@@ -1282,7 +1288,7 @@ _, msg, got = _send("jobs")
 assert got == [] and "jobs only" in msg, (msg, got)  # nothing marked yet: jobs stay off social media
 c.post("/admin/settings", data={"csrf": token(), "what": "save_accounts", "key_id": _kid, "enabled": ["li-sh", "li-job", "fb"], "jobs_only": ["li-job"]})
 assert "for jobs only" in c.get("/admin/settings").get_data(as_text=True)
-assert sorted(_send("scholarship")[2]) == ["fb", "li-sh"]
+assert sorted(_send("scholarship")[2]) == ["fb", "fb", "li-sh"]  # fb picture + fb story; jobs get no story
 jid, msg, got = _send("jobs")
 assert got == ["li-job"] and "jobs LinkedIn page only" in msg, (msg, got)
 
