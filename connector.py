@@ -852,6 +852,11 @@ def t_first_comment(a):
     link = f"{base_url()}/post/{r['slug']}?utm_source=social&utm_medium=first_comment"
     message = (a.get("message") or "").strip() or A.first_comment_message(link)
     targets = _comment_targets(con, r["id"], platform)
+    only = a.get("only") or []
+    if only:
+        want = {(x.split(":")[0].strip().lower(), x.split(":")[1].strip().lower() == "video")
+                for x in only if ":" in x}
+        targets = [t for t in targets if (t[2]["platform"], t[3]) in want]
     if not targets:
         raise ToolError(f"'{r['title']}' has no sent social copy that can take a comment"
                         + (f" on {platform}." if platform else "."))
@@ -859,7 +864,7 @@ def t_first_comment(a):
 
     def one(api_key, zid, account, video):
         label = f"{account['platform']}/{account['name']}" + (" (video)" if video else "")
-        idem = f"sh-first-{r['id']}-{account['id']}" + (f"-{secrets.token_hex(4)}" if a.get("force") else "")
+        idem = f"sh-first-{r['id']}-{account['id']}-{zid}" + (f"-{secrets.token_hex(4)}" if a.get("force") else "")
         try:
             cid = A.zernio.post_comment(api_key, zid, account["id"], message, idem)
             done.append({"platform": account["platform"], "account": account["name"], "video": video,
@@ -1093,7 +1098,9 @@ TOOLS = [
      "(idempotent) unless force=true.",
      obj({**ID, "platform": {"type": "string", "description": "Only this platform, e.g. facebook."},
           "message": {"type": "string", "description": "Custom comment text instead of the standard link comment."},
-          "force": {"type": "boolean", "description": "Post again even if the link comment is already there."}}, ["id"]),
+          "force": {"type": "boolean", "description": "Post again even if the link comment is already there."},
+          "only": {"type": "array", "items": {"type": "string"},
+                   "description": "Only these copies, e.g. ['facebook:image','instagram:video']."}}, ["id"]),
      t_first_comment),
     ("list_comments", "List comments people left on the social posts (newest first), with the stored_comment_id needed to reply. "
      "sync=true fetches fresh comments from Zernio first. Filter by status (new, pending, replied, skipped, failed) or by post id.",

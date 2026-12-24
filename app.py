@@ -746,7 +746,7 @@ def post_first_comments(post_id, link, sent):
         label = f"{account['platform']}/{account.get('name') or account['id']}"
         try:
             zernio.post_comment(api_key, zid, account["id"], first_comment_message(link),
-                                f"sh-first-{post_id}-{account['id']}")
+                                f"sh-first-{post_id}-{account['id']}-{zid}")
             done.append(label)
         except Exception as e:  # Zernio/network problems must never stop the website post
             failed.append(f"{label}: {str(e)[:200]}")
