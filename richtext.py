@@ -54,7 +54,9 @@ class _Sanitizer(HTMLParser):
         if style:
             extra += f' style="{escape(style)}"'
         href = (a.get("href") or "").strip()
-        if tag == "a" and re.match(r"^(https?://|mailto:)", href, re.I):
+        if tag == "a" and re.match(r"^/(post|scholarships|guides|category|deadline-soon)(/|$)", href):
+            extra += f' href="{escape(href)}"'  # our own pages: same tab, normal link
+        elif tag == "a" and re.match(r"^(https?://|mailto:)", href, re.I):
             extra += f' href="{escape(href)}" target="_blank" rel="noopener nofollow"'
         if tag == "ol" and (a.get("start") or "").isdigit():
             extra += f' start="{a["start"]}"'
