@@ -1340,7 +1340,8 @@ _con.commit()
 del CALLS[:]
 with A.app.test_request_context():
     assert SC.draft(_con, _con.execute("SELECT * FROM social_comments WHERE comment_id='c-int'").fetchone()) == "replied"
-assert "https://careers.globex.test/77" in [x for x in CALLS if x[0] == "comment-reply"][-1][1]["message"]
+answer = [x for x in CALLS if x[0] == "comment-reply"][-1][1]["message"]
+assert f"/post/{job_['slug']}" in answer and "careers.globex.test" not in answer, answer
 _con.close()
 
 server.shutdown()

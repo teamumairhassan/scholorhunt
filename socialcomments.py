@@ -227,10 +227,10 @@ def draft(con, row, timeout=25, wait_until=0):
     """Ask Gemini for a reply and store it. Returns the new status."""
     site = con.execute("SELECT * FROM posts WHERE id=?", (row["post_id"],)).fetchone() if row["post_id"] else None
     text, links = listing_text(con, site, row["caption"])
-    if site is not None and site["category"] == "jobs" and site["apply_url"] and wants_link(row["message"]):
+    if site is not None and site["category"] == "jobs" and links and wants_link(row["message"]):
         # a fixed answer: no AI needed, and the link is exactly the one saved with the job
         con.execute("UPDATE social_comments SET category='interested', reply=?, status='pending', detail='', updated_at=? WHERE id=?",
-                    (f"Thank you for your interest! You can apply on the company's career page: {site['apply_url']}", now_iso(), row["id"]))
+                    (f"Thank you for your interest! Read the full job description and click Apply here: {links[0]}", now_iso(), row["id"]))
         con.commit()
         return _deliver(con, row["id"], wait_until)
     try:

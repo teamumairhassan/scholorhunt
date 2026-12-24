@@ -111,7 +111,7 @@ Jobs
   employer's career page. Links to LinkedIn, Indeed and other job boards are refused. The posting date is what
   Gemini reads on the career page; the site cannot check it itself.
 - Job posts follow a fixed "Company is #hiring ..." layout and carry no link. A comment with "Interested" gets the
-  career page link as a reply. This needs Admin > Social comments: a Gemini key, mode "replies automatically",
+  link to that job on our website as a reply (the Apply button there opens the career page). This needs Admin > Social comments: a Gemini key, mode "replies automatically",
   and instant replies switched on (otherwise replies wait for the queue runner).
 - Say "delete the previous job from LinkedIn": Gemini shows which post and page, then removes it after you confirm.
   Removing is not possible on Instagram, TikTok or Snapchat.
