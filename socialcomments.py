@@ -339,6 +339,15 @@ def find_ids(obj, names):
     return ""
 
 
+def caption_of(k, zpost_id, account_id):
+    """The text of a commented post, asked from Zernio. Empty when it cannot be found."""
+    try:
+        return next((p.get("content") or "" for p in zernio.commented_posts(k["api_key"], 30)
+                     if p.get("id") == zpost_id and p.get("accountId") == account_id), "")
+    except zernio.ZernioError:
+        return ""
+
+
 def handle_event(con, payload):
     """A comment.received event: fetch that post's comments, then answer the new ones. Falls back to a full check."""
     if not ready(con):
@@ -352,7 +361,8 @@ def handle_event(con, payload):
             acc = next((a for a in json.loads(k["accounts"]) if a["id"] == account and a["id"] not in set(json.loads(k["disabled"]))), None)
             if acc:
                 try:
-                    ingest(con, k, zpost, account, acc["platform"], find_ids(payload.get("post") or {}, ("content", "caption", "text")))
+                    caption = find_ids(payload.get("post") or {}, ("content", "caption", "text")) or caption_of(k, zpost, account)
+                    ingest(con, k, zpost, account, acc["platform"], caption)
                     done = True
                 except zernio.ZernioError:
                     pass
@@ -378,10 +388,14 @@ def trigger_delivery(base, secret, cid):
     body = json.dumps({"id": cid}).encode()
     sig = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     try:
-        requests.post(f"{base}/api/zernio/deliver", data=body, headers={"X-Signature": sig, "Content-Type": "application/json"}, timeout=(3, 1))
+        r = requests.post(f"{base}/api/zernio/deliver", data=body, headers={"X-Signature": sig, "Content-Type": "application/json"},
+                          timeout=(3, 1), allow_redirects=False)
     except requests.exceptions.ReadTimeout:
         return True  # sent; it is still running, which is what we want
     except requests.RequestException:
+        return False
+    if r.status_code != 204:  # a firewall page or a server error: the caller must answer the comment itself
+        A.app.logger.warning("Instant reply: the site's own delivery address answered %s", r.status_code)
         return False
     return True
 
