@@ -556,8 +556,8 @@ nav.country-chips{background:#f4f7fb;border:1px solid var(--line);border-radius:
 
 /* Umair 2026-12-24: Join Us icons in ONE row on mobile (no 5+5 grid) */
 @media(max-width:640px){
-  .join-icons,aside .join-icons{display:flex;flex-wrap:nowrap;justify-content:center;width:100%;max-width:100%;gap:.3rem;margin-inline:auto}
+  .join-icons,aside .join-icons{display:flex;flex-wrap:nowrap;justify-content:center;width:100%;max-width:100%;gap:.25rem;margin-inline:auto}
   .join-icons li,aside .join-icons li{flex:none;margin:0;line-height:1}
-  .join-icons a,aside .join-icons a{width:min(2.2rem,8vw);height:min(2.2rem,8vw);min-width:0;min-height:0}
+  .join-icons a,aside .join-icons a{width:min(2.2rem,7.6vw);height:min(2.2rem,7.6vw);min-width:0;min-height:0}
   .join-icons a svg{width:55%;height:55%}
 }
