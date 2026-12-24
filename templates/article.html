@@ -10,11 +10,7 @@
     {% set dz = design_svg(post, 'thumb') %}{% set di = deadline_info(post) %}
     <div class="hero-wrap">{% if dz %}<div class="hero hero-svg">{{ dz }}</div>{% else %}<img class="hero" width="1280" height="720" src="{{ url_for('media', name=post.thumb) }}" srcset="{{ media_srcset(post.thumb) }}" sizes="(max-width:800px) 100vw, 753px" alt="{{ post.title }}" fetchpriority="high">{% endif %}{% if di %}<span class="deadline-overlay{{ ' passed' if di.passed }}">{{ di.short }}</span>{% endif %}</div>
     <div class="title-row"><h1>{{ post.title }}</h1>
-    <form method="post" action="{{ url_for('toggle_save', post_id=post.id) }}" class="save-form">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <input type="hidden" name="next" value="{{ request.path }}">
-      <button type="submit" class="save-icon{{ ' saved' if post.id in saved_ids }}" title="{{ 'Saved — tap to remove' if post.id in saved_ids else 'Save this scholarship' }}" aria-label="{{ 'Remove from saved' if post.id in saved_ids else 'Save this scholarship' }}" aria-pressed="{{ 'true' if post.id in saved_ids else 'false' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"/></svg></button>
-    </form></div>
+    <button type="button" class="save-icon" data-save-id="{{ post.id }}" title="Save this scholarship" aria-label="Save this scholarship" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"/></svg></button></div>
     <time datetime="{{ post.published_at or post.created_at }}">{{ (post.published_at or post.created_at)|nicedate }}</time>
     {% if post.apply_url and post.category == 'jobs' %}<div class="cta cta-top"><a href="{{ post.apply_url }}" data-track="apply" target="_blank" rel="noopener noreferrer">Apply Now</a></div>{% endif %}
     {% if di and di.passed %}<p class="flash expired-note">This deadline has passed ({{ di.label }}).

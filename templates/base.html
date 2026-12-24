@@ -31,7 +31,7 @@
   <div class="wrap top-row">
     <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo-header.svg', v=STATIC_V) }}" alt="ScholarHunt - Discover. Apply. Achieve." width="220" height="48"></a>
     <form class="search" action="{{ url_for('home') }}"><input name="q" placeholder="Search opportunities" aria-label="Search" value="{{ q or '' }}"><button aria-label="Search"><span class="txt">Search</span><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button></form>
-    {% if current_user %}<a class="admin-btn" href="{{ url_for('account') }}">My Saved</a>{% else %}<a class="admin-btn" href="{{ url_for('account_login') }}">Sign in</a>{% endif %}
+    <a class="admin-btn" href="{{ url_for('dashboard') }}">Admin</a>
   </div>
   <nav id="nav">
   <button class="menu-toggle" type="button" id="menuBtn" aria-expanded="false" aria-controls="navRow"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg> MENU</button>
@@ -41,7 +41,7 @@
     <a href="{{ url_for('scholarships') }}" class="{{ 'on' if active=='scholarships' }}">Scholarships by Country</a>
     <a href="{{ url_for('guides') }}" class="{{ 'on' if active=='guides' }}">Guides</a>
     <a href="{{ url_for('category', slug='jobs') }}" class="{{ 'on' if active=='jobs' }}">Jobs</a>
-    {% if current_user %}<a href="{{ url_for('account') }}" class="{{ 'on' if active=='account' }}">My Saved</a>{% else %}<a class="nav-admin" href="{{ url_for('account_login') }}">Sign in</a>{% endif %}
+    <a class="nav-admin" href="{{ url_for('dashboard') }}">Admin</a>
   </div></nav>
 </header>
 <main class="wrap" id="main">
@@ -98,5 +98,12 @@ fetch('/email/seen',{method:'POST',body:new URLSearchParams({em:t})});
 q.delete('em');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:'')+location.hash);})();
 </script>
 {% block scripts %}{% endblock %}
+<script>
+(function(){var KEY='sh_saved';function get(){try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}}
+function set(v){try{localStorage.setItem(KEY,JSON.stringify(v))}catch(e){}}
+function paint(){var saved=get();document.querySelectorAll('[data-save-id]').forEach(function(b){var on=saved.indexOf(+b.dataset.saveId)>-1;b.classList.toggle('saved',on);b.setAttribute('aria-pressed',on);b.title=on?'Saved — tap to remove':'Save this scholarship';b.setAttribute('aria-label',b.title);});}
+document.addEventListener('click',function(e){var b=e.target.closest('[data-save-id]');if(!b)return;var id=+b.dataset.saveId,saved=get(),i=saved.indexOf(id);if(i>-1)saved.splice(i,1);else saved.push(id);set(saved);paint();});
+paint();})();
+</script>
 </body>
 </html>

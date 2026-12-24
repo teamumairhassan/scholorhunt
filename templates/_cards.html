@@ -3,11 +3,7 @@
   {% set dz = design_svg(p, 'thumb', 'slice') %}{% set di = deadline_info(p) %}
   <a class="thumb-wrap" href="{{ url_for('article', slug=p.slug) }}">{% if dz %}{{ dz }}{% else %}<img src="{{ url_for('media', name=p.thumb, w=480) }}" srcset="{{ media_srcset(p.thumb) }}" sizes="(max-width:600px) 100vw, 330px" alt="{{ p.title }}" width="318" height="170"{% if eager and loop.index <= 4 %}{% if loop.first %} fetchpriority="high"{% endif %}{% else %} loading="lazy"{% endif %}>{% endif %}{% if di %}<span class="deadline-overlay{{ ' passed' if di.passed }}">{{ di.short }}</span>{% endif %}</a>
   <div class="card-title-row"><h2><a href="{{ url_for('article', slug=p.slug) }}">{{ p.title }}</a></h2>
-  <form method="post" action="{{ url_for('toggle_save', post_id=p.id) }}" class="save-form">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <input type="hidden" name="next" value="{{ request.path }}">
-    <button type="submit" class="save-icon{{ ' saved' if p.id in saved_ids }}" title="{{ 'Saved — tap to remove' if p.id in saved_ids else 'Save this scholarship' }}" aria-label="{{ 'Remove from saved' if p.id in saved_ids else 'Save this scholarship' }}" aria-pressed="{{ 'true' if p.id in saved_ids else 'false' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"/></svg></button>
-  </form></div>
+  <button type="button" class="save-icon" data-save-id="{{ p.id }}" title="Save this scholarship" aria-label="Save this scholarship" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"/></svg></button></div>
   <time datetime="{{ p.published_at }}">{{ p.published_at|nicedate }}</time>
 </article>
 {% endfor %}

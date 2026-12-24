@@ -1,5 +1,5 @@
 html{font-size:94%;-webkit-text-size-adjust:100%}
-@media(min-width:1000px){html{font-size:100%}}
+@media(min-width:1000px){html{font-size:90%}}
 :root{--navy:#0b2457;--gold:#fca50a;--blue:#1e73be;--ink:#111;--grey:#555;--line:#e3e6ea}
 *{box-sizing:border-box}
 body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:#fff;line-height:1.5}
@@ -525,4 +525,11 @@ body.sp-open{overflow:hidden}
   .s.ico{flex:none;width:2.9rem}
   .country-chips{gap:.4rem}
   footer .links{gap:.45rem .9rem}
+}
+
+/* Umair 2026-12-24: Join Us label visible, compact mobile icons */
+.join>p.join-title{display:block}
+@media(max-width:640px){
+  .join-icons,aside .join-icons{width:min(100%,16.5rem);gap:.55rem .4rem}
+  .join-icons a,aside .join-icons a{width:2.35rem;height:2.35rem;min-width:0;min-height:0}
 }
