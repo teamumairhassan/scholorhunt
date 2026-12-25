@@ -4,7 +4,7 @@
 {% include "_social.html" %}
 <h1 class="section-title">{{ heading }}</h1>
 {% if filters is defined %}
-<p class="page-intro">{{ meta_description }}</p>
+{% if meta_description %}<p class="page-intro">{{ meta_description }}</p>{% endif %}
 {% if not country_locked %}
 <nav class="country-chips" aria-label="Scholarships by country">
   <span>Popular countries:</span>

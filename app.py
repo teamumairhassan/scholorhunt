@@ -829,10 +829,7 @@ def scholarship_listing(heading, country=None, deadline_soon=False, meta_descrip
 
 @app.get("/scholarships")
 def scholarships():
-    return scholarship_listing(
-        "Scholarships",
-        meta_description="Fully funded scholarships for international students by country, degree level and deadline: "
-                         "eligibility, benefits and how to apply.")
+    return scholarship_listing("Scholarships")
 
 
 @app.get("/scholarships/<slug>")
