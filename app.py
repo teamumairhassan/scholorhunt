@@ -2,6 +2,7 @@
 
 Runs on Vercel (serverless) with a Postgres database (set DATABASE_URL), and locally with SQLite.
 """
+import base64
 import io
 import json
 import os
@@ -27,6 +28,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from icons import ICONS
 from pages import PAGES
 from guides import GUIDES
+from guide_pdfs import PDFS as GUIDE_PDFS
 import mailer
 import richtext
 import samples
@@ -973,7 +975,7 @@ def page(slug):
 @app.get("/guides")
 def guides():
     return render_template("guides.html", active="guides",
-                           meta_description="Simple guides for students with samples: motivation letter, Erasmus Mundus, "
+                           meta_description="Simple guides for students with complete example PDFs: motivation letter, Erasmus Mundus, "
                                             "documents checklist, scholarship CV and how to email a professor.",
                            jsonld=jsonld(breadcrumbs(("Guides", "/guides"))))
 
@@ -993,6 +995,17 @@ def guide(slug):
                    breadcrumbs(("Guides", "/guides"), (title, f"/guides/{slug}"))])
     return render_template("guide.html", slug=slug, title=title, html=Markup(html), active="guides",
                            meta_description=desc, og_title=title, og_type="article", jsonld=data)
+
+
+@app.get("/guides/pdf/<filename>")
+def guide_pdf(filename):
+    """Complete example PDFs linked from the guides (fictional applicant, dummy data)."""
+    data = GUIDE_PDFS.get(filename)
+    if not data:
+        abort(404)
+    return Response(base64.b64decode(data), mimetype="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "public, max-age=86400"})
 
 
 # ---------------------------------------------------------------- user accounts + saved scholarships

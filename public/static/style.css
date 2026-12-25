@@ -569,3 +569,8 @@ nav.country-chips{background:#f4f7fb;border:1px solid var(--line);border-radius:
   .join-icons a,aside .join-icons a{width:min(2.2rem,7.6vw);height:min(2.2rem,7.6vw);min-width:0;min-height:0}
   .join-icons a svg{width:55%;height:55%}
 }
+.pdf-box{display:flex;align-items:center;gap:1rem;border:1px solid var(--line,#ddd);border-left:5px solid var(--gold,#fca50a);background:#fdfaf2;border-radius:.6rem;padding:.9rem 1.1rem;margin:.8rem 0 1.2rem;flex-wrap:wrap}
+.pdf-icon{background:#c0392b;color:#fff;font-weight:800;font-size:.8rem;letter-spacing:.06em;border-radius:.35rem;padding:.55rem .5rem}
+.pdf-meta{flex:1;min-width:12rem;display:flex;flex-direction:column;gap:.15rem}
+.pdf-meta span{color:#555;font-size:.9rem}
+.pdf-box .btn{margin-top:0;white-space:nowrap}
