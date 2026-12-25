@@ -467,6 +467,14 @@ nav.country-chips{background:#f4f7fb;border:1px solid var(--line);border-radius:
 .guide-thumb.g1{background:linear-gradient(120deg,#0b2457,#1e73be)}
 .guide-thumb.g2{background:linear-gradient(120deg,#063b4d,#0e7c86)}
 .guide-thumb.g3{background:linear-gradient(120deg,#3a2a63,#7a4fa3)}
+.guide-thumb.g4{background:linear-gradient(120deg,#5c2e0e,#c26a1b)}
+.guide-thumb.g5{background:linear-gradient(120deg,#123524,#1e7a4f)}
+.sample-box{border:1.5px dashed #b9c6dd;border-left:5px solid var(--gold,#fca50a);background:#fdfaf2;border-radius:.6rem;padding:1rem 1.15rem;margin:.8rem 0 1.4rem}
+.sample-box p{margin:.45rem 0}
+.sample-label{display:inline-block;background:var(--navy,#0b2457);color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:1rem;padding:.22rem .7rem;margin-bottom:.5rem}
+.sample-check{list-style:none;padding-left:.2rem}.sample-check li{margin:.3rem 0}
+.sample-table{border-collapse:collapse;display:block;overflow-x:auto;font-size:.92rem}
+.sample-table th,.sample-table td{border:1px solid var(--line,#ddd);padding:.45rem .6rem;text-align:left;vertical-align:top;background:#fff}
 .guide-thumb-text{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:.35rem;padding:1.1rem 5.5rem 1.1rem 1.2rem}
 .guide-kicker{color:var(--gold);font-weight:800;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase}
 .guide-big{font-size:1.65rem;font-weight:800;line-height:1.15}

@@ -2,12 +2,14 @@
 {% block title %}Guides - ScholarHunt{% endblock %}
 {% block body %}
 <h1>Guides for Students</h1>
-<p class="page-intro">Simple, practical guides to help you apply with confidence. No hard words, no false promises — just clear steps.</p>
+<p class="page-intro">Simple, practical guides to help you apply with confidence. No hard words, no false promises — just clear steps, with samples inside every guide that you can copy and adapt.</p>
 <div class="guide-grid">
 {% set thumbs = {
   "how-to-write-a-motivation-letter": ("g1", "Motivation Letter", "Write it clear, honest and strong"),
   "erasmus-mundus-complete-guide": ("g2", "Erasmus Mundus", "Complete guide for international students"),
-  "documents-checklist-for-scholarship-applications": ("g3", "Documents Checklist", "Prepare every paper before you apply")
+  "documents-checklist-for-scholarship-applications": ("g3", "Documents Checklist", "Prepare every paper before you apply"),
+  "how-to-write-a-scholarship-cv": ("g4", "Scholarship CV", "With a full sample you can adapt"),
+  "how-to-email-a-professor": ("g5", "Email a Professor", "Sample emails that get replies")
 } %}
 {% for slug, (title, desc, html) in GUIDES.items() %}
 {% set cls, big, small = thumbs.get(slug, ("g1", title, "")) %}
@@ -21,6 +23,10 @@
       <g transform="translate(238 92) rotate(35)" fill="#fca50a"><path d="M0 34 L7 12 L34 -15 L46 -3 L19 24 Z"/><path d="M0 34 L3 22 L12 31 Z" fill="#fff"/></g>
       {% elif cls == "g2" %}
       <g transform="translate(252 108)" fill="none" stroke="#fca50a" stroke-width="3"><circle r="26"/><ellipse rx="12" ry="26"/><path d="M-26 0 H26 M-22 -14 H22 M-22 14 H22"/></g>
+      {% elif cls == "g4" %}
+      <g transform="translate(240 80)"><rect width="44" height="56" rx="5" fill="#fff"/><circle cx="22" cy="17" r="7" fill="#c26a1b"/><path d="M9 34 h26 M9 43 h18" stroke="#0b2457" stroke-width="4" stroke-linecap="round"/></g>
+      {% elif cls == "g5" %}
+      <g transform="translate(236 96)"><rect width="52" height="36" rx="5" fill="#fff"/><path d="M3 5 L26 22 L49 5" stroke="#1e7a4f" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
       {% else %}
       <g transform="translate(240 82)"><rect width="42" height="54" rx="5" fill="#fff"/><path d="M9 16 l6 6 l11 -12 M9 34 l6 6 l11 -12" stroke="#1e73be" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 18 h7 M29 36 h7" stroke="#0b2457" stroke-width="4" stroke-linecap="round"/></g>
       {% endif %}

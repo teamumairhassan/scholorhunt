@@ -611,7 +611,7 @@ def sitemap_xml():
             (base + "/deadline-soon", max(newest.values(), default="") or None)] \
         + [(f"{base}/scholarships/{slug}", None) for slug in COUNTRIES if slug in live_countries] \
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
-        + [(base + "/guides", "2026-12-24")] + [(f"{base}/guides/{slug}", "2026-12-24") for slug in GUIDES] \
+        + [(base + "/guides", "2026-12-26")] + [(f"{base}/guides/{slug}", "2026-12-26") for slug in GUIDES] \
         + [(f"{base}/page/{slug}", "2026-12-24") for slug in PAGES]
     for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
                           "ORDER BY published_at DESC LIMIT 5000").fetchall():
@@ -976,8 +976,8 @@ def page(slug):
 @app.get("/guides")
 def guides():
     return render_template("guides.html", active="guides",
-                           meta_description="Simple guides for students: how to write a motivation letter, "
-                                            "the Erasmus Mundus scholarship explained, and a documents checklist.",
+                           meta_description="Simple guides for students with samples: motivation letter, Erasmus Mundus, "
+                                            "documents checklist, scholarship CV and how to email a professor.",
                            jsonld=jsonld(breadcrumbs(("Guides", "/guides"))))
 
 

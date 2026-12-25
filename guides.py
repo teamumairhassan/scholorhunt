@@ -41,6 +41,20 @@ GUIDES = {
 <li>Ask a teacher or friend to read it and tell you, in one sentence, what your goal is. If they cannot, your letter is not clear yet.</li>
 <li>Save it with a clear file name, for example <i>YourName-Motivation-Letter.pdf</i>, if a PDF is asked for.</li>
 </ul>
+<h2>5. Sample outline you can copy</h2>
+<p>Use this skeleton and replace every bracket with your own facts. Do not copy the sentences word for word — committees want your story, not a template.</p>
+<div class="sample-box"><span class="sample-label">Sample — motivation letter outline</span>
+<p><b>Paragraph 1 — Who you are:</b> "I am [name], a [degree] graduate from [university, country]. I am applying for [programme] because [one clear reason]."</p>
+<p><b>Paragraph 2 — Your story:</b> the course, project or problem that made you choose this field, with one concrete example.</p>
+<p><b>Paragraph 3 — Why this programme:</b> name 2–3 specific courses, labs or professors and say how each fits your goal.</p>
+<p><b>Paragraph 4 — Why you:</b> your strongest result, project or experience, with numbers where you have them.</p>
+<p><b>Paragraph 5 — Your plan:</b> what you will do during the programme and after it, and who it will help.</p>
+<p><b>Closing:</b> thank the committee and restate your goal in one sentence.</p></div>
+
+<h2>6. Short sample opening (fictional student)</h2>
+<div class="sample-box"><span class="sample-label">Sample — opening paragraph, adapt it, do not copy it</span>
+<p>"I am Ayesha Khan, a chemistry graduate from Faisalabad, Pakistan. During my final-year project on low-cost water testing, I saw how many families in my city drink water that nobody has ever checked. That is why I am applying for this master's: I want to learn proper environmental analysis, and bring those skills back to the labs and schools that need them."</p>
+<p class="hint">Notice what it does: name, degree, place, one real experience, one clear goal — in four sentences.</p></div>
 <p>Ready to find a scholarship to apply to? Browse <a href="/scholarships">scholarships by country</a> or see what is <a href="/deadline-soon">closing soon</a>. You can also read our <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a> so nothing is missing.</p>
 """),
 
@@ -89,7 +103,18 @@ GUIDES = {
 <li>Ask referees early and give them your CV and the programme description.</li>
 <li>Never pay anyone who promises you an Erasmus Mundus seat. Applying is free, and selection is done only by the universities.</li>
 </ul>
-<p>New Erasmus Mundus and other European opportunities are posted on ScholarHunt as they open. Browse <a href="/scholarships">all scholarships</a>, check <a href="/deadline-soon">deadlines closing soon</a>, and create a free account to save the ones you like.</p>
+<h2>Sample: a simple application tracker</h2>
+<p>Copy this table into a notebook or spreadsheet for every programme you shortlist. It stops the most common mistake — mixing up deadlines and documents between programmes.</p>
+<div class="sample-box"><span class="sample-label">Sample — Erasmus Mundus tracker</span>
+<table class="sample-table"><tr><th>Programme</th><th>Deadline (official page)</th><th>Documents ready?</th><th>Referees asked?</th><th>Status</th></tr>
+<tr><td>[Programme name]</td><td>[date + time zone]</td><td>Transcript ✓ / CV ✓ / IELTS ✗</td><td>Yes — [date]</td><td>Drafting letter</td></tr>
+<tr><td>[Programme name]</td><td>[date + time zone]</td><td>All ready ✓</td><td>Yes — submitted</td><td>Submitted [date]</td></tr></table></div>
+
+<h2>Sample: a tailored "why this programme" paragraph</h2>
+<div class="sample-box"><span class="sample-label">Sample — adapt it, do not copy it</span>
+<p>"I chose this programme because it is the only one that combines [subject A] at [university 1] with [subject B] at [university 2]. The course [exact course name] matches the gap in my bachelor's, and the internship semester will let me test my final-year project idea in a real [lab/company] setting."</p>
+<p class="hint">Specific course and university names prove you read the programme page. A paragraph that could be sent to any programme will not convince anyone.</p></div>
+<p>New Erasmus Mundus and other European opportunities are posted on ScholarHunt as they open. Browse <a href="/scholarships">all scholarships</a>, check <a href="/deadline-soon">deadlines closing soon</a>, and tap the bookmark icon to save the ones you like — no sign-in needed.</p>
 """),
 
 "documents-checklist-for-scholarship-applications": (
@@ -137,6 +162,114 @@ GUIDES = {
 <li>Submitting after the deadline in the programme's time zone. Deadlines are usually in the host country's time — check, and submit a day early.</li>
 <li>Paying an agent who promises a guaranteed scholarship. Real scholarships do not work that way.</li>
 </ul>
-<p>Documents ready? Find your next opportunity in <a href="/scholarships">scholarships by country</a> or see <a href="/deadline-soon">what closes soon</a>, and save the ones you like with a free ScholarHunt account.</p>
+<h2>Sample checklist you can copy</h2>
+<p>Tick each line only when the final scanned PDF is in your folder — not when you plan to get it.</p>
+<div class="sample-box"><span class="sample-label">Sample — documents checklist</span>
+<ul class="sample-check">
+<li>☐ Passport / national ID (valid for the whole study period)</li>
+<li>☐ Degree certificate (translated if needed)</li>
+<li>☐ Transcripts for every semester</li>
+<li>☐ CV, 1–2 pages (Europass if asked)</li>
+<li>☐ Motivation letter written for this programme</li>
+<li>☐ Recommendation letter 1 — referee asked on [date]</li>
+<li>☐ Recommendation letter 2 — referee asked on [date]</li>
+<li>☐ Language test result (check expiry date)</li>
+<li>☐ Passport-size photo, plain background</li>
+<li>☐ Research proposal / study plan (if asked)</li>
+<li>☐ All files named clearly and under the size limit</li>
+</ul></div>
+
+<h2>Sample email asking for a recommendation letter</h2>
+<div class="sample-box"><span class="sample-label">Sample — adapt it, do not copy it</span>
+<p><b>Subject:</b> Request for a recommendation letter — [scholarship name], deadline [date]</p>
+<p>Dear Professor [name],</p>
+<p>I was your student in [course, semester] and you supervised my [project]. I am applying for [scholarship/programme] and I would be grateful if you could write a recommendation letter for me. The deadline is [date], and the letter is submitted [online through a link / as a signed PDF].</p>
+<p>I have attached my CV, transcript and a short note about the programme to make it easier. Please let me know if you are comfortable writing it, and if you need anything else from me.</p>
+<p>Thank you for your time.<br>[Your full name] · [degree, university] · [phone]</p></div>
+<p>Documents ready? Find your next opportunity in <a href="/scholarships">scholarships by country</a> or see <a href="/deadline-soon">what closes soon</a>, and tap the bookmark icon to save the ones you like — no sign-in needed.</p>
+"""),
+
+"how-to-write-a-scholarship-cv": (
+    "How to Write a Scholarship CV (With a Sample)",
+    "A clear 1–2 page CV for scholarships and master's applications, section by section, with a full sample you can copy and adapt.",
+    """
+<p class="hint">Reading time: about 5 minutes. Some European programmes ask for the Europass format — if yours does, put the same information into Europass instead.</p>
+<p>A scholarship CV is not a job CV and it is not your life story. It is a short, honest list of proof: your education, your results, and the experience that fits the programme you want. Committees scan it in under a minute, so make the important things easy to find.</p>
+
+<h2>What to include, in this order</h2>
+<ol>
+<li><b>Name and contact.</b> Full name as in your passport, email you actually check, phone with country code, city and country. No photo unless the form asks for one.</li>
+<li><b>Education.</b> Degree, university, years, and your result (CGPA or percentage) if it is decent. Add your thesis or final-year project title if it fits the programme.</li>
+<li><b>Experience.</b> Jobs, internships, research help, teaching, volunteering — newest first, with dates and one short line on what you actually did.</li>
+<li><b>Skills.</b> Languages with honest levels, software and lab skills you can really use. "Microsoft Word" is not a skill worth listing.</li>
+<li><b>Awards and activities.</b> Scholarships, prizes, societies, competitions — only real ones, with the year.</li>
+</ol>
+
+<h2>Rules that keep a CV strong</h2>
+<ul>
+<li>One page for bachelor's and most master's applications, two pages maximum for PhD and research.</li>
+<li>Every line should be true and provable. Committees ask for certificates.</li>
+<li>Use dates everywhere (month and year). Gaps are fine; hiding them is not.</li>
+<li>Tailor it: move the experience that matches this programme to the top.</li>
+<li>Save as PDF named <i>YourName-CV.pdf</i> unless the form asks for something else.</li>
+</ul>
+
+<h2>Full sample CV (fictional student)</h2>
+<div class="sample-box"><span class="sample-label">Sample — copy the structure, replace every detail with your own</span>
+<p><b>AYESHA KHAN</b><br>Faisalabad, Pakistan · ayesha.khan@example.com · +92 3XX XXXXXXX</p>
+<p><b>Education</b><br>
+BS Chemistry, Government College University Faisalabad (2022–2026) — CGPA 3.47/4.00<br>
+Final-year project: Low-cost testing of drinking-water quality in Faisalabad<br>
+Intermediate (Pre-Medical), [College name] (2020–2022) — 85%</p>
+<p><b>Experience</b><br>
+Lab Intern, [Water testing laboratory], Faisalabad (Jun–Aug 2025) — tested 120+ samples, kept daily quality records<br>
+Volunteer Teacher, [Community school] (2023–present) — science classes for 25 students, twice a week</p>
+<p><b>Skills</b><br>
+Languages: Urdu (native), English (IELTS 6.5), Punjabi (fluent)<br>
+Lab: titration, spectrophotometry, sample preparation · Software: Excel, ChemDraw</p>
+<p><b>Awards</b><br>
+Dean's List, GC University Faisalabad (2024) · Best Poster, Undergraduate Research Day (2025)</p></div>
+<p>CV ready? Pair it with a strong <a href="/guides/how-to-write-a-motivation-letter">motivation letter</a>, check the <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a>, then browse <a href="/scholarships">scholarships by country</a>.</p>
+"""),
+
+"how-to-email-a-professor": (
+    "How to Email a Professor for a PhD or Research Position (With Samples)",
+    "What to write in a first email to a professor, what to attach, when to follow up — with sample emails you can adapt.",
+    """
+<p class="hint">Reading time: about 5 minutes. This is for PhD, research and lab positions where you contact a supervisor directly. For taught master's programmes, you usually apply through the university portal instead.</p>
+<p>Professors get many emails from students every week. Most are deleted in seconds because they are generic: "Dear Sir, I want PhD in your lab, please give me scholarship." A good email is short, specific, and proves you read the professor's work.</p>
+
+<h2>Before you write</h2>
+<ul>
+<li><b>Read their recent papers.</b> Pick one or two and understand the main idea. You will mention them by name.</li>
+<li><b>Check their lab page.</b> Some professors write "no PhD positions this year" or "apply through the department". Follow that.</li>
+<li><b>Prepare attachments:</b> your CV (see our <a href="/guides/how-to-write-a-scholarship-cv">CV guide</a>) and transcripts, as PDFs with clear file names.</li>
+</ul>
+
+<h2>Sample first email</h2>
+<div class="sample-box"><span class="sample-label">Sample — adapt every line, do not copy it</span>
+<p><b>Subject:</b> Prospective PhD student — [your topic] background, interested in your work on [their topic]</p>
+<p>Dear Professor [surname],</p>
+<p>I am [name], a [degree] graduate from [university, country] with a CGPA of [x]. My final-year project was on [your project], where I [one concrete result or method].</p>
+<p>I read your recent paper on [exact paper title/topic] and it connects directly with my project, especially [one specific point]. I would like to do a PhD in this area, and your lab is my first choice because [specific reason — a method, dataset or research line].</p>
+<p>Are you planning to take a new PhD student for [term/year]? I have attached my CV and transcripts. I am also applying for [funding/scholarship name, if true] and I am happy to provide anything else you need.</p>
+<p>Thank you for your time.<br>[Full name] · [university] · [phone]</p></div>
+
+<h2>Sample follow-up (after 10–14 days, once only)</h2>
+<div class="sample-box"><span class="sample-label">Sample — one polite reminder, then stop</span>
+<p><b>Subject:</b> Re: Prospective PhD student — [your topic]</p>
+<p>Dear Professor [surname],</p>
+<p>I am writing to gently follow up on my email of [date] about a possible PhD position in your lab. I understand you are busy; a short reply either way would help me plan my applications. My CV is attached again for convenience.</p>
+<p>Thank you again for your time.<br>[Full name]</p></div>
+
+<h2>Mistakes that get emails ignored</h2>
+<ul>
+<li>Sending the same email to 50 professors with only the name changed. They can tell.</li>
+<li>Asking the professor to "arrange a scholarship" for you. Funding rules are on the university and scholarship pages — read them first.</li>
+<li>Long life stories, certificates in ten attachments, or files named <i>scan001.pdf</i>.</li>
+<li>Writing again and again. One follow-up is polite; three is spam.</li>
+<li>Using an unprofessional email address. Use one with your real name.</li>
+</ul>
+<p>Looking for funded positions to apply to? Browse <a href="/category/phd-scholarships">PhD scholarships</a> and <a href="/category/postdoc-fellowships">postdoc fellowships</a> on ScholarHunt, and keep your <a href="/guides/documents-checklist-for-scholarship-applications">documents ready</a>.</p>
 """),
 }
