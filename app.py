@@ -593,6 +593,11 @@ def robots_header(resp):
     return resp
 
 
+@app.get("/ads.txt")
+def ads_txt():
+    return Response("google.com, pub-5374189109113161, DIRECT, f08c47fec0942fa0\n", mimetype="text/plain")
+
+
 @app.get("/robots.txt")
 def robots_txt():
     body = f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /account\n\nSitemap: {site_url()}/sitemap.xml\n"
