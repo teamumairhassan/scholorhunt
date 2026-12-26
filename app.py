@@ -532,8 +532,8 @@ def nicedate(iso):
     return f"{d:%B} {d.day}, {d.year}"
 
 
-DEFAULT_DESC = ("ScholarHunt shares scholarships, fellowships, exchange programs, internships, jobs, summer schools and "
-                "conferences from around the world, with deadlines and how to apply.")
+DEFAULT_DESC = ("Fully funded scholarships 2027 for international students, plus fellowships, internships, summer schools "
+                "and conferences worldwide - eligibility, funding, deadlines and how to apply.")
 
 
 def site_url():
@@ -612,7 +612,7 @@ def sitemap_xml():
     urls = [(base + "/", max(newest.values(), default="") or None),
             (base + "/scholarships", max(newest.values(), default="") or None),
             (base + "/deadline-soon", max(newest.values(), default="") or None)] \
-        + [(f"{base}/scholarships/{slug}", None) for slug in COUNTRIES if slug in live_countries] \
+        + [(f"{base}/scholarships/{slug}", max(newest.values(), default="") or None) for slug in COUNTRIES if slug in live_countries] \
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
         + [(base + "/guides", "2026-12-26")] + [(f"{base}/guides/{slug}", "2026-12-26") for slug in GUIDES] \
         + [(f"{base}/page/{slug}", "2026-12-24") for slug in PAGES]
@@ -713,17 +713,17 @@ def listing(heading, category=None):
              "founder": {"@type": "Person", "name": "Engr. Umair Hassan"}}])
     return render_template("list.html", posts=rows, more=more, heading=heading, active=category or "latest", q=query,
                            socials=social_links(), sections=sections, jsonld=data, deadline_posts=deadline_posts,
-                           og_title=heading if category else "ScholarHunt: Scholarships, Fellowships, Internships, Jobs & Conferences",
+                           og_title=heading if category else "Fully Funded Scholarships 2027 for International Students - ScholarHunt",
                            meta_description=CATEGORY_DESC.get(category))
 
 
 CATEGORY_DESC = {  # search result text for each section
-    "bs-ms-scholarships": "Bachelor's and Master's scholarships for international students: eligibility, funding, deadlines and how to apply.",
-    "phd-scholarships": "PhD scholarships and funded doctoral positions worldwide: eligibility, funding, deadlines and how to apply.",
-    "postdoc-fellowships": "Postdoctoral fellowships for researchers worldwide: eligibility, funding, deadlines and how to apply.",
+    "bs-ms-scholarships": "Fully funded Bachelor's and Master's scholarships 2027 for international students: eligibility, funding, deadlines and how to apply.",
+    "phd-scholarships": "Fully funded PhD scholarships 2027 and funded doctoral positions worldwide: eligibility, funding, deadlines and how to apply.",
+    "postdoc-fellowships": "Postdoctoral fellowships 2027 for researchers worldwide: eligibility, funding, deadlines and how to apply.",
     "summer-schools": "Summer schools around the world for students and researchers: who can apply, costs, funding and deadlines.",
     "conferences": "International conferences for students and researchers: dates, funding, deadlines and how to apply.",
-    "internships": "Internships around the world for students and graduates: eligibility, pay, deadlines and how to apply.",
+    "internships": "Funded internships 2027 around the world for students and graduates: eligibility, pay, deadlines and how to apply.",
     "jobs": "Jobs from around the world, including roles with visa or relocation support: employer, place and how to apply.",
 }
 
@@ -779,7 +779,7 @@ def deadline_soon_posts(limit=50):
     return out[:limit]
 
 
-def scholarship_listing(heading, country=None, deadline_soon=False, meta_description=None, active="scholarships"):
+def scholarship_listing(heading, country=None, deadline_soon=False, meta_description=None, active="scholarships", show_intro=True):
     """All scholarships (no jobs) with country / degree / funding / deadline filters."""
     query = request.args.get("q", "").strip()
     offset = max(0, request.args.get("offset", 0, type=int))
@@ -822,7 +822,7 @@ def scholarship_listing(heading, country=None, deadline_soon=False, meta_descrip
                                   "name": r["title"]} for i, r in enumerate(page_rows, 1)]}
     resp = app.make_response(render_template("list.html", posts=page_rows, more=more, heading=heading, active=active, q=query,
                            socials=social_links(), sections=[], deadline_posts=[], filters=filters,
-                           country_locked=bool(country), jsonld=jsonld([breadcrumbs(*trail), items]),
+                           country_locked=bool(country), show_intro=show_intro, jsonld=jsonld([breadcrumbs(*trail), items]),
                            og_title=heading, meta_description=meta_description,
                            empty_country=bool(country) and not rows))
     if country and not rows:
@@ -832,7 +832,7 @@ def scholarship_listing(heading, country=None, deadline_soon=False, meta_descrip
 
 @app.get("/scholarships")
 def scholarships():
-    return scholarship_listing("Scholarships")
+    return scholarship_listing("Scholarships", show_intro=False, meta_description="Fully funded scholarships 2027 for international students by country and degree level: eligibility, funding, deadlines and how to apply.")
 
 
 @app.get("/scholarships/<slug>")

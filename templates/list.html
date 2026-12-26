@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}{% if active == 'latest' and not q %}ScholarHunt: Scholarships, Fellowships, Internships, Jobs &amp; Conferences{% elif not q %}{{ heading }}: Deadlines &amp; How to Apply - ScholarHunt{% else %}{{ heading }} - ScholarHunt{% endif %}{% endblock %}
+{% block title %}{% if active == 'latest' and not q %}Fully Funded Scholarships 2027 for International Students - ScholarHunt{% elif not q %}{{ heading }}: Deadlines &amp; How to Apply - ScholarHunt{% else %}{{ heading }} - ScholarHunt{% endif %}{% endblock %}
 {% block body %}
 {% include "_social.html" %}
 <h1 class="section-title">{{ heading }}</h1>
 {% if filters is defined %}
-{% if meta_description %}<p class="page-intro">{{ meta_description }}</p>{% endif %}
+{% if meta_description and show_intro is not defined or meta_description and show_intro %}<p class="page-intro">{{ meta_description }}</p>{% endif %}
 {% if not country_locked %}
 <nav class="country-chips" aria-label="Scholarships by country">
   <span>Popular countries:</span>
