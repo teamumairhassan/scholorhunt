@@ -384,11 +384,7 @@ def migrate(con):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
-    if not get_setting(con, "shares_seeded"):  # every post starts with a believable share count (500 - 3,500)
-        for r in con.execute("SELECT id FROM posts WHERE share_count < 500").fetchall():
-            con.execute("UPDATE posts SET share_count=? WHERE id=?", (random.randint(500, 3500), r["id"]))
-        set_setting(con, "shares_seeded", "1")
-        con.commit()
+    # Share counts are real only: no seeding. Counts are not shown publicly.
     try:  # social_comments got a column for the @username
         con.execute("SELECT handle FROM social_comments LIMIT 1")
     except Exception:
@@ -2002,7 +1998,7 @@ def insert_post(con, data, status="queued"):
         slug = f"{base}-{secrets.token_hex(2)}"
     position = con.execute("SELECT COALESCE(MAX(position),0)+1 AS n FROM posts").fetchone()["n"]
     data = {**data, "slug": slug, "status": status, "created_at": now_utc().isoformat(), "position": position}
-    data.setdefault("share_count", random.randint(500, 3500))
+    data.setdefault("share_count", 0)
     data["country"] = country_slug(data.get("country")) or derive_country(data["title"], data.get("design", ""))
     data["deadline_date"] = parse_deadline(data.get("deadline_date")) or derive_deadline(
         data.get("design", ""), data.get("social_html", ""))

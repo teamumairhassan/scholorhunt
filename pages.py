@@ -1,7 +1,7 @@
 """Text of the public pages (/page/<slug>). Written in plain English.
 {email} is replaced by the contact email from Admin > Settings."""
 
-UPDATED = "December 24, 2026"
+UPDATED = "December 27, 2026"
 
 PAGES = {
 "about-us": ("About Us", """
@@ -22,6 +22,10 @@ PAGES = {
 
 <h2>How We Work</h2>
 <p>Every article tells you the main things in simple words: who can apply, what is offered, the deadline and how to apply. For jobs we also show the employer, the place and the salary when it is published. We take our information from official sources. Please always check the official website before you apply, because dates and rules can change.</p>
+
+<h2>How We Check an Opportunity</h2>
+<p>Before we publish, we look for the opportunity on the official website of the university, government, funder or employer behind it. We check the deadline, who can apply, what the funding covers and where the application has to be sent. If the official page does not confirm a detail, we leave it out instead of guessing. When a deadline passes, we mark the article as expired and point you to opportunities that are still open. If you spot something we got wrong, tell us through the contact page and we will correct it.</p>
+<p>ScholarHunt is free to read. The site is supported by advertising, which is why you may see ads on our pages. Advertisers do not decide which scholarships we publish, and an ad appearing on ScholarHunt is not a recommendation from us.</p>
 
 <h2>Join Our Community</h2>
 <p>Follow us on social media and <a href="/subscribe">subscribe</a> to get new opportunities as soon as we post them. If you ask a question in the comments of one of our social media posts, you may get a quick reply from our team or from our automatic assistant. The assistant only uses the information in our article and points you to the official source when it is not sure.</p>
@@ -94,6 +98,9 @@ PAGES = {
 <h2>4. Social Media and Other Websites</h2>
 <p>When you comment on our social media accounts, the platform's own privacy policy applies too. Our pages have share buttons and links to social media and to official scholarship websites. These sites are not ours. They have their own privacy policies and may collect data about you when you use them. We are not responsible for what they do.</p>
 
+<h2>4a. Advertising (Google AdSense)</h2>
+<p>We show ads through Google AdSense to help pay for running ScholarHunt. Google and its partners may use cookies or similar technology to show ads based on your visits to this and other websites, and to measure how ads perform. Google explains how it uses this data at <a href="https://policies.google.com/technologies/partner-sites" rel="noopener noreferrer" target="_blank">policies.google.com/technologies/partner-sites</a>. You can turn off personalised ads in your <a href="https://adssettings.google.com" rel="noopener noreferrer" target="_blank">Google Ads Settings</a>, or block cookies in your browser. Turning ads off does not stop you reading ScholarHunt.</p>
+
 <h2>5. Cookies</h2>
 <p>Please read our <a href="/page/cookie-policy">Cookie Policy</a> to learn how we use cookies.</p>
 
@@ -124,7 +131,7 @@ PAGES = {
 <p><b>Necessary cookies.</b> We use a small session cookie that helps our forms work safely and lets the site owner sign in to the admin area. Visitors do not need an account or sign-in to read or save scholarships. The website cannot work properly without this cookie.</p>
 <p><b>Saved scholarships (local storage, not a cookie).</b> When you save a scholarship with the bookmark icon, your browser keeps that list in its local storage on your device. It is not sent to us. Clearing your browser data removes it.</p>
 <p>Our visit statistics do not use cookies at all (see the Privacy Policy).</p>
-<p>We do not use advertising cookies. We do not use cookies to track you across other websites.</p>
+<p><b>Advertising cookies.</b> We show ads through Google AdSense. Google and its partners may set cookies to show and measure ads, including ads based on your visits to this and other websites. You can turn off personalised ads in your <a href="https://adssettings.google.com" rel="noopener noreferrer" target="_blank">Google Ads Settings</a>. Our own visit statistics still do not use cookies.</p>
 
 <h2>3. Cookies From Other Websites</h2>
 <p>If you click a share button or a social media link, you will go to another website such as Facebook, WhatsApp, X or LinkedIn. That website may set its own cookies. We do not control them. Please read the cookie policy of that website.</p>
