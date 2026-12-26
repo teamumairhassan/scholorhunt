@@ -1,7 +1,7 @@
 {% for p in posts %}
 <article class="card">
   {% set dz = design_svg(p, 'thumb', 'slice') %}{% set di = deadline_info(p) %}
-  <a class="thumb-wrap" href="{{ url_for('article', slug=p.slug) }}">{% if dz %}{{ dz }}{% else %}<img src="{{ url_for('media', name=p.thumb, w=480) }}" srcset="{{ media_srcset(p.thumb) }}" sizes="(max-width:600px) 100vw, 330px" alt="{{ p.title }}" decoding="async" width="318" height="170"{% if eager and loop.index <= 4 %}{% if loop.first %} fetchpriority="high"{% endif %}{% else %} loading="lazy"{% endif %}>{% endif %}</a>
+  <a class="thumb-wrap" href="{{ url_for('article', slug=p.slug) }}">{% if dz %}{{ dz }}{% else %}<img src="{{ url_for('media', name=p.thumb, w=480) }}" srcset="{{ media_srcset(p.thumb) }}" sizes="(max-width:600px) 100vw, 330px" alt="{{ p.title }}" width="318" height="170"{% if eager and loop.index <= 4 %}{% if loop.first %} fetchpriority="high"{% endif %}{% else %} loading="lazy"{% endif %}>{% endif %}</a>
   <div class="card-title-row"><h2><a href="{{ url_for('article', slug=p.slug) }}">{{ p.title }}</a></h2>
   <button type="button" class="save-icon" data-save-id="{{ p.id }}" title="Save this scholarship" aria-label="Save this scholarship" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"/></svg></button></div>
   <time datetime="{{ p.published_at }}">{{ p.published_at|nicedate }}</time>

@@ -605,34 +605,21 @@ def sitemap_xml():
     newest = {r["category"]: (r["d"] or "")[:10] for r in db().execute(
         "SELECT category, MAX(published_at) AS d FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
         "GROUP BY category").fetchall()}
-    country_newest = {}
-    for r in db().execute("SELECT title, design, country, published_at FROM posts WHERE status='published' "
-                          "AND category<>'jobs' AND slug NOT LIKE 'sample-%'").fetchall():
-        c = post_country(r)
-        if c and (r["published_at"] or "")[:10] > country_newest.get(c, ""):
-            country_newest[c] = (r["published_at"] or "")[:10]
-    live_countries = set(country_newest)
+    live_countries = {post_country(r) for r in db().execute(
+        "SELECT title, design, country FROM posts WHERE status='published' AND category<>'jobs'"
+        " AND slug NOT LIKE 'sample-%'").fetchall()}
     urls = [(base + "/", max(newest.values(), default="") or None),
             (base + "/scholarships", max(newest.values(), default="") or None),
-            (base + "/deadline-soon", max(newest.values(), default="") or None),
-            (base + "/fully-funded-scholarships", max(newest.values(), default="") or None)] \
-        + [(f"{base}/scholarships/{slug}", country_newest.get(slug) or None)
-           for slug in COUNTRIES if slug in live_countries] \
+            (base + "/deadline-soon", max(newest.values(), default="") or None)] \
+        + [(f"{base}/scholarships/{slug}", None) for slug in COUNTRIES if slug in live_countries] \
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
         + [(base + "/guides", "2026-12-26")] + [(f"{base}/guides/{slug}", "2026-12-26") for slug in GUIDES] \
         + [(f"{base}/page/{slug}", "2026-12-24") for slug in PAGES]
-    post_rows = ""
-    for r in db().execute("SELECT slug, title, thumb, published_at FROM posts WHERE status='published' "
-                          "AND slug NOT LIKE 'sample-%' ORDER BY published_at DESC LIMIT 5000").fetchall():
-        d = (r["published_at"] or "")[:10]
-        img = (f"<image:image><image:loc>{escape(base + '/media/' + r['thumb'])}</image:loc>"
-               f"<image:title>{escape(r['title'])}</image:title></image:image>") if r["thumb"] else ""
-        post_rows += (f"<url><loc>{escape(base + '/post/' + r['slug'])}</loc>"
-                      + (f"<lastmod>{d}</lastmod>" if d else "") + img + "</url>")
-    rows = "".join(f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>"
-                   for u, d in urls) + post_rows
-    xml = (f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
-           f'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">{rows}</urlset>')
+    for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
+                          "ORDER BY published_at DESC LIMIT 5000").fetchall():
+        urls.append((f"{base}/post/{r['slug']}", (r["published_at"] or "")[:10] or None))
+    rows = "".join(f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>" for u, d in urls)
+    xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>'
     return Response(xml, mimetype="application/xml")
 
 
@@ -711,13 +698,8 @@ def listing(heading, category=None):
             if posts:
                 sections.append({"slug": slug, "name": name, "posts": posts, "more": more_posts})
     data = None
-    faqs = category_faqs(heading) if category and not query else []
     if category and not query:
-        base = site_url()
-        items = {"@context": "https://schema.org", "@type": "ItemList", "name": heading,
-                 "itemListElement": [{"@type": "ListItem", "position": i, "url": f"{base}/post/{r['slug']}",
-                                      "name": r["title"]} for i, r in enumerate(rows, 1)]}
-        data = jsonld([breadcrumbs((heading, f"/category/{category}")), items, faq_schema(faqs)])
+        data = jsonld(breadcrumbs((heading, f"/category/{category}")))
     if not category and not query:  # home page: tell Google who the site is
         base, con = site_url(), db()
         same = [u for k, _, _, _ in SOCIALS if (u := get_setting(con, "social_" + k) or (SOCIAL_DEFAULTS[k] if k == "telegram" else ""))]
@@ -730,9 +712,8 @@ def listing(heading, category=None):
              "founder": {"@type": "Person", "name": "Engr. Umair Hassan"}}])
     return render_template("list.html", posts=rows, more=more, heading=heading, active=category or "latest", q=query,
                            socials=social_links(), sections=sections, jsonld=data, deadline_posts=deadline_posts,
-                           og_title=heading if category else "ScholarHunt: Fully Funded Scholarships, Fellowships, Internships & Jobs",
-                           meta_description=CATEGORY_DESC.get(category), seo_faqs=faqs,
-                           crumbs=[(heading, f"/category/{category}")] if category else [])
+                           og_title=heading if category else "ScholarHunt: Scholarships, Fellowships, Internships, Jobs & Conferences",
+                           meta_description=CATEGORY_DESC.get(category))
 
 
 CATEGORY_DESC = {  # search result text for each section
@@ -744,22 +725,6 @@ CATEGORY_DESC = {  # search result text for each section
     "internships": "Internships around the world for students and graduates: eligibility, pay, deadlines and how to apply.",
     "jobs": "Jobs from around the world, including roles with visa or relocation support: employer, place and how to apply.",
 }
-
-
-def faq_schema(faqs):
-    return {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
-        {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faqs]}
-
-
-def category_faqs(name):
-    return [
-        (f"Where can I find the latest {name.lower()}?",
-         f"This page lists the newest {name.lower()} added to ScholarHunt, newest first. Open any post to see who can apply, what it covers, the deadline and the official application link."),
-        ("How do I know if I am eligible?",
-         "Each post explains the eligibility rules in plain words, but the official programme page is always the final word. Check your degree, nationality and language requirements there before you apply."),
-        ("Do I apply on ScholarHunt?",
-         "No. ScholarHunt collects and explains opportunities. You always apply on the official website of the university or organisation, using the Official Website or Apply Now button on the post."),
-    ]
 
 
 def breadcrumbs(*trail):
@@ -813,14 +778,13 @@ def deadline_soon_posts(limit=50):
     return out[:limit]
 
 
-def scholarship_listing(heading, country=None, deadline_soon=False, meta_description=None, active="scholarships",
-                        funding_locked=""):
+def scholarship_listing(heading, country=None, deadline_soon=False, meta_description=None, active="scholarships"):
     """All scholarships (no jobs) with country / degree / funding / deadline filters."""
     query = request.args.get("q", "").strip()
     offset = max(0, request.args.get("offset", 0, type=int))
     f_country = country or country_slug(request.args.get("country", ""))
     f_degree = request.args.get("degree", "").strip()
-    f_funding = funding_locked or request.args.get("funding", "").strip()
+    f_funding = request.args.get("funding", "").strip()
     f_deadline = request.args.get("deadline", "").strip()
     f_category = request.args.get("category", "").strip()
     rows = deadline_soon_posts(1000) if deadline_soon else _all_published()
@@ -855,22 +819,9 @@ def scholarship_listing(heading, country=None, deadline_soon=False, meta_descrip
     items = {"@context": "https://schema.org", "@type": "ItemList", "name": heading,
              "itemListElement": [{"@type": "ListItem", "position": i, "url": f"{base}/post/{r['slug']}",
                                   "name": r["title"]} for i, r in enumerate(page_rows, 1)]}
-    place = COUNTRIES[country][0] if country else ""
-    faqs = [] if query else [
-        (f"Are there fully funded scholarships{' in ' + place if place else ''} for international students?",
-         "Many of the scholarships listed here cover tuition and living costs, and some also cover travel and insurance. "
-         "Funding differs for every programme, so open the post and confirm the exact benefits on the official page."),
-        ("How do I apply for these scholarships?",
-         "Open a scholarship, check the eligibility and deadline, then use the Official Website or Apply Now button. "
-         "You always apply on the official university or organisation website, never through ScholarHunt."),
-        ("How often are new scholarships added?",
-         "New scholarships, fellowships and internships are added to ScholarHunt regularly. The newest ones appear first, "
-         "and you can filter this page by country, degree level, funding and deadline."),
-    ]
     resp = app.make_response(render_template("list.html", posts=page_rows, more=more, heading=heading, active=active, q=query,
                            socials=social_links(), sections=[], deadline_posts=[], filters=filters,
-                           country_locked=bool(country), seo_faqs=faqs, crumbs=trail,
-                           jsonld=jsonld([breadcrumbs(*trail), items] + ([faq_schema(faqs)] if faqs else [])),
+                           country_locked=bool(country), jsonld=jsonld([breadcrumbs(*trail), items]),
                            og_title=heading, meta_description=meta_description,
                            empty_country=bool(country) and not rows))
     if country and not rows:
@@ -895,14 +846,6 @@ def country_page(slug):
                          f"deadlines and how to apply.")
 
 
-@app.get("/fully-funded-scholarships")
-def fully_funded():
-    return scholarship_listing(
-        "Fully Funded Scholarships", funding_locked="Fully Funded", active="scholarships",
-        meta_description="Fully funded scholarships for international students worldwide: tuition, stipend, travel and "
-                         "insurance where offered, with deadlines and how to apply.")
-
-
 @app.get("/deadline-soon")
 def deadline_soon():
     return scholarship_listing(
@@ -922,10 +865,8 @@ def category(slug):
         m = re.fullmatch(r"(.+)-scholarships", slug)
         if m and (c := country_slug(m.group(1))):
             return redirect(url_for("country_page", slug=c), code=301)
-        if slug == "scholarships":
+        if slug in ("scholarships", "fully-funded-scholarships"):
             return redirect(url_for("scholarships"), code=301)
-        if slug == "fully-funded-scholarships":
-            return redirect(url_for("fully_funded"), code=301)
         abort(404)
     return listing(CATEGORIES[slug], slug)
 
@@ -938,24 +879,18 @@ def article(slug):
     if not session.get("admin") and re.match(r"sample-\d$", post["slug"]) and samples_hidden():
         abort(404)
     recent, _ = published(limit=8)
-    pool = db().execute("SELECT * FROM posts WHERE status='published' AND id<>?" + hide_sql() +
-                        " ORDER BY published_at DESC, id DESC LIMIT 300", (post["id"],)).fetchall()
-    if post["category"] == "jobs":
-        pool = [r for r in pool if r["category"] == "jobs"]
-    else:
-        pool = [r for r in pool if r["category"] != "jobs"]
-    mine = post_country(post)
-    # Closest matches first: same country, then same category, then the rest (newest first in each group).
-    related = sorted(pool, key=lambda r: (0 if mine and post_country(r) == mine else
-                                          1 if r["category"] == post["category"] else 2))[:6]
+    related = db().execute("SELECT * FROM posts WHERE status='published' AND id<>? AND category=?" + hide_sql() +
+                           " ORDER BY published_at DESC, id DESC LIMIT 3", (post["id"], post["category"])).fetchall()
+    if len(related) < 3 and post["category"] != "jobs":  # fill up with the latest posts from other categories (never jobs)
+        have = [post["id"]] + [r["id"] for r in related]
+        more = db().execute(f"SELECT * FROM posts WHERE status='published' AND category<>'jobs'{hide_sql()} AND id NOT IN ({','.join('?' * len(have))}) "
+                            "ORDER BY published_at DESC, id DESC LIMIT ?", (*have, 3 - len(related))).fetchall()
+        related = list(related) + list(more)
     comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
     base = site_url()
     image = f"{base}/media/{post['thumb']}"
     desc = mailer.excerpt(post["content_html"], 155).replace(" […]", "…")
     desc = re.sub(r"^(Overview|Introduction|About the [^:]{0,40})[:\s]+", "", desc)
-    _info = deadline_info(post)
-    if _info and not _info["passed"] and "deadline" not in desc.lower():
-        desc = (desc.rstrip("… ") + f" Deadline: {_info['label']}.")[:300]
     if len(desc) < 60:  # weak excerpt: describe the opportunity from its structured fields instead
         bits = [post["title"] + "."]
         if post["country"] in COUNTRIES:
@@ -973,11 +908,6 @@ def article(slug):
     data = jsonld([{"@context": "https://schema.org", "@type": "Article", "headline": post["title"][:110],
                    "description": desc, "image": [image], "mainEntityOfPage": f"{base}/post/{post['slug']}",
                    "datePublished": post["published_at"] or post["created_at"],
-                   "dateModified": post["published_at"] or post["created_at"], "inLanguage": "en",
-                   "articleSection": CATEGORIES.get(post["category"], "Scholarships"),
-                   "keywords": ", ".join(x for x in [CATEGORIES.get(post["category"], ""), post["degree_level"],
-                                                     post["funding_type"],
-                                                     COUNTRIES.get(post["country"], ("",))[0]] if x),
                    "author": {"@type": "Person", "name": "Engr. Umair Hassan", "url": base + "/page/about-us"},
                    "publisher": {"@type": "Organization", "name": "ScholarHunt",
                                  "logo": {"@type": "ImageObject", "url": base + url_for("static", filename="logo-full.png")}}},

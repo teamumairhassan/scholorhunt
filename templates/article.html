@@ -16,12 +16,6 @@
     {% if di and di.passed %}<p class="flash expired-note">This deadline has passed ({{ di.label }}).
       {% if post.country and post.country in COUNTRIES %}See <a href="{{ url_for('country_page', slug=post.country) }}">currently open scholarships in {{ COUNTRIES[post.country][0] }}</a> or {% endif %}<a href="{{ url_for('scholarships') }}">open scholarships</a>. Many programmes open again next year — save this page and check back.</p>{% endif %}
     <div class="content">{{ post.content_html|safe }}</div>
-    {% if post.category != 'jobs' %}<p class="also-check"><b>Also check:</b>
-      {% if post.country and post.country in COUNTRIES %}<a href="{{ url_for('country_page', slug=post.country) }}">more scholarships in {{ COUNTRIES[post.country][0] }}</a> · {% endif %}
-      {% if post.category in CATEGORIES %}<a href="{{ url_for('category', slug=post.category) }}">{{ CATEGORIES[post.category]|lower }}</a> · {% endif %}
-      <a href="{{ url_for('fully_funded') }}">fully funded scholarships</a> ·
-      <a href="{{ url_for('deadline_soon') }}">scholarships closing soon</a> ·
-      <a href="{{ url_for('guides') }}">application guides with example PDFs</a></p>{% endif %}
     {% if post.official_url or (post.apply_url and post.category != 'jobs') %}
     <div class="cta">
       {% if post.official_url %}<a href="{{ post.official_url }}" data-track="official" target="_blank" rel="noopener noreferrer">Official Website</a>{% endif %}
@@ -41,7 +35,7 @@
     </div>
     {% if related %}
     <section class="related" aria-labelledby="relTitle">
-      <h2 id="relTitle">Related opportunities</h2>
+      <h2 id="relTitle">Related</h2>
       <div class="related-row">
         {% for r in related %}
         <article>

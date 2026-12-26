@@ -1,14 +1,13 @@
 {% extends "base.html" %}
-{% block title %}{% if active == 'latest' and not q %}ScholarHunt: Fully Funded Scholarships, Fellowships, Internships &amp; Jobs{% elif not q %}{{ heading }}: Deadlines &amp; How to Apply - ScholarHunt{% else %}{{ heading }} - ScholarHunt{% endif %}{% endblock %}
+{% block title %}{% if active == 'latest' and not q %}ScholarHunt: Scholarships, Fellowships, Internships, Jobs &amp; Conferences{% elif not q %}{{ heading }}: Deadlines &amp; How to Apply - ScholarHunt{% else %}{{ heading }} - ScholarHunt{% endif %}{% endblock %}
 {% block body %}
 {% include "_social.html" %}
-{% if crumbs %}<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('home') }}">Home</a>{% for name, path in crumbs %} &rsaquo; {% if loop.last %}<span aria-current="page">{{ name }}</span>{% else %}<a href="{{ path }}">{{ name }}</a>{% endif %}{% endfor %}</nav>{% endif %}
 <h1 class="section-title">{{ heading }}</h1>
 {% if filters is defined %}
 {% if meta_description %}<p class="page-intro">{{ meta_description }}</p>{% endif %}
 {% if not country_locked %}
 <nav class="country-chips" aria-label="Scholarships by country">
-  <span>Popular:</span> <a href="{{ url_for('fully_funded') }}">Fully Funded</a>
+  <span>Popular countries:</span>
   {% for slug in ["china","malaysia","germany","turkey","canada","uk","usa","australia","japan","italy","netherlands","south-korea"] %}
   <a href="{{ url_for('country_page', slug=slug) }}">{{ COUNTRIES[slug][0] }}</a>{% endfor %}
 </nav>
@@ -37,13 +36,6 @@
 <div class="grid" id="grid-{{ sec.slug }}">{% set posts = sec.posts %}{% include "_cards.html" %}</div>
 {% if sec.more %}<button class="load-more" data-grid="grid-{{ sec.slug }}" data-sec="1" data-url="{{ url_for('category', slug=sec.slug) }}" data-offset="{{ sec.posts|length }}">Load More</button>{% endif %}
 {% endfor %}
-{% if seo_faqs %}
-<section class="seo-faq" aria-labelledby="faqTitle">
-<h2 id="faqTitle">Frequently asked questions</h2>
-{% for q, a in seo_faqs %}<h3>{{ q }}</h3><p>{{ a }}</p>{% endfor %}
-<p>New here? Start with our <a href="{{ url_for('guides') }}">student guides</a> — motivation letter, scholarship CV and documents checklist, each with a complete example PDF.</p>
-</section>
-{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>

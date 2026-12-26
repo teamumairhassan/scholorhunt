@@ -14,17 +14,13 @@
 <meta property="og:description" content="{{ meta_description or DEFAULT_DESC }}">
 <meta property="og:image" content="{{ og_image or SITE ~ url_for('static', filename='logo-full.png') }}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:site" content="@scholarhuntt">
-<meta property="og:locale" content="en_US">
-<meta name="theme-color" content="#0b3d91">
 <meta name="twitter:title" content="{{ og_title or 'ScholarHunt' }}">
 <meta name="twitter:description" content="{{ meta_description or DEFAULT_DESC }}">
 <meta name="twitter:image" content="{{ og_image or SITE ~ url_for('static', filename='logo-full.png') }}">
 <meta property="og:image:alt" content="{{ og_title or 'ScholarHunt' }}">
 {% if og_type == 'article' %}<meta property="article:section" content="Scholarships">{% endif %}
 <meta name="robots" content="max-image-preview:large">
-{% if published_time %}<meta property="article:published_time" content="{{ published_time }}">
-<meta property="article:modified_time" content="{{ published_time }}">{% endif %}
+{% if published_time %}<meta property="article:published_time" content="{{ published_time }}">{% endif %}
 {% if jsonld %}<script type="application/ld+json">{{ jsonld }}</script>{% endif %}
 <link rel="icon" href="{{ url_for('static', filename='favicon.png', v=STATIC_V) }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=STATIC_V) }}">

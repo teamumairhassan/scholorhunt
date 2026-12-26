@@ -574,10 +574,3 @@ nav.country-chips{background:#f4f7fb;border:1px solid var(--line);border-radius:
 .pdf-meta{flex:1;min-width:12rem;display:flex;flex-direction:column;gap:.15rem}
 .pdf-meta span{color:#555;font-size:.9rem}
 .pdf-box .btn{margin-top:0;white-space:nowrap}
-
-/* SEO: FAQ block on listing pages + also-check internal links (2026-12-26) */
-.seo-faq{max-width:46rem;margin:2.5rem 0 1rem;line-height:1.6}
-.seo-faq h2{font-size:1.25rem;margin:0 0 .75rem}
-.seo-faq h3{font-size:1.02rem;margin:1.1rem 0 .3rem}
-.seo-faq p{margin:0 0 .5rem}
-.also-check{line-height:1.6;margin:1.25rem 0}
