@@ -6,10 +6,10 @@ UPDATED = "December 27, 2026"
 PAGES = {
 "about-us": ("About Us", """
 <h2>Our Mission</h2>
-<p>ScholarHunt helps students, researchers and job seekers find scholarships, fellowships, internships, jobs, summer schools and conferences in one place. We want to make the search for funding simple, clear and free for everyone.</p>
+<p>Finding funding should not mean opening forty tabs and still missing the deadline. ScholarHunt brings scholarships, fellowships, internships, jobs, summer schools and conferences together, then explains each one in plain words — who it is for, what it pays, and when you have to apply.</p>
 
 <h2>Who We Are</h2>
-<p>ScholarHunt is a website that shares study, research and work opportunities from universities, governments, employers and other organisations around the world. Our goal is to save you time, so you do not have to search many websites to find what you need.</p>
+<p>We follow calls from universities, governments, employers and funders around the world and pick out the ones worth your time. A lot of good opportunities are buried in long official pages; our job is to dig out the useful parts without changing what they actually say.</p>
 
 <h2>What You Will Find Here</h2>
 <ul>
@@ -21,14 +21,14 @@ PAGES = {
 </ul>
 
 <h2>How We Work</h2>
-<p>Every article tells you the main things in simple words: who can apply, what is offered, the deadline and how to apply. For jobs we also show the employer, the place and the salary when it is published. We take our information from official sources. Please always check the official website before you apply, because dates and rules can change.</p>
+<p>Each article answers the questions you would ask first: Can I apply? What is covered? When does it close? Where do I send the application? For jobs we add the employer, location and salary where the employer publishes one. Dates do move, though, so treat the official page linked in every article as the final word.</p>
 
 <h2>How We Check an Opportunity</h2>
 <p>Before we publish, we look for the opportunity on the official website of the university, government, funder or employer behind it. We check the deadline, who can apply, what the funding covers and where the application has to be sent. If the official page does not confirm a detail, we leave it out instead of guessing. When a deadline passes, we mark the article as expired and point you to opportunities that are still open. If you spot something we got wrong, tell us through the contact page and we will correct it.</p>
 <p>ScholarHunt is free to read. The site is supported by advertising, which is why you may see ads on our pages. Advertisers do not decide which scholarships we publish, and an ad appearing on ScholarHunt is not a recommendation from us.</p>
 
 <h2>Join Our Community</h2>
-<p>Follow us on social media and <a href="/subscribe">subscribe</a> to get new opportunities as soon as we post them. If you ask a question in the comments of one of our social media posts, you may get a quick reply from our team or from our automatic assistant. The assistant only uses the information in our article and points you to the official source when it is not sure.</p>
+<p>Deadlines have a habit of arriving quietly. Follow us on social media or <a href="/subscribe">subscribe</a> and new opportunities will reach you while there is still time to prepare. If you ask a question in the comments of one of our social media posts, you may get a quick reply from our team or from our automatic assistant. The assistant only uses the information in our article and points you to the official source when it is not sure.</p>
 
 <h2>Guides and Saving Scholarships</h2>
 <p>Our <a href="/guides">guides</a> explain things like how to write a motivation letter and which documents to prepare, in simple words. Tap the bookmark icon on any scholarship to save it — no sign-in needed. Your saved list stays in your own browser on that phone or computer. Browsing and reading ScholarHunt is always free.</p>
@@ -37,7 +37,7 @@ PAGES = {
 """),
 
 "contact-us": ("Contact Us", """
-<p>Thank you for visiting ScholarHunt. We are happy to hear from you. You can write to us with a question, an idea, or to tell us about a mistake.</p>
+<p>Spotted a wrong deadline, a broken link, or a scholarship we should know about? Write to us. Questions about a specific article are welcome too — include its link so we can find it quickly.</p>
 
 <h2>How to Reach Us</h2>
 {email_block}
@@ -69,7 +69,7 @@ PAGES = {
 
 "privacy-policy": ("Privacy Policy", """
 <p class="hint">Last updated: """ + UPDATED + """</p>
-<p>Your privacy matters to us. This page explains in simple words what information ScholarHunt collects, why we collect it and what we do with it. By using this website, you agree to this policy.</p>
+<p>Here is, in plain language, what ScholarHunt collects, why, and what happens to it. Using the site means you accept this policy.</p>
 
 <h2>1. Information We Collect</h2>
 <p><b>Links in our emails.</b> A link from one of our emails to this website carries a code, so we can see that the link was opened. Some emails also contain a small hidden image that tells us the email was opened.</p>
@@ -122,7 +122,7 @@ PAGES = {
 
 "cookie-policy": ("Cookie Policy", """
 <p class="hint">Last updated: """ + UPDATED + """</p>
-<p>This page explains what cookies are and how ScholarHunt uses them. By using our website, you agree to this policy.</p>
+<p>Cookies are easy to ignore until a site stops working without them. This page says which ones ScholarHunt uses and how you can switch them off.</p>
 
 <h2>1. What Are Cookies?</h2>
 <p>Cookies are small text files that a website saves on your phone or computer. They help a website remember things, like your settings or that you are signed in.</p>

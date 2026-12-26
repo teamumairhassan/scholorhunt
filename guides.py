@@ -5,10 +5,10 @@ readers are always pointed to the official page of the programme they apply to."
 GUIDES = {
 "how-to-write-a-motivation-letter": (
     "How to Write a Motivation Letter for a Scholarship",
-    "A simple step-by-step guide to writing a clear, honest motivation letter that scholarship committees actually want to read.",
+    "How to write a motivation letter that sounds like you — clear, specific, and honest about your grades and your plan.",
     """
 <p class="hint">Reading time: about 5 minutes. Works for most scholarships, fellowships and university applications.</p>
-<p>A motivation letter (sometimes called a statement of purpose or personal statement) is your chance to explain, in your own words, <b>why you want this scholarship, why you are a good fit, and what you will do with it</b>. Committees read hundreds of letters. The ones that win are clear, specific and honest — not the ones with the hardest English.</p>
+<p>A motivation letter (sometimes called a statement of purpose or personal statement) is your chance to explain, in your own words, <b>why you want this scholarship, why you are a good fit, and what you will do with it</b>. Committees read hundreds of these. The letters they remember are rarely the fanciest; they are the ones where a real person with a real plan comes through.</p>
 
 <h2>1. Before you write</h2>
 <ul>
@@ -50,7 +50,7 @@ GUIDES = {
 
 "erasmus-mundus-complete-guide": (
     "Erasmus Mundus Scholarship: Complete Guide for International Students",
-    "What Erasmus Mundus Joint Masters are, who can apply, what the scholarship covers, and how to apply step by step.",
+    "Study in two or three European countries on one scholarship. Who can apply, what it covers, and where people usually go wrong.",
     """
 <p class="hint">Reading time: about 6 minutes. Always confirm details on the official programme page, because each Erasmus Mundus master has its own rules and deadline.</p>
 
@@ -102,10 +102,10 @@ GUIDES = {
 
 "documents-checklist-for-scholarship-applications": (
     "Documents Checklist for Scholarship Applications",
-    "The documents almost every scholarship asks for, how to prepare them early, and the small mistakes that get applications rejected.",
+    "Most rejections are boring: a missing scan, an expired test, the wrong file in the wrong box. Prepare these documents once and avoid that.",
     """
 <p class="hint">Reading time: about 4 minutes. Every scholarship has its own list — use this checklist to prepare early, then follow the official list exactly.</p>
-<p>Most scholarship applications are not rejected because the student was weak. They are rejected because a document was missing, expired, badly scanned or uploaded in the wrong format. Prepare these documents once, keep them in one folder, and every application becomes faster.</p>
+<p>Plenty of strong students lose scholarships over paperwork: a missing document, an expired language test, a scan nobody can read. Sort these files out once, keep them in one folder, and the next application takes an evening instead of a week.</p>
 
 <h2>Documents almost every scholarship asks for</h2>
 <ul>
@@ -155,7 +155,7 @@ GUIDES = {
 
 "how-to-write-a-scholarship-cv": (
     "How to Write a Scholarship CV (With a Complete PDF)",
-    "A clear 1–2 page CV for scholarships and master's applications, section by section, with a complete CV PDF you can download and adapt.",
+    "One or two pages, proof over adjectives. Section by section, with a finished CV PDF to download and make your own.",
     """
 <p class="hint">Reading time: about 5 minutes. Some European programmes ask for the Europass format — if yours does, put the same information into Europass instead.</p>
 <p>A scholarship CV is not a job CV and it is not your life story. It is a short, honest list of proof: your education, your results, and the experience that fits the programme you want. Committees scan it in under a minute, so make the important things easy to find.</p>
@@ -187,7 +187,7 @@ GUIDES = {
 
 "how-to-email-a-professor": (
     "How to Email a Professor for a PhD or Research Position (With PDF)",
-    "What to write in a first email to a professor, what to attach, when to follow up — with the complete emails as a downloadable PDF.",
+    "Professors delete generic emails in seconds. Here is what a specific, respectful first email looks like, with both emails as a PDF.",
     """
 <p class="hint">Reading time: about 5 minutes. This is for PhD, research and lab positions where you contact a supervisor directly. For taught master's programmes, you usually apply through the university portal instead.</p>
 <p>Professors get many emails from students every week. Most are deleted in seconds because they are generic: "Dear Sir, I want PhD in your lab, please give me scholarship." A good email is short, specific, and proves you read the professor's work.</p>

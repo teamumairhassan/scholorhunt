@@ -532,8 +532,8 @@ def nicedate(iso):
     return f"{d:%B} {d.day}, {d.year}"
 
 
-DEFAULT_DESC = ("Fully funded scholarships 2027 for international students, plus fellowships, internships, summer schools "
-                "and conferences worldwide - eligibility, funding, deadlines and how to apply.")
+DEFAULT_DESC = ("Fully funded scholarships 2027 for international students, checked against official sources - "
+                "who can apply, what is covered, deadlines and how to apply, in plain words.")
 
 
 def site_url():
@@ -718,13 +718,13 @@ def listing(heading, category=None):
 
 
 CATEGORY_DESC = {  # search result text for each section
-    "bs-ms-scholarships": "Fully funded Bachelor's and Master's scholarships 2027 for international students: eligibility, funding, deadlines and how to apply.",
-    "phd-scholarships": "Fully funded PhD scholarships 2027 and funded doctoral positions worldwide: eligibility, funding, deadlines and how to apply.",
-    "postdoc-fellowships": "Postdoctoral fellowships 2027 for researchers worldwide: eligibility, funding, deadlines and how to apply.",
-    "summer-schools": "Summer schools around the world for students and researchers: who can apply, costs, funding and deadlines.",
-    "conferences": "International conferences for students and researchers: dates, funding, deadlines and how to apply.",
-    "internships": "Funded internships 2027 around the world for students and graduates: eligibility, pay, deadlines and how to apply.",
-    "jobs": "Jobs from around the world, including roles with visa or relocation support: employer, place and how to apply.",
+    "bs-ms-scholarships": "Bachelor's and Master's scholarships for 2027, many fully funded. Check who can apply, what each one covers and when it closes.",
+    "phd-scholarships": "Funded PhD places and doctoral scholarships for 2027, from salaried positions to full stipends. Deadlines and eligibility in plain words.",
+    "postdoc-fellowships": "Postdoc fellowships for 2027 for researchers ready to build their own line of work. Funding, host rules and closing dates.",
+    "summer-schools": "A few weeks in a real lab or classroom abroad. Summer schools with their costs, funding and application deadlines.",
+    "conferences": "Conferences worth travelling for, including funded places for young researchers. Dates, support and how to apply.",
+    "internships": "Paid and funded internships for 2027 for students and recent graduates. What they pay, who qualifies and when to apply.",
+    "jobs": "Open roles, including some with visa or relocation support. Employer, location and how to apply, without the fluff.",
 }
 
 
@@ -976,7 +976,7 @@ def page(slug):
 @app.get("/guides")
 def guides():
     return render_template("guides.html", active="guides",
-                           meta_description="Simple guides for students with complete example PDFs: motivation letter, Erasmus Mundus, "
+                           meta_description="Practical guides with complete example PDFs: motivation letter, Erasmus Mundus, "
                                             "documents checklist, scholarship CV and how to email a professor.",
                            jsonld=jsonld(breadcrumbs(("Guides", "/guides"))))
 
