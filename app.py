@@ -1380,6 +1380,23 @@ def post_to_social(con, post_id):
 
     is_job = post["category"] == "jobs"
     for_jobs = jobs_accounts(con)
+    if is_job:
+        # Blue company @mentions on the America Jobs LinkedIn post (30+ companies).
+        try:
+            cache = json.loads(get_setting(con, "linkedin_job_mentions") or "{}")
+        except ValueError:
+            cache = {}
+        for k in keys:
+            disabled = set(json.loads(k["disabled"]))
+            acct = next((a for a in json.loads(k["accounts"])
+                         if a["id"] in for_jobs and a["id"] not in disabled and a["platform"] == "linkedin"), None)
+            if acct:
+                line, cache = zernio.job_mentions(k["api_key"], acct["id"], cache)
+                set_setting(con, "linkedin_job_mentions", json.dumps(cache))
+                con.commit()
+                if line:
+                    text = text.rstrip() + "\n\nRelevant experience may come from companies such as:\n" + line
+                break
 
     def plan(table, allowed):
         """[(key, accounts, old delivery row)] still to send, and every account id that was eligible."""

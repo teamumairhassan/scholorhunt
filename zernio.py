@@ -1,6 +1,8 @@
 """Small client for the Zernio API (https://docs.zernio.com)."""
 import mimetypes
 import os
+import re
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -145,9 +147,85 @@ def _outcome(resp):
     return status, detail or data.get("message", ""), post_id
 
 
+# Well-known employers tagged (blue @mentions) on America Jobs LinkedIn posts, like Saudi Recruitment Firm.
+# Zernio resolves at most 10 company *URL* mentions per post, so we resolve each company once to its
+# @[Name](urn:li:organization:ID) markup (published exactly as written, no lookup) and cache it.
+JOB_MENTION_COMPANIES = (
+    "google", "microsoft", "amazon", "apple", "meta", "netflix", "salesforce", "adobe", "oracle", "ibm",
+    "intel-corporation", "cisco", "nvidia", "uber-com", "airbnb", "spotify", "shopify", "zoom", "slack",
+    "linkedin", "indeed", "glassdoor", "ziprecruiter", "databricks", "snowflake", "hubspot", "canva", "figma",
+    "openai", "anthropic", "deloitte", "accenture", "kpmg", "ey", "pwc", "jpmorganchase",
+)
+
+
+def _mention_format(data):
+    """Find an @[Name](urn:li:...) string anywhere in a resolve response."""
+    if isinstance(data, str):
+        return data if data.startswith("@[") and "urn:li:" in data else ""
+    if isinstance(data, dict):
+        for v in data.values():
+            found = _mention_format(v)
+            if found:
+                return found
+    if isinstance(data, list):
+        for v in data:
+            found = _mention_format(v)
+            if found:
+                return found
+    return ""
+
+
+def resolve_mention(key, account_id, slug):
+    """Resolve one LinkedIn company slug to @[Name](urn:li:organization:ID) markup, or ''."""
+    try:
+        data = _check(requests.get(f"{BASE}/accounts/{account_id}/linkedin-mentions", headers=_headers(key),
+                                   timeout=30, params={"url": f"https://www.linkedin.com/company/{slug}"}))
+    except Exception:
+        return ""
+    return _mention_format(data)
+
+
+def job_mentions(key, account_id, cache):
+    """(mention line, updated cache) with 30+ blue company mentions for a job post.
+
+    cache maps slug -> mention markup and is persisted by the caller, so resolving
+    only happens the first time. Companies that do not resolve are skipped."""
+    cache = dict(cache or {})
+    missing = [s for s in JOB_MENTION_COMPANIES if s not in cache]
+    if missing and key and account_id:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for slug, markup in zip(missing, pool.map(lambda s: resolve_mention(key, account_id, s), missing)):
+                if markup:
+                    cache[slug] = markup
+    marks = [cache[s] for s in JOB_MENTION_COMPANIES if cache.get(s)]
+    if len(marks) < 10:  # resolution unavailable: URL form, capped at Zernio's 10-per-post limit
+        marks = [f"@[https://www.linkedin.com/company/{s}]" for s in JOB_MENTION_COMPANIES[:10]]
+    return " ".join(marks), cache
+
+
+def _strip_mentions(payload):
+    """Same payload with mention markup reduced to plain company names (fallback)."""
+    import copy
+    out = copy.deepcopy(payload)
+
+    def plain(text):
+        text = re.sub(r"@\[([^\]]+)\]\((?:urn:li:[^)]+|https?://[^)]+)\)", r"\1", text or "")
+        return re.sub(r"@\[https?://www\.linkedin\.com/company/([^\]]+)\]", r"\1", text)
+
+    out["content"] = plain(out.get("content", ""))
+    for p in out.get("platforms", []):
+        if p.get("customContent"):
+            p["customContent"] = plain(p["customContent"])
+    return out
+
+
 def create_post(key, payload, idempotency_key):
     resp = requests.post(f"{BASE}/posts", json=payload, timeout=TIMEOUT,
                          headers=_headers(key, {"Idempotency-Key": idempotency_key}))
+    if resp.status_code >= 300 and "mention" in resp.text.lower():
+        # A mention problem must never lose the job post: retry once with plain names.
+        resp = requests.post(f"{BASE}/posts", json=_strip_mentions(payload), timeout=TIMEOUT,
+                             headers=_headers(key, {"Idempotency-Key": idempotency_key + "-plain"}))
     return _outcome(resp)
 
 
