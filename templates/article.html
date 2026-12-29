@@ -39,8 +39,8 @@
       <div class="related-row">
         {% for r in related %}
         <article>
-          {% set rdz = design_svg(r, 'thumb') %}
-          <a class="thumb" href="{{ url_for('article', slug=r.slug) }}" aria-label="{{ r.title }}">{% if rdz %}{{ rdz }}{% else %}<img src="{{ url_for('media', name=r.thumb, w=480) }}" srcset="{{ media_srcset(r.thumb) }}" sizes="(max-width:600px) 100vw, 250px" alt="{{ r.title }}" width="318" height="190" loading="lazy">{% endif %}</a>
+          {% set rdz = design_svg(r, 'thumb') %}{% set rdi = deadline_info(r) %}
+          <a class="thumb" href="{{ url_for('article', slug=r.slug) }}" aria-label="{{ r.title }}">{% if rdz %}{{ rdz }}{% else %}<img src="{{ url_for('media', name=r.thumb, w=480) }}" srcset="{{ media_srcset(r.thumb) }}" sizes="(max-width:600px) 100vw, 250px" alt="{{ r.title }}" width="318" height="190" loading="lazy">{% endif %}{% if rdi %}<span class="deadline-overlay{{ ' passed' if rdi.passed }}">{{ rdi.short }}</span>{% endif %}</a>
           <a class="rt" href="{{ url_for('article', slug=r.slug) }}">{{ r.title }}</a>
           <time datetime="{{ r.published_at or r.created_at }}">{{ (r.published_at or r.created_at)|nicedate }}</time>
           <span class="in-cat">In “{{ CATEGORIES.get(r.category, r.category) }}”</span>

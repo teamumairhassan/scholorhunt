@@ -234,7 +234,7 @@ def deadline_info(post):
     days = (d - datetime.now(BERLIN).date()).days
     label = f"{d:%B} {d.day}, {d.year}"
     if days < 0:
-        text, short = "Deadline Passed", "Deadline Passed"
+        text, short = "Deadline Passed", "Passed"
     elif days == 0:
         text, short = "Deadline: Today", "Today"
     elif days == 1:
