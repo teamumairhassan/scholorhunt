@@ -631,11 +631,30 @@ new_post("Quiet Post", "now")
 assert len(MAILS) == 2
 del os.environ["RESEND_API_KEY"]
 
+# without Resend, subscriber mail falls back to the Admin > Email SMTP account
+SMTP_SENT = []
+class FakeSMTP:
+    def send_message(self, msg): SMTP_SENT.append(msg)
+    def quit(self): pass
+_real_smtp_connect = A.emailcenter.smtp_connect
+A.emailcenter.smtp_connect = lambda c: FakeSMTP()
+con = A.connect()
+for k, v in (("mail_smtp_host", "mail.example.test"), ("mail_username", "admin@example.test"),
+             ("mail_password", "secret"), ("mail_from_email", "admin@example.test"),
+             ("mail_from_name", "ScholarHunt"), ("email_on_publish", "1")):
+    A.set_setting(con, k, v)
+con.commit(); con.close()
+assert A.mail_ready(A.connect())
+new_post("SMTP Fallback Post", "now")
+assert SMTP_SENT and all(m["Subject"] == "SMTP Fallback Post" for m in SMTP_SENT), [m["Subject"] for m in SMTP_SENT]
+assert "b@example.com" in [m["To"] for m in SMTP_SENT]
+A.emailcenter.smtp_connect = _real_smtp_connect
+
 # invisible SEO: description, canonical, structured data, sitemap, robots, noindex for private pages
 home = pc.get("/").get_data(as_text=True)
 assert '<meta name="description"' in home and 'rel="canonical" href="https://example.test/"' in home
-assert '"@type": "WebSite"' in home and '"SearchAction"' in home and "<title>ScholarHunt: Scholarships" in home
-assert "scholarhunt" not in _re.search(r'"sameAs": \[(.*?)\]', home).group(1)  # placeholder social links never go in
+assert '"@type": "WebSite"' in home and '"SearchAction"' in home and "<title>Fully Funded Scholarships 2027 for International Students - ScholarHunt" in home
+assert "https://" in _re.search(r'"sameAs": \[(.*?)\]', home).group(1)  # real social links go in schema
 art = pc.get(f"/post/{slug}").get_data(as_text=True)
 assert 'property="og:type" content="article"' in art and '"@type": "Article"' in art and 'og:description' in art
 assert art.count('property="og:title"') == 1 and art.count('property="og:image"') == 1

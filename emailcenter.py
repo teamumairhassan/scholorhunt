@@ -470,6 +470,91 @@ def short_error(e):
     return f"{type(e).__name__}: {e}"[:300]
 
 
+def smtp_available(con):
+    """True when Admin > Email has complete SMTP settings (the site-mail fallback)."""
+    try:
+        return smtp_ready(cfg(con))
+    except Exception:
+        return False
+
+
+def send_site_mail(con, to, subject, text, html_body=None, reply_to=None, unsubscribe_url=None):
+    """Send one site mail (subscriber/confirmation/test/comment) through the Admin > Email SMTP account."""
+    c = cfg(con)
+    if not smtp_ready(c):
+        raise RuntimeError("SMTP is not set up in Admin > Email settings.")
+    msg = EmailMessage()
+    msg["From"] = formataddr((c["from_name"], c["from_email"])) if c["from_name"] else c["from_email"]
+    msg["To"] = to
+    msg["Subject"] = " ".join(str(subject).split())[:200]
+    msg["Date"] = formatdate(localtime=False)
+    msg["Message-ID"] = make_msgid(domain=c["from_email"].rsplit("@", 1)[-1])
+    if reply_to or c["reply_to"]:
+        msg["Reply-To"] = reply_to or c["reply_to"]
+    if unsubscribe_url:
+        msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
+        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    msg.set_content(text or "")
+    if html_body:
+        msg.add_alternative(html_body, subtype="html")
+    s = smtp_connect(c)
+    try:
+        s.send_message(msg)
+    finally:
+        try:
+            s.quit()
+        except Exception:
+            pass
+
+
+def send_post_smtp(con, post, categories, base_url, recipients, secret, reply_to=None, done=None, style="plain"):
+    """Subscriber post mail through SMTP. Same (sent, left_over, error) contract as mailer.send_post."""
+    c = cfg(con)
+    if not smtp_ready(c):
+        return 0, len(recipients), "SMTP is not set up in Admin > Email settings."
+    started, sent = time.time(), 0
+    try:
+        s = smtp_connect(c)
+    except Exception as e:
+        return 0, len(recipients), f"SMTP connect failed: {short_error(e)}"
+    try:
+        for to in recipients:
+            if sent and time.time() - started > TIME_BUDGET:
+                return sent, len(recipients) - sent, None
+            subject, body, text, unsub = mailer.build(post, categories, base_url, to, secret, style)
+            msg = EmailMessage()
+            msg["From"] = formataddr((c["from_name"], c["from_email"])) if c["from_name"] else c["from_email"]
+            msg["To"] = to
+            msg["Subject"] = " ".join(subject.split())[:200]
+            msg["Date"] = formatdate(localtime=False)
+            msg["Message-ID"] = make_msgid(domain=c["from_email"].rsplit("@", 1)[-1])
+            if reply_to or c["reply_to"]:
+                msg["Reply-To"] = reply_to or c["reply_to"]
+            msg["List-Unsubscribe"] = f"<{unsub}>"
+            msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+            msg.set_content(text)
+            if body:
+                msg.add_alternative(body, subtype="html")
+            try:
+                s.send_message(msg)
+            except Exception as e:
+                if classify(e) == "recipient":
+                    sent += 1  # refused address: log it as done so it is not retried forever
+                    if done:
+                        done([to])
+                    continue
+                return sent, len(recipients) - sent, f"SMTP stopped: {short_error(e)}"
+            sent += 1
+            if done:
+                done([to])
+    finally:
+        try:
+            s.quit()
+        except Exception:
+            pass
+    return sent, 0, None
+
+
 def send_one(c, to, subject, text, html_body="", **kw):
     """Send one mail right now. Returns the built message (so the caller can keep a copy in Sent)."""
     msg = build_message(c, to, subject, text, html_body, **kw)

@@ -1169,7 +1169,7 @@ def add_subscriber(con, email):
         return "confirmed"
     now = now_utc()
     base = public_base(con) or PUBLIC_URL or request.url_root.rstrip("/")
-    if not mailer.api_key():
+    if not mail_ready(con):
         con.execute("INSERT INTO subscribers(email, created_at, confirmed_at) VALUES(?,?,?) "
                     "ON CONFLICT(email) DO UPDATE SET confirmed_at=excluded.confirmed_at",
                     (email, now.isoformat(), now.isoformat()))
@@ -1181,8 +1181,14 @@ def add_subscriber(con, email):
     recent = row and row["confirm_sent_at"] and now - datetime.fromisoformat(row["confirm_sent_at"]) < timedelta(minutes=5)
     if not recent:  # at most one confirmation mail per address every 5 minutes
         try:
-            mailer.send_confirmation(base, email, app.secret_key, get_setting(con, "contact_email") or None,
-                                     get_setting(con, "email_style", "plain"))
+            if mailer.api_key():
+                mailer.send_confirmation(base, email, app.secret_key, get_setting(con, "contact_email") or None,
+                                         get_setting(con, "email_style", "plain"))
+            else:
+                subject, body, text = mailer.build_confirm(base, email, app.secret_key,
+                                                           get_setting(con, "email_style", "plain"))
+                emailcenter.send_site_mail(con, email, subject, text, body,
+                                           get_setting(con, "contact_email") or None)
         except Exception:
             app.logger.exception("Confirmation email failed")
             return "error"
@@ -1568,6 +1574,14 @@ def public_base(con):
     return url
 
 
+def mail_ready(con):
+    """Site mail can go out via Resend (env key) or the Admin > Email SMTP account."""
+    if mailer.api_key():
+        return True
+    ec = globals().get("emailcenter")
+    return bool(ec and ec.smtp_available(con))
+
+
 def email_subscribers(con, post_id, force=False):
     """Email the subscriber list about one published post (through Resend). Never raises.
 
@@ -1579,8 +1593,9 @@ def email_subscribers(con, post_id, force=False):
             return ""
         if not force and get_setting(con, "email_on_publish", "1") != "1":
             return ""
-        if not mailer.api_key():
-            return "Subscribers were not emailed: RESEND_API_KEY is not set in the server environment."
+        if not mail_ready(con):
+            return ("Subscribers were not emailed: set RESEND_API_KEY in the server environment "
+                    "or fill in the SMTP settings in Admin > Email.")
         base = public_base(con)
         if not base:
             return "Subscribers were not emailed: fill in the public website address in Admin > Settings."
@@ -1602,9 +1617,11 @@ def email_subscribers(con, post_id, force=False):
                 con.execute("INSERT INTO email_log VALUES(?,?,?) ON CONFLICT DO NOTHING", (post_id, em, now_utc().isoformat()))
             con.commit()
 
-        sent, left, error = mailer.send_post(post, CATEGORIES, base, people, app.secret_key,
-                                             get_setting(con, "contact_email") or None, done,
-                                             get_setting(con, "email_style", "rich"))
+        send_fn = mailer.send_post if mailer.api_key() else (
+            lambda *a, **kw: emailcenter.send_post_smtp(con, *a, **kw))
+        sent, left, error = send_fn(post, CATEGORIES, base, people, app.secret_key,
+                                    get_setting(con, "contact_email") or None, done,
+                                    get_setting(con, "email_style", "rich"))
         if error:
             return f"Emailed {sent} subscriber(s), but then it stopped: {error}"
         if left:
@@ -1674,7 +1691,7 @@ def finish_pending_emails():
     try:
         con = connect()
         try:
-            if get_setting(con, "email_on_publish", "1") != "1" or not mailer.api_key():
+            if get_setting(con, "email_on_publish", "1") != "1" or not mail_ready(con):
                 return
             since = (now_utc() - timedelta(days=2)).isoformat()
             for r in con.execute("SELECT id FROM posts WHERE status='published' AND emailed_at IS NOT NULL AND published_at >= ? "
@@ -1922,8 +1939,13 @@ def comment_reply(cid):
         try:
             c = db().execute("SELECT c.*, p.title, p.slug FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.id=?", (cid,)).fetchone()
             base = public_base(db())
-            if c and base and mailer.api_key():
-                mailer.send_comment_reply(base, c["email"], c["name"], c, c["body"], reply, get_setting(db(), "contact_email") or None)
+            if c and base and mail_ready(db()):
+                if mailer.api_key():
+                    mailer.send_comment_reply(base, c["email"], c["name"], c, c["body"], reply, get_setting(db(), "contact_email") or None)
+                else:
+                    subject, body, text = mailer.build_comment_reply(base, c["email"], c["name"], c, c["body"], reply)
+                    emailcenter.send_site_mail(db(), c["email"], subject, text, body,
+                                               get_setting(db(), "contact_email") or None)
                 note = " It was also emailed to the commenter."
         except Exception:
             app.logger.exception("Could not email the comment reply")
@@ -2207,8 +2229,8 @@ def settings():
                 to = request.form.get("to", "").strip().lower()
                 if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", to):
                     raise ValueError("Enter a valid email address for the test.")
-                if not mailer.api_key():
-                    raise ValueError("RESEND_API_KEY is not set in the server environment.")
+                if not mail_ready(con):
+                    raise ValueError("Set RESEND_API_KEY in the server environment or fill in the SMTP settings in Admin > Email.")
                 base = public_base(con)
                 if not base:
                     raise ValueError("Fill in the public website address above first.")
@@ -2217,8 +2239,14 @@ def settings():
                     or con.execute("SELECT * FROM posts WHERE status='published' ORDER BY published_at DESC LIMIT 1").fetchone()
                 if not post:
                     raise ValueError("Publish a post first; the test email shows your newest post.")
-                mailer.send_one(post, CATEGORIES, base, to, app.secret_key, get_setting(con, "contact_email") or None,
-                                get_setting(con, "email_style", "rich"))
+                if mailer.api_key():
+                    mailer.send_one(post, CATEGORIES, base, to, app.secret_key, get_setting(con, "contact_email") or None,
+                                    get_setting(con, "email_style", "rich"))
+                else:
+                    subject, body, text, unsub = mailer.build(post, CATEGORIES, base, to, app.secret_key,
+                                                              get_setting(con, "email_style", "rich"))
+                    emailcenter.send_site_mail(con, to, subject, text, body,
+                                               get_setting(con, "contact_email") or None, unsub)
                 flash(f"Test email sent to {to}. Check the inbox and the spam folder.")
             elif what == "password":
                 if not check_password_hash(get_setting(con, "password"), request.form.get("old", "")):
@@ -2241,7 +2269,7 @@ def settings():
                            contact_email=get_setting(con, "contact_email"),
                            email_on_publish=get_setting(con, "email_on_publish", "1") == "1",
                            email_style=get_setting(con, "email_style", "rich"),
-                           mail_ready=bool(mailer.api_key()), mail_from=mailer.sender(),
+                           mail_ready=mail_ready(con), mail_from=mailer.sender(),
                            tiktok_privacy=get_setting(con, "tiktok_privacy"),
                            pinterest_board_id=get_setting(con, "pinterest_board_id"),
                            socials=[(k, l, get_setting(con, "social_" + k) or SOCIAL_DEFAULTS[k]) for k, l, _, _ in SOCIALS],

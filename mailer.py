@@ -72,8 +72,8 @@ def build(post, categories, base_url, to_email, secret, style="plain"):
     return title, body, text, unsub
 
 
-def send_comment_reply(base_url, to_email, name, post, comment, reply, reply_to=None):
-    """Email the answer to someone's website comment. The only link in it is the post on our own website."""
+def build_comment_reply(base_url, to_email, name, post, comment, reply):
+    """Return (subject, html, text) for a comment-reply mail."""
     e = html.escape
     post_url = f"{base_url}/post/{post['slug']}"
     logo, avatar = f"{base_url}/static/logo-header.png", f"{base_url}/static/author.jpg"
@@ -100,7 +100,12 @@ def send_comment_reply(base_url, to_email, name, post, comment, reply, reply_to=
 </table></td></tr></table></body></html>"""
     text = (f"Hi {first},\n\nThank you for your comment on {post['title']}.\n\nYour comment:\n{comment[:400]}\n\n"
             f"Our reply:\n{reply}\n\nRead the full post: {post_url}\n\nEngr. Umair Hassan\nFounder of ScholarHunt\n")
-    item = {"from": sender(), "to": [to_email], "subject": f"Re: your comment on {post['title']}"[:200], "text": text, "html": body}
+    return f"Re: your comment on {post['title']}"[:200], body, text
+
+
+def send_comment_reply(base_url, to_email, name, post, comment, reply, reply_to=None):
+    subject, body, text = build_comment_reply(base_url, to_email, name, post, comment, reply)
+    item = {"from": sender(), "to": [to_email], "subject": subject, "text": text, "html": body}
     if reply_to:
         item["reply_to"] = reply_to
     _post("/emails", item)
