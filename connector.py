@@ -615,6 +615,19 @@ def t_create(a):
     else:
         social = A.richtext.sanitize(_social_default(title, content))
     official, apply_ = clean_url(a.get("official_url"), "official_url"), clean_url(a.get("apply_url"), "apply_url")
+    audience = str(a.get("audience") or "").strip().lower()
+    if audience in ("main", "default"):
+        audience = ""
+    if audience not in ("", *A.EXTRA_AUDIENCES):
+        raise ToolError("audience must be 'main', 'extra_image' or 'extra_reel'.")
+    if audience and category == "jobs":
+        raise ToolError("Extra-account audiences are for scholarships, not jobs.")
+    if audience:
+        card = a.get("card") if isinstance(a.get("card"), dict) else {}
+        missing = [f for f in ("heading", "intro", "facts", "deadline", "country_code", "key_details", "benefits", "fields")
+                   if not card.get(f)]
+        if missing:
+            raise ToolError("Extra-account posts need a complete card for the v10 flyer; missing: " + ", ".join(missing) + ".")
     action = (a.get("action") or ("now" if category == "jobs" else "queue")).lower()
     if category == "jobs":
         if not apply_:
@@ -650,9 +663,9 @@ def t_create(a):
             "deadline_date": A.parse_deadline(a.get("deadline_date") or card.get("deadline")),
             "country": A.country_slug(a.get("country") or card.get("country") or card.get("country_code")),
             "degree_level": str(a.get("degree_level") or "")[:60],
-            "funding_type": str(a.get("funding_type") or "")[:60]}
+            "funding_type": str(a.get("funding_type") or "")[:60], "audience": audience}
     new_id = A.insert_post(con, data)  # commits the post together with the reserved library pictures
-    result = {"created": True, "id": new_id, "action": action}
+    result = {"created": True, "id": new_id, "action": action, "audience": audience or "main"}
     words = len(A.richtext.to_plain(content, False).split())
     if words < 400:
         result["warning"] = (f"The article has only {words} words. Write at least 400 words (who can apply, benefits, eligibility, "
@@ -705,6 +718,19 @@ def t_update(a):
     for f in ("degree_level", "funding_type"):
         if a.get(f) is not None:
             sets[f] = str(a[f])[:60]
+    if a.get("audience") is not None:
+        audience = str(a.get("audience") or "").strip().lower()
+        if audience in ("main", "default"):
+            audience = ""
+        if audience not in ("", *A.EXTRA_AUDIENCES):
+            raise ToolError("audience must be 'main', 'extra_image' or 'extra_reel'.")
+        if audience and sets.get("category", r["category"]) == "jobs":
+            raise ToolError("Extra-account audiences are for scholarships, not jobs.")
+        sent = con.execute("SELECT 1 FROM deliveries WHERE post_id=? UNION SELECT 1 FROM video_deliveries WHERE post_id=? LIMIT 1",
+                           (r["id"], r["id"])).fetchone()
+        if sent and audience != (r["audience"] if "audience" in r.keys() else ""):
+            raise ToolError("The audience cannot be changed after social delivery has started.")
+        sets["audience"] = audience
     if sets.get("category", r["category"]) == "jobs":
         for f in ("official_url", "apply_url"):
             if f in sets:
@@ -1095,6 +1121,8 @@ TOOLS = [
           "job_posted_date": {"type": "string", "description": "Required for jobs: the date the career page says the job was posted (YYYY-MM-DD)."},
           "action": {"type": "string", "enum": ["queue", "now"], "description": "'queue' (default, except jobs) or 'now' (default for jobs) = publish immediately on the site and social media."},
           "fancy": {"type": "boolean", "description": "Bold headings in social text (default true)."},
+          "audience": {"type": "string", "enum": ["main", "extra_image", "extra_reel"],
+                       "description": "Default main. extra_image sends only to api6 FullyFundedScholarshipsDaily Facebook + api7 @fullyfundedscholarshipsdaily Instagram with the v10 flyer; extra_reel sends only to api6 StudyAbroadScholarshipsDaily Facebook + api7 @studyabroadscholarshipsdaily Instagram as a Reel. Extra posts need a complete card and never go to main/WhatsApp/X/Telegram/stories."},
           "allow_duplicate": {"type": "boolean", "description": "Only when the user confirms it is a different round of the same program."},
           **IMAGE_PROPS}, ["title", "category", "content_html"]), t_create),
     ("update_post", "Change a post. Send only the fields to change. Sending card / image_prompt / image_url / image_base64 replaces the pictures.",
@@ -1102,6 +1130,7 @@ TOOLS = [
           "social_text": {"type": "string"}, "official_url": {"type": "string"}, "apply_url": {"type": "string"},
           "deadline_date": {"type": "string"}, "country": {"type": "string"},
           "degree_level": {"type": "string"}, "funding_type": {"type": "string"},
+          "audience": {"type": "string", "enum": ["main", "extra_image", "extra_reel"]},
           "fancy": {"type": "boolean"}, **IMAGE_PROPS}, ["id"]), t_update),
     ("delete_post", "Delete a post from the WEBSITE only. To take it off social media too, call remove_from_social FIRST. Delete a post for good. Ask the user first, then call with confirm=true.",
      obj({**ID, "confirm": {"type": "boolean"}}, ["id"]), t_delete),

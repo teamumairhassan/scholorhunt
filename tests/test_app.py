@@ -1351,6 +1351,57 @@ assert not [x for x in CALLS if x[0] == "create"]  # a removed post is never sen
 assert tool("remove_from_social", {"id": jid, "confirm": True})[1]
 assert tool("remove_from_social", {"id": jid, "platform": "instagram"})[1]
 
+# extra audiences: exact key/platform/name targets only; main posts never hit them
+for _t in ("deliveries", "video_deliveries", "story_deliveries"):
+    _con.execute(f"DELETE FROM {_t}")
+_con.execute("DELETE FROM api_keys")
+_extra_keys = [
+    ("main", "main-key", [{"id": "main-fb", "platform": "facebook", "name": "ScholarHunt"},
+                          {"id": "main-ig", "platform": "instagram", "name": "scholar_hunt_achive"},
+                          {"id": "wrong-key-extra", "platform": "facebook", "name": "FullyFundedScholarshipsDaily"}]),
+    ("api6", "api6-key", [{"id": "extra-image-fb", "platform": "facebook", "name": "FullyFundedScholarshipsDaily"},
+                          {"id": "extra-reel-fb", "platform": "facebook", "name": "StudyAbroadScholarshipsDaily"}]),
+    ("api7", "api7-key", [{"id": "extra-image-ig", "platform": "instagram", "name": "fullyfundedscholarshipsdaily"}]),
+]
+for _label, _key, _accounts in _extra_keys:
+    _con.execute("INSERT INTO api_keys(label, api_key, accounts) VALUES(?,?,?)", (_label, _key, json.dumps(_accounts)))
+_con.commit()
+_extra_card = {"heading": "Extra Audience Scholarship 2027", "intro": "A complete extra-account card.",
+               "facts": [{"label": "Host Country", "value": "South Korea"}],
+               "deadline": "5 February 2027", "country": "South Korea", "country_code": "kr",
+               "key_details": [{"label": "Provider", "value": "Example University"}],
+               "benefits": ["Full tuition"], "fields": ["Engineering"]}
+del CALLS[:]
+out, err = tool("create_post", {"title": "Extra Audience Scholarship 2027", "category": "bs-ms-scholarships",
+                                "content_html": "<p>" + "word " * 420 + "</p>", "social_text": "Extra post {link}",
+                                "official_url": "https://example.edu/extra", "apply_url": "https://example.edu/apply",
+                                "card": _extra_card, "audience": "extra_image", "action": "now"})
+assert not err and out["audience"] == "extra_image" and "extra image accounts only" in out["publishing"], out
+_creates = [x for x in CALLS if x[0] == "create"]
+assert sorted(p["accountId"] for x in _creates for p in x[2]["platforms"]) == ["extra-image-fb", "extra-image-ig"], _creates
+assert all(x[2]["mediaItems"][0]["type"] == "image" for x in _creates)
+assert not any(p.get("platformSpecificData", {}).get("contentType") == "story"
+               for x in _creates for p in x[2]["platforms"])
+assert one("SELECT audience FROM posts WHERE id=?", out["id"])["audience"] == "extra_image"
+# a main post still goes to the main accounts (plus its Facebook story), never to extra/wrong-key accounts
+del CALLS[:]
+out, err = tool("create_post", {"title": "Oxford Main Audience Award 2027", "category": "bs-ms-scholarships",
+                                "content_html": "<p>" + "word " * 420 + "</p>", "social_text": "Main post {link}",
+                                "official_url": "https://example.edu/main", "apply_url": "https://example.edu/main-apply",
+                                "card": {**_extra_card, "heading": "Oxford Main Audience Award 2027"}, "action": "now"})
+assert not err and out["audience"] == "main", out
+_creates = [x for x in CALLS if x[0] == "create"]
+assert sorted(p["accountId"] for x in _creates for p in x[2]["platforms"]) == ["main-fb", "main-fb", "main-ig", "main-ig"], _creates
+# extra_reel with its Instagram absent sends nowhere else, but the website post is live
+del CALLS[:]
+out, err = tool("create_post", {"title": "Cambridge Reel Audience Award 2027", "category": "bs-ms-scholarships",
+                                "content_html": "<p>" + "word " * 420 + "</p>", "social_text": "Extra reel {link}",
+                                "official_url": "https://example.edu/reel", "apply_url": "https://example.edu/reel-apply",
+                                "card": {**_extra_card, "heading": "Cambridge Reel Audience Award 2027"},
+                                "audience": "extra_reel", "action": "now"})
+assert not err and out["live"] and "not connected/enabled" in out["publishing"], out
+assert not [x for x in CALLS if x[0] == "create"], CALLS
+
 _today = A.now_utc().date()
 base = {"category": "jobs", "social_text": "Globex is #hiring Forklift Operator in Reno, Nevada", "content_html": "<p>x</p>", "action": "queue", "job_posted_date": _today.isoformat(),
         "apply_url": "https://careers.globex.test/77"}

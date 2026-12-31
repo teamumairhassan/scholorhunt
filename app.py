@@ -266,7 +266,7 @@ CREATE TABLE IF NOT EXISTS posts(
   published_at TEXT, share_count INTEGER NOT NULL DEFAULT 0, position INTEGER,
   official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '', emailed_at TEXT, design TEXT NOT NULL DEFAULT '',
   deadline_date TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '',
-  degree_level TEXT NOT NULL DEFAULT '', funding_type TEXT NOT NULL DEFAULT '');
+  degree_level TEXT NOT NULL DEFAULT '', funding_type TEXT NOT NULL DEFAULT '', audience TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS api_keys(
   id {PK}, label TEXT NOT NULL, api_key TEXT NOT NULL UNIQUE,
   accounts TEXT NOT NULL DEFAULT '[]', disabled TEXT NOT NULL DEFAULT '[]');
@@ -418,7 +418,7 @@ def migrate(con):
         con.rollback()
         con.execute("ALTER TABLE posts ADD COLUMN design TEXT NOT NULL DEFAULT ''")
         con.commit()
-    for col in ("deadline_date", "country", "degree_level", "funding_type"):  # structured fields for filters/country pages
+    for col in ("deadline_date", "country", "degree_level", "funding_type", "audience"):  # structured fields / social audience
         try:
             con.execute(f"SELECT {col} FROM posts LIMIT 1")
         except Exception:
@@ -1360,6 +1360,92 @@ def story_image(data):
     return out.getvalue()
 
 
+# Extra Facebook/Instagram pairs are deliberately separate from the main accounts.
+# A post opts in with posts.audience; every other post keeps the main audience and
+# is never sent to these accounts merely because their Zernio keys are enabled.
+EXTRA_AUDIENCES = {
+    "extra_image": (("api6", "facebook", "FullyFundedScholarshipsDaily"),
+                    ("api7", "instagram", "fullyfundedscholarshipsdaily")),
+    "extra_reel": (("api6", "facebook", "StudyAbroadScholarshipsDaily"),
+                   ("api7", "instagram", "studyabroadscholarshipsdaily")),
+}
+
+
+def _account_key(value):
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
+def _extra_account_match(key, account, audience=None):
+    label = _account_key(key["label"] if not isinstance(key, dict) else key.get("label"))
+    name = _account_key(account.get("name") or account.get("username") or account.get("handle"))
+    if audience in EXTRA_AUDIENCES:
+        return any(label == _account_key(k) and account.get("platform") == platform and name == _account_key(acct)
+                   for k, platform, acct in EXTRA_AUDIENCES[audience])
+    # For main posts, reserve the extra account identities under every key: the
+    # same Page connected again under a main key must not receive main posts.
+    return any(account.get("platform") == platform and name == _account_key(acct)
+               for targets in EXTRA_AUDIENCES.values() for _k, platform, acct in targets)
+
+
+def extra_target_accounts(keys, audience):
+    """({key_id: [accounts]}, [missing target labels]) for one extra audience.
+
+    Matching is exact after removing punctuation/case: key label, platform and
+    account name/handle must all match, so a similarly named main account or an
+    account under the wrong Zernio key can never be selected.
+    """
+    found, missing = {}, []
+    for key_label, platform, account_name in EXTRA_AUDIENCES.get(audience, ()):
+        hit = None
+        for k in keys:
+            disabled = set(json.loads(k["disabled"] or "[]"))
+            for account in json.loads(k["accounts"] or "[]"):
+                if account["id"] not in disabled and _extra_account_match(
+                        k, account, audience) and _account_key(k["label"]) == _account_key(key_label) \
+                        and account.get("platform") == platform \
+                        and _account_key(account.get("name") or account.get("username") or account.get("handle")) == _account_key(account_name):
+                    hit = (k["id"], account)
+                    break
+            if hit:
+                break
+        if hit:
+            found.setdefault(hit[0], []).append(hit[1])
+        else:
+            missing.append(f"{platform} @{account_name} ({key_label})")
+    return found, missing
+
+
+def extra_flyer_image(con, post, public_url):
+    """JPEG bytes of the approved v10 flyer for an extra-audience post."""
+    import extra_flyer
+    got = designer.unpack(post["design"])
+    if not got:
+        raise ValueError("the post has no complete design card for the extra-accounts flyer")
+    spec = dict(got[0])
+    if public_url:
+        spec["qr_url"] = f"{public_url}/post/{post['slug']}"
+    if not spec.get("country"):
+        spec["country"] = post["country"]
+    load = designer.media_loader(con)
+    flag_image = load(spec["image"]) if str(spec.get("image") or "").startswith("flag-") else None
+    if not flag_image:
+        code = designer.flag_code(spec.get("country"))
+        flag_image = load(f"flag-{code}.jpg") if code else None
+    return extra_flyer.extra_accounts_flyer_jpeg(spec, flag_image=flag_image)
+
+
+def extra_reel_frame(flyer_jpeg):
+    """The v10 flyer centred whole on a 1080x1920 white Reel canvas."""
+    with Image.open(io.BytesIO(flyer_jpeg)) as opened:
+        flyer = ImageOps.exif_transpose(opened).convert("RGB")
+    frame = Image.new("RGB", (1080, 1920), "white")
+    fitted = ImageOps.contain(flyer, (1080, 1920), Image.LANCZOS)
+    frame.paste(fitted, ((1080 - fitted.width) // 2, (1920 - fitted.height) // 2))
+    out = io.BytesIO()
+    frame.save(out, "JPEG", quality=92, optimize=True)
+    return out.getvalue()
+
+
 def post_to_social(con, post_id):
     """Send one post to every enabled account of every Zernio key, all at the same time.
 
@@ -1385,6 +1471,14 @@ def post_to_social(con, post_id):
     pinterest_board = get_setting(con, "pinterest_board_id")
 
     is_job = post["category"] == "jobs"
+    audience = post["audience"] if "audience" in post.keys() else ""
+    extra = audience in EXTRA_AUDIENCES
+    extra_targets, extra_missing = extra_target_accounts(keys, audience) if extra else ({}, [])
+    if extra and is_job:
+        return "Published on the website. Extra-account audiences are for scholarships, not jobs, so nothing went to social media."
+    if extra and extra_missing:
+        return ("Published on the website. The extra-account post was not sent because these target account(s) "
+                "are not connected/enabled: " + ", ".join(extra_missing) + ". Nothing was sent to another account.")
     for_jobs = jobs_accounts(con)
     if is_job:
         # Blue company @mentions on the America Jobs LinkedIn post (30+ companies).
@@ -1409,9 +1503,11 @@ def post_to_social(con, post_id):
         seen, jobs = set(), []
         for k in keys:
             disabled = set(json.loads(k["disabled"]))
+            target_ids = {a["id"] for a in extra_targets.get(k["id"], [])}
             accounts = [a for a in json.loads(k["accounts"])
                         if a["id"] not in disabled and a["id"] not in seen
-                        and (a["id"] in for_jobs) == is_job
+                        and (a["id"] in target_ids if extra else
+                             not _extra_account_match(k, a) and (a["id"] in for_jobs) == is_job)
                         and (a["platform"] in allowed if allowed is not None else a["platform"] not in zernio.UNSUPPORTED)
                         and (a["platform"] != "tiktok" or tiktok)]
             seen.update(a["id"] for a in accounts)
@@ -1428,19 +1524,35 @@ def post_to_social(con, post_id):
                 jobs.append((dict(k), accounts, dict(old) if old else None))
         return seen, jobs
 
-    seen, jobs = plan("deliveries", None)
-    image = con.execute("SELECT data FROM media WHERE name=?", (post["social_image"],)).fetchone()
-    image = bytes(image["data"]) if image else None
+    if audience == "extra_reel":
+        seen, jobs = set(), []
+    else:
+        seen, jobs = plan("deliveries", {"facebook", "instagram"} if extra else None)
+    if extra:
+        try:
+            image = extra_flyer_image(con, post, public_url)
+        except Exception as e:
+            app.logger.exception("Could not make the extra-accounts flyer")
+            return f"Published on the website. The extra-account flyer could not be made, so nothing went to social media: {str(e)[:200]}"
+    else:
+        image = con.execute("SELECT data FROM media WHERE name=?", (post["social_image"],)).fetchone()
+        image = bytes(image["data"]) if image else None
 
-    # the video: only when platforms are ticked, a sound exists and the picture is there
+    # the video: main posts follow Admin > Reels video; extra_reel always makes
+    # one Reel for its two target accounts and never falls back to an image post.
     sound, vjobs, vnote = video.active_sound(con), [], ""
     wanted = video.platforms(con)
-    if wanted:
+    if audience == "extra_reel":
+        seen, vjobs = plan("video_deliveries", {"facebook", "instagram"})
+        if vjobs and not sound:
+            return ("Published on the website. The extra-account Reel was not sent because no sound has been "
+                    "uploaded (Admin > Reels video). Nothing was sent to another account.")
+    elif not extra and wanted:
         _, vjobs = plan("video_deliveries", wanted)
         if vjobs and not sound:
             vjobs, vnote = [], " No video was made because no sound has been uploaded (Admin > Reels video)."
     sjobs = []
-    if not is_job:
+    if not is_job and not extra:
         _, sjobs = plan("story_deliveries", set(zernio.STORY_PLATFORMS))
     story_pic = None
     if sjobs and image:
@@ -1460,7 +1572,8 @@ def post_to_social(con, post_id):
         try:
             if image is None:
                 raise video.VideoError("The social media image is missing.")
-            clip = video.make_video(image, bytes(sound["data"]), os.path.splitext(sound["name"])[1].lower() or ".mp3")
+            clip_image = extra_reel_frame(image) if audience == "extra_reel" else image
+            clip = video.make_video(clip_image, bytes(sound["data"]), os.path.splitext(sound["name"])[1].lower() or ".mp3")
         except Exception as e:
             app.logger.exception("Could not make the video")
             clip_error = str(e)[:300]
@@ -1533,12 +1646,17 @@ def post_to_social(con, post_id):
     if is_job and not seen:
         return ("Published on the website. No enabled LinkedIn page is marked 'jobs only' in Admin > Settings, "
                 "so this job was not sent to social media.")
-    if not jobs and not seen:
+    if extra and not jobs and not vjobs:
+        return ("Published on the website and already sent to the extra "
+                + ("Reel" if audience == "extra_reel" else "image") + " accounts; nothing was sent again.")
+    if not jobs and not vjobs and not seen:
         return "Published on the website. No social account is enabled, so nothing went to social media."
     bad = [r for r in results.values() if r[0] != "sent"]
     vbad = [r for r in vresults.values() if r[0] != "sent"]
+    extra_label = "extra Reel accounts only" if audience == "extra_reel" else "extra image accounts only"
     msg = ("Published on the website, but some social posts did not finish: " + " | ".join(r[1] for r in bad)) if bad \
         else ("Published on the website and sent to your jobs LinkedIn page only." if is_job
+              else f"Published on the website and sent to your {extra_label}." if extra
               else "Published on the website and sent to your social accounts.")
     if vbad:
         msg += " The video did not finish: " + " | ".join(r[1] for r in vbad)
@@ -1549,7 +1667,7 @@ def post_to_social(con, post_id):
         msg += " The story did not finish: " + " | ".join(r[1] for r in sbad)
     elif sresults:
         msg += " The Instagram/Facebook story was sent too."
-    if is_job:
+    if is_job or extra:
         return msg + vnote
     if not tiktok and any(a["platform"] == "tiktok" and a["id"] not in set(json.loads(k["disabled"]))
                           for k in keys for a in json.loads(k["accounts"])):
