@@ -622,13 +622,24 @@ def sitemap_xml():
     newest = {r["category"]: (r["d"] or "")[:10] for r in db().execute(
         "SELECT category, MAX(COALESCE(NULLIF(updated_at,''), published_at)) AS d FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
         "GROUP BY category").fetchall()}
-    live_countries = {post_country(r) for r in db().execute(
-        "SELECT title, design, country FROM posts WHERE status='published' AND category<>'jobs'"
-        " AND slug NOT LIKE 'sample-%'").fetchall()}
-    urls = [(base + "/", max(newest.values(), default="") or None),
-            (base + "/scholarships", max(newest.values(), default="") or None),
-            (base + "/deadline-soon", max(newest.values(), default="") or None)] \
-        + [(f"{base}/scholarships/{slug}", max(newest.values(), default="") or None) for slug in COUNTRIES if slug in live_countries] \
+    # Honest per-page lastmod: a country page only claims freshness when a
+    # post for that country actually changed, and scholarship index pages
+    # ignore job posts (they never appear there). Uniform "today" lastmod
+    # on every country page teaches Google to ignore the signal entirely.
+    country_newest = {}
+    for r in db().execute(
+            "SELECT title, design, country, COALESCE(NULLIF(updated_at,''), published_at) AS d"
+            " FROM posts WHERE status='published' AND category<>'jobs'"
+            " AND slug NOT LIKE 'sample-%'").fetchall():
+        slug = post_country(r)
+        if slug and (r["d"] or "")[:10] > country_newest.get(slug, ""):
+            country_newest[slug] = (r["d"] or "")[:10]
+    scholarship_newest = max((d for cat, d in newest.items() if cat != "jobs"), default="") or None
+    urls = [(base + "/", scholarship_newest),
+            (base + "/scholarships", scholarship_newest),
+            (base + "/deadline-soon", scholarship_newest)] \
+        + [(f"{base}/scholarships/{slug}", country_newest.get(slug) or None)
+           for slug in COUNTRIES if slug in country_newest] \
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
         + [(base + "/guides", "2026-12-26")] + [(f"{base}/guides/{slug}", "2026-12-26") for slug in GUIDES] \
         + [(f"{base}/page/{slug}", "2026-12-24") for slug in PAGES]
