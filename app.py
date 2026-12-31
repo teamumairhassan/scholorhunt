@@ -591,7 +591,7 @@ def www_redirect():
 def robots_header(resp):
     """Keep admin, forms and search results out of Google (no visible change for visitors)."""
     path = request.path
-    if path.startswith(("/admin", "/unsubscribe", "/confirm", "/subscribe", "/api/", "/mcp", "/oauth", "/share", "/account")) \
+    if path.startswith(("/admin", "/unsubscribe", "/confirm", "/subscribe", "/api/", "/mcp", "/oauth", "/share", "/t/", "/account")) \
             or request.args.get("q") or request.args.get("partial") or path.startswith("/post/sample-"):
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
     elif any(request.args.get(k) for k in ("country", "degree", "funding", "deadline", "category", "offset", "sec")):
@@ -891,6 +891,14 @@ def category(slug):
 @app.get("/post/<slug>")
 def article(slug):
     post = db().execute("SELECT * FROM posts WHERE slug=?", (slug,)).fetchone()
+    if not post and len(slug) >= 20:
+        # Old shared/Google URLs sometimes carry a truncated slug. Redirect only
+        # when the prefix identifies exactly one live post; never guess.
+        matches = db().execute(
+            "SELECT slug FROM posts WHERE status='published' AND slug LIKE ? ESCAPE '\\' LIMIT 2",
+            (slug.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",)).fetchall()
+        if len(matches) == 1:
+            return redirect(url_for("article", slug=matches[0]["slug"]), code=301)
     if not post or (post["status"] != "published" and not session.get("admin")):
         abort(404)
     if not session.get("admin") and re.match(r"sample-\d$", post["slug"]) and samples_hidden():
@@ -977,6 +985,15 @@ def post_comment(slug):
         socialcomments.reply_to_website_comment(con, new_id)
     flash("Thank you, your comment is posted.")
     return redirect(back)
+
+
+@app.get("/share/<int:post_id>")
+def share_redirect(post_id):
+    """Utility share-count endpoint: crawlers following an old GET go to the post."""
+    post = db().execute("SELECT slug FROM posts WHERE id=? AND status='published'", (post_id,)).fetchone()
+    if not post:
+        abort(404)
+    return redirect(url_for("article", slug=post["slug"]), code=301)
 
 
 @app.post("/share/<int:post_id>")

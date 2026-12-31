@@ -405,6 +405,11 @@ def init(app_module):
                 pass
         return resp
 
+    @app.get("/t/click", endpoint="track_click_gone")
+    def track_click_gone():
+        """Beacon endpoint is POST-only; tell crawlers the GET URL is gone/noindex."""
+        return "", 410
+
     @app.post("/t/click", endpoint="track_click")
     def track_click():
         """Beacon from the Apply Now / Official Website buttons on an article."""

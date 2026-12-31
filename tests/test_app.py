@@ -670,6 +670,15 @@ sm = pc.get("/sitemap.xml").get_data(as_text=True)
 assert "https://example.test/post/" in sm and "/category/internships" in sm and "sample-" not in sm and "/admin" not in sm
 assert "noindex" in pc.get("/subscribe").headers.get("X-Robots-Tag", "") and "noindex" in pc.get("/?q=abc").headers.get("X-Robots-Tag", "")
 assert "X-Robots-Tag" not in pc.get("/").headers
+# GSC cleanup: utility endpoints must not surface as Other 4xx; truncated old
+# post slugs redirect only to an unambiguous live post.
+share_id = one("SELECT id FROM posts WHERE slug=?", slug)["id"]
+share_get = pc.get(f"/share/{share_id}")
+assert share_get.status_code == 301 and share_get.headers["Location"].endswith(f"/post/{slug}")
+assert "noindex" in share_get.headers.get("X-Robots-Tag", "")
+click_get = pc.get("/t/click")
+assert click_get.status_code == 410 and "noindex" in click_get.headers.get("X-Robots-Tag", "")
+assert pc.get(f"/post/{slug[:-4]}").status_code == 301
 
 # smaller image copies for phones, image sizes and link names (no visible change)
 thumb = one("SELECT thumb FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' LIMIT 1")["thumb"]
