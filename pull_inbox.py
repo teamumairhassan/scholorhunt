@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """ScholarHunt signed pull-inbox worker.
 
-Run from cPanel cron. The server makes only outbound HTTPS calls to GitHub,
+Run from cPanel cron. The server makes only outbound calls to GitHub (HTTPS
+API with a token, or git over SSH with a deploy key when
+SCHOLARHUNT_INBOX_GIT_SSH_KEY is set, so provisioning needs no secret paste),
 verifies RS256-signed envelopes from the private scholarhunt-inbox repo, then
 calls the existing local connector create_post/update_post functions. No
 inbound automation request to /mcp is needed for routine publishing.
@@ -13,6 +15,8 @@ import base64
 import fcntl
 import json
 import os
+import shlex
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -132,6 +136,132 @@ class GitHubInbox:
         if sha:
             body["sha"] = sha
         self._request("PUT", self._contents_path(path), body=body)
+
+
+class GitSshInbox:
+    """Private-repo client using git over SSH with a deploy key.
+
+    Same interface as GitHubInbox: list_envelopes() -> [(name, raw_bytes)],
+    write_status(status). The private key stays in a file on the server; only
+    its path is configured, so provisioning never pastes a secret. The key
+    contents are never read or logged here.
+    """
+
+    def __init__(self, owner, repo, branch="main", ssh_key=None, git_dir=None,
+                 git_url=None):
+        self.owner = owner
+        self.repo = repo
+        self.branch = branch
+        self.ssh_key = os.path.expanduser(ssh_key) if ssh_key else None
+        self.git_url = git_url or f"git@github.com:{owner}/{repo}.git"
+        self.git_dir = os.path.expanduser(
+            git_dir or os.path.join(os.path.expanduser("~"), ".scholarhunt-inbox-git"))
+
+    def _env(self):
+        env = dict(os.environ)
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        if self.ssh_key:
+            env["GIT_SSH_COMMAND"] = (
+                "ssh -i " + shlex.quote(self.ssh_key)
+                + " -o IdentitiesOnly=yes"
+                + " -o StrictHostKeyChecking=accept-new"
+                + " -o BatchMode=yes")
+        return env
+
+    def _git(self, args, check=True, cwd=None):
+        proc = subprocess.run(
+            ["git"] + args, cwd=cwd or self.git_dir, env=self._env(),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        if check and proc.returncode != 0:
+            detail = proc.stderr.decode("utf-8", "replace").strip()[-500:]
+            raise RuntimeError(f"git {' '.join(args[:2])} failed: {detail}")
+        return proc
+
+    def _ref_exists(self, ref):
+        return self._git(["rev-parse", "--verify", "-q", ref],
+                         check=False).returncode == 0
+
+    def _sync(self):
+        """Clone if needed, then fast-forward/rebase onto the remote branch.
+
+        Handles a brand-new empty repo (no commits, no main branch yet) by
+        pointing HEAD at the unborn target branch; the first write_status()
+        then creates the initial commit and pushes it.
+        """
+        if not os.path.isdir(os.path.join(self.git_dir, ".git")):
+            if os.path.isdir(self.git_dir) and os.listdir(self.git_dir):
+                raise RuntimeError(
+                    f"{self.git_dir} exists and is not a git checkout; "
+                    "set SCHOLARHUNT_INBOX_GIT_DIR to an empty/new path")
+            parent = os.path.dirname(os.path.abspath(self.git_dir))
+            os.makedirs(parent, exist_ok=True)
+            self._git(["clone", self.git_url, self.git_dir], cwd=parent)
+        else:
+            remotes = self._git(["remote"]).stdout.decode().split()
+            if "origin" in remotes:
+                self._git(["remote", "set-url", "origin", self.git_url])
+            else:
+                self._git(["remote", "add", "origin", self.git_url])
+            self._git(["fetch", "origin"])
+
+        self._git(["config", "user.name", "ScholarHunt Pull Inbox"])
+        self._git(["config", "user.email", "scholarhunt-pull@localhost"])
+
+        remote_ref = f"refs/remotes/origin/{self.branch}"
+        local_ref = f"refs/heads/{self.branch}"
+        if self._ref_exists(remote_ref):
+            if self._ref_exists(local_ref):
+                self._git(["checkout", self.branch])
+                self._git(["pull", "--rebase", "origin", self.branch])
+            else:
+                self._git(["checkout", "-b", self.branch, f"origin/{self.branch}"])
+        elif self._ref_exists(local_ref):
+            # Local commits not yet pushed (e.g. an earlier push failed).
+            self._git(["checkout", self.branch])
+        elif self._ref_exists("HEAD"):
+            self._git(["checkout", "-B", self.branch, "HEAD"])
+        else:
+            # Empty repo: no commits anywhere. Aim HEAD at the target branch.
+            self._git(["symbolic-ref", "HEAD", local_ref])
+
+    def list_envelopes(self, directory="inbox", limit=20):
+        self._sync()
+        folder = os.path.join(self.git_dir, directory)
+        if not os.path.isdir(folder):
+            return []
+        names = sorted(n for n in os.listdir(folder)
+                       if n.endswith(".json")
+                       and os.path.isfile(os.path.join(folder, n)))
+        out = []
+        for name in names[:limit]:
+            path = os.path.join(folder, name)
+            if os.path.getsize(path) > 1_000_000:
+                raise ValidationError(f"{name} is larger than 1 MB")
+            with open(path, "rb") as fh:
+                out.append((name, fh.read()))
+        return out
+
+    def write_status(self, status, path="status/latest.json"):
+        content = json.dumps(status, ensure_ascii=False, indent=2,
+                             sort_keys=True).encode("utf-8")
+        self._sync()
+        target = os.path.join(self.git_dir, path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as fh:
+            fh.write(content)
+        self._git(["add", "--", path])
+        staged = self._git(["diff", "--cached", "--quiet", "--", path],
+                           check=False).returncode != 0
+        if staged:
+            self._git(["commit", "-m", "Update ScholarHunt pull-inbox status",
+                       "--", path])
+        elif not self._ref_exists("HEAD"):
+            return  # nothing to commit and no history yet; cannot push
+        push = self._git(["push", "origin", self.branch], check=False)
+        if push.returncode != 0:
+            # Someone pushed meanwhile: rebase once and retry.
+            self._git(["pull", "--rebase", "origin", self.branch])
+            self._git(["push", "origin", self.branch])
 
 
 def _now_iso():
@@ -285,10 +415,14 @@ def main(argv=None):
     owner = args.github_owner or os.environ.get("SCHOLARHUNT_INBOX_GITHUB_OWNER", "").strip()
     repo = args.github_repo or os.environ.get("SCHOLARHUNT_INBOX_GITHUB_REPO", "").strip()
     token = os.environ.get("SCHOLARHUNT_INBOX_GITHUB_TOKEN", "").strip()
+    ssh_key = os.environ.get("SCHOLARHUNT_INBOX_GIT_SSH_KEY", "").strip()
+    git_dir = os.environ.get("SCHOLARHUNT_INBOX_GIT_DIR", "").strip()
+    git_url = os.environ.get("SCHOLARHUNT_INBOX_GIT_URL", "").strip()
     if not owner or not repo:
         parser.error("GitHub owner/repo missing (args or SCHOLARHUNT_INBOX_GITHUB_OWNER/REPO)")
-    if not token:
-        parser.error("SCHOLARHUNT_INBOX_GITHUB_TOKEN is missing")
+    if not token and not ssh_key and not git_url:
+        parser.error("Set SCHOLARHUNT_INBOX_GITHUB_TOKEN (API transport) or "
+                     "SCHOLARHUNT_INBOX_GIT_SSH_KEY (git-over-SSH deploy key)")
 
     lock_path = os.environ.get(
         "SCHOLARHUNT_PULL_LOCK",
@@ -300,7 +434,14 @@ def main(argv=None):
         print(json.dumps({"status": "already_running"}))
         return 0
 
-    github = GitHubInbox(owner, repo, token, branch=args.github_branch)
+    if ssh_key or git_url:
+        # Deploy-key transport wins when configured; token may be absent.
+        github = GitSshInbox(owner, repo, branch=args.github_branch,
+                             ssh_key=ssh_key or None,
+                             git_dir=git_dir or None,
+                             git_url=git_url or None)
+    else:
+        github = GitHubInbox(owner, repo, token, branch=args.github_branch)
     items = github.list_envelopes(limit=args.limit)
 
     if args.verify_only:

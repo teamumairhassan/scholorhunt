@@ -22,7 +22,7 @@ from pull_core import (  # noqa: E402
     verify_envelope,
     verify_status,
 )
-from pull_inbox import AppEventStore, GitHubInbox  # noqa: E402
+from pull_inbox import AppEventStore, GitHubInbox, GitSshInbox  # noqa: E402
 
 
 
@@ -135,6 +135,77 @@ class PullInboxTests(unittest.TestCase):
         self.assertEqual(github.list_envelopes(), [])
         github.write_status({"generated_at": "2026-12-31T00:00:00Z"})
         self.assertTrue(any(c[0] == "PUT" for c in calls))
+
+    # --- git-over-SSH transport, exercised against a local bare remote ---
+    def _git(self, *args, cwd=None):
+        env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1",
+                   GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@localhost",
+                   GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@localhost")
+        return subprocess.run(["git"] + list(args), cwd=cwd, env=env,
+                              check=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE)
+
+    def _bare_remote(self, seed_envelopes=()):
+        bare = os.path.join(self.tmp.name, "remote.git")
+        self._git("init", "--bare", "-b", "main", bare)
+        if seed_envelopes:
+            seed = os.path.join(self.tmp.name, "seed")
+            self._git("clone", bare, seed)
+            os.makedirs(os.path.join(seed, "inbox"))
+            for name, body in seed_envelopes:
+                with open(os.path.join(seed, "inbox", name), "wb") as fh:
+                    fh.write(body)
+            self._git("add", "-A", cwd=seed)
+            self._git("commit", "-m", "seed", cwd=seed)
+            self._git("push", "origin", "HEAD:main", cwd=seed)
+        return bare
+
+    def _ssh_inbox(self, bare, cache="cache"):
+        # Dummy key path: local-path remote never invokes ssh, but the
+        # transport must still build its GIT_SSH_COMMAND from it.
+        key = os.path.join(self.tmp.name, "deploy_key")
+        with open(key, "w", encoding="utf-8") as fh:
+            fh.write("not-a-real-key\n")
+        return GitSshInbox("teamumairhassan", "scholarhunt-inbox",
+                           ssh_key=key,
+                           git_dir=os.path.join(self.tmp.name, cache),
+                           git_url=bare)
+
+    def _remote_file(self, bare, spec):
+        return self._git("--git-dir", bare, "show", spec).stdout
+
+    def test_git_ssh_list_and_status_write(self):
+        bare = self._bare_remote([("b.json", b'{"n":2}'), ("a.json", b'{"n":1}'),
+                                  ("ignore.txt", b"x")])
+        inbox = self._ssh_inbox(bare)
+        self.assertIn("IdentitiesOnly=yes", inbox._env()["GIT_SSH_COMMAND"])
+        self.assertIn("StrictHostKeyChecking=accept-new",
+                      inbox._env()["GIT_SSH_COMMAND"])
+        self.assertEqual(inbox.list_envelopes(),
+                         [("a.json", b'{"n":1}'), ("b.json", b'{"n":2}')])
+        inbox.write_status({"generated_at": "2026-12-31T00:00:00Z", "posts": []})
+        shown = json.loads(self._remote_file(bare, "main:status/latest.json"))
+        self.assertEqual(shown["generated_at"], "2026-12-31T00:00:00Z")
+        # Unchanged status: no new commit.
+        head = self._git("--git-dir", bare, "rev-parse", "main").stdout
+        inbox.write_status({"generated_at": "2026-12-31T00:00:00Z", "posts": []})
+        self.assertEqual(self._git("--git-dir", bare, "rev-parse", "main").stdout,
+                         head)
+        # A fresh cache clone sees the envelopes and can update status.
+        inbox2 = self._ssh_inbox(bare, cache="cache2")
+        self.assertEqual(len(inbox2.list_envelopes()), 2)
+        inbox2.write_status({"generated_at": "2027-01-01T00:00:00Z", "posts": []})
+        shown = json.loads(self._remote_file(bare, "main:status/latest.json"))
+        self.assertEqual(shown["generated_at"], "2027-01-01T00:00:00Z")
+
+    def test_git_ssh_empty_repo_init(self):
+        bare = self._bare_remote()
+        inbox = self._ssh_inbox(bare)
+        self.assertEqual(inbox.list_envelopes(), [])
+        inbox.write_status({"generated_at": "2026-12-31T00:00:00Z"})
+        shown = json.loads(self._remote_file(bare, "main:status/latest.json"))
+        self.assertEqual(shown["generated_at"], "2026-12-31T00:00:00Z")
+        self.assertEqual(inbox.list_envelopes(), [])
 
     def test_app_event_store_claim_replay(self):
         db_path = os.path.join(self.tmp.name, "app.db")
