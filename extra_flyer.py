@@ -428,28 +428,30 @@ def _bullet(draw, x, y, max_w, text, scale, bold_prefix=None,
     return y + lh * len(lines)
 
 
-def _render(data, flag_image, scale):
+def _render(data, flag_image, scale, gap=0):
     im = Image.new("RGB", (W, H), "white")
     _watermark(im)
     # Bigger header logo (tagline cropped) + flag pair close to the centre
     logo = _cropped_logo(drop_tagline=True)
     logo.thumbnail((340, 174))
     flag = _flag(data["flag"], flag_image, 210, 137)
-    gap = 190
-    gx = (W - (logo.width + gap + flag.width)) // 2
-    im.paste(logo, (gx, 8))
-    im.paste(flag, (gx + logo.width + gap, 36), flag)
+    pair_gap = 190
+    gx = (W - (logo.width + pair_gap + flag.width)) // 2
+    header_y = 42  # safe top margin: logo/flag never touch or crop at the edge
+    im.paste(logo, (gx, header_y))
+    im.paste(flag, (gx + logo.width + pair_gap,
+                    header_y + max(0, (logo.height - flag.height) // 2)), flag)
     d = ImageDraw.Draw(im)
     lh = 36 * scale
-    y = 230  # breathing space below the header before the headline
+    y = header_y + logo.height + 34  # breathing space below the header
     for ln in _wrap(d, data["title"], _font("head", 50 * scale), W - 2 * M):
         d.text((W // 2, y), ln, font=_font("head", 50 * scale), fill=INK, anchor="ma")
         y += 62 * scale
-    y += 8 * scale
+    y += 8 * scale + gap * 0.5
     for ln in _wrap(d, data["intro"], _font("body", 27 * scale), W - 2 * M):
         d.text((M, y), ln, font=_font("body", 27 * scale), fill=GREY)
         y += lh
-    y += 16 * scale
+    y += 16 * scale + gap
     y = _heading(d, "Key Details:", M, y, scale)
     # Plain QR code right, no border/card (v10)
     rows = designer.qr_modules(data["qr_url"])
@@ -477,21 +479,23 @@ def _render(data, flag_image, scale):
         y = _bullet(d, M + 36, y, W - 2 * M - 36, fee, scale,
                     "Application Fee:") + 5 * scale
     if data["benefits"]:
-        y += 14 * scale
+        y += 14 * scale + gap
         y = _heading(d, "Benefits:", M, y, scale)
         for it in data["benefits"]:
             y = _bullet(d, M + 36, y, W - 2 * M - 36, it, scale) + 5 * scale
     fields_top = y
     if data["fields"]:
-        y += 14 * scale
+        y += 14 * scale + gap
         fields_top = y
         y = _heading(d, "Fields:", M, y, scale)
         for f in data["fields"]:
             y = _bullet(d, M + 36, y, 660, f, scale) + 3 * scale
     # Famous building of the host country, bottom-right
     layer = LANDMARKS.get(data["flag"], _generic_landmark)()
-    im.paste(layer, (W - 250 - layer.width // 2,
-                     int(fields_top) + 205 - layer.height // 2), layer)
+    # Anchor the landmark to the bottom margin so short cards do not leave a
+    # large blank strip; fields text is width-limited to stay clear of it.
+    ink = layer.getchannel("A").getbbox() or (0, 0, layer.width, layer.height)
+    im.paste(layer, (W - M - ink[2], H - 40 - ink[3]), layer)
     return im, y
 
 
@@ -501,13 +505,52 @@ def extra_accounts_flyer(spec, flag_image=None):
     data = _normalise(spec)
     if not data["title"]:
         raise designer.DesignError("The extra-accounts flyer needs a title.")
-    for scale in (1.0, 0.92, 0.85, 0.78):
+    # Pick the largest type scale that fits, then distribute any remaining
+    # slack as section spacing. Short cards therefore fill the canvas instead
+    # of ending high with a blank bottom; long cards scale down smoothly.
+    target = H - 52
+    chosen = None
+    for scale in (1.16, 1.12, 1.08, 1.04, 1.0, 0.96, 0.92, 0.88, 0.84,
+                  0.80, 0.76, 0.72, 0.68):
         im, bottom = _render(data, flag_image, scale)
-        if bottom <= H - 24:
-            return im
+        chosen = (im, bottom, scale)
+        if bottom <= H - 40:
+            break
+    im, bottom, scale = chosen
+    # Estimate text slack by rendering with spacing and keeping the largest
+    # gap whose text still fits above the bottom margin.
+    for gap in (44, 36, 28, 20, 12, 0):
+        trial, trial_bottom = _render(data, flag_image, scale, gap=gap)
+        if trial_bottom <= H - 40:
+            return trial
     return im
 
 
 def extra_accounts_flyer_jpeg(spec, flag_image=None, quality=92):
     """JPEG bytes of extra_accounts_flyer(), ready to post/store."""
     return designer.to_jpeg(extra_accounts_flyer(spec, flag_image), quality)
+
+
+def extra_reel_frame(flyer):
+    """1080x1920 Reel frame: whole v10 flyer centred between balanced navy
+    header/footer bands, so there are no awkward blank white strips and the
+    logo/text are never cropped."""
+    if isinstance(flyer, (bytes, bytearray)):
+        flyer = Image.open(io.BytesIO(flyer))
+    flyer = flyer.convert("RGB")
+    frame = Image.new("RGB", (1080, 1920), NAVY)
+    fitted = flyer.resize((1080, round(1080 * flyer.height / flyer.width)),
+                           Image.LANCZOS)
+    top = (1920 - fitted.height) // 2
+    frame.paste(fitted, (0, top))
+    d = ImageDraw.Draw(frame)
+    d.text((540, top // 2), "SCHOLARSHIP OPPORTUNITY", font=_font("head", 54),
+           fill=(245, 166, 35), anchor="mm")
+    footer_y = top + fitted.height + (1920 - top - fitted.height) // 2
+    d.text((540, footer_y), "scholarhunt.site  •  Link in bio",
+           font=_font("head", 46), fill="white", anchor="mm")
+    return frame
+
+
+def extra_reel_frame_jpeg(flyer_jpeg, quality=92):
+    return designer.to_jpeg(extra_reel_frame(flyer_jpeg), quality)

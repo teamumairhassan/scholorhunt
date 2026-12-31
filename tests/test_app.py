@@ -291,6 +291,18 @@ assert pv["thumb"].startswith("<svg") and "#FF0000" in pv["thumb"] and pv["socia
 extra = c.post("/admin/designer/extra-preview", json=spec_body, headers=H2)
 assert extra.status_code == 200 and extra.mimetype == "image/png"
 assert Image.open(io.BytesIO(extra.data)).size == (1240, 1620)
+import extra_flyer as EF
+_short = EF.extra_accounts_flyer(FULL)
+_long = EF.extra_accounts_flyer({**FULL, "title": "A Very Long Scholarship Title " * 3,
+    "intro": "Detailed introduction. " * 12,
+    "key_details": [{"label": f"Detail {i}:", "value": "A long value that wraps across the flyer width " * 2} for i in range(8)],
+    "benefits": ["A detailed benefit that wraps across the flyer width " * 2] * 6,
+    "fields": ["A long field of study name " * 2] * 8})
+assert _short.size == _long.size == (1240, 1620)
+assert EF.extra_reel_frame(_short).size == (1080, 1920)
+# logo has a safe top margin and content/landmark reaches near the bottom
+assert _short.convert("L").point(lambda p: 255 if p < 245 else 0).getbbox()[1] >= 36
+assert _short.convert("L").point(lambda p: 255 if p < 245 else 0).getbbox()[3] >= 1540
 dl = c.post("/admin/designer/render", json={**spec_body, "layout": "social", "scale": 2}, headers=H2)
 assert dl.status_code == 200 and Image.open(io.BytesIO(dl.data)).size == (2160, 2700)
 tpl = c.post("/admin/designer/template", json={"layout": "thumb", "name": "Red titles", "theme": {"title": "#ff0000"}}, headers=H2).get_json()

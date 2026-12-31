@@ -1481,15 +1481,11 @@ def extra_flyer_image(con, post, public_url):
 
 
 def extra_reel_frame(flyer_jpeg):
-    """The v10 flyer centred whole on a 1080x1920 white Reel canvas."""
+    """Whole v10 flyer between balanced navy bands on a 1080x1920 Reel canvas."""
+    import extra_flyer
     with Image.open(io.BytesIO(flyer_jpeg)) as opened:
         flyer = ImageOps.exif_transpose(opened).convert("RGB")
-    frame = Image.new("RGB", (1080, 1920), "white")
-    fitted = ImageOps.contain(flyer, (1080, 1920), Image.LANCZOS)
-    frame.paste(fitted, ((1080 - fitted.width) // 2, (1920 - fitted.height) // 2))
-    out = io.BytesIO()
-    frame.save(out, "JPEG", quality=92, optimize=True)
-    return out.getvalue()
+    return extra_flyer.extra_reel_frame_jpeg(flyer)
 
 
 def post_to_social(con, post_id):
