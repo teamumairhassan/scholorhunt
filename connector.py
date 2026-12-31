@@ -745,6 +745,7 @@ def t_update(a):
             sets["thumb"], sets["social_image"], sets["design"] = thumb, social_image, design
     if not sets:
         raise ToolError("Nothing to change. Send at least one field to update.")
+    sets["updated_at"] = A.now_utc().isoformat()
     con.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), r["id"]))
     A.drop_media(con, (r["thumb"], r["social_image"], *D.design_image_names(r["design"])),
                  keep=(sets.get("thumb", r["thumb"]), sets.get("social_image", r["social_image"]),

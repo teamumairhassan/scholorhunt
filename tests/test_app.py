@@ -662,6 +662,7 @@ assert '"@type": "WebSite"' in home and '"SearchAction"' in home and "<title>Ful
 assert "https://" in _re.search(r'"sameAs": \[(.*?)\]', home).group(1)  # real social links go in schema
 art = pc.get(f"/post/{slug}").get_data(as_text=True)
 assert 'property="og:type" content="article"' in art and '"@type": "Article"' in art and 'og:description' in art
+assert '"dateModified":' in art  # content updates signal freshness to Google
 assert art.count('property="og:title"') == 1 and art.count('property="og:image"') == 1
 rb = pc.get("/robots.txt")
 assert rb.mimetype == "text/plain" and "Sitemap: https://example.test/sitemap.xml" in rb.get_data(as_text=True)

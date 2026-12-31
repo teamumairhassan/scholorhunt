@@ -266,7 +266,8 @@ CREATE TABLE IF NOT EXISTS posts(
   published_at TEXT, share_count INTEGER NOT NULL DEFAULT 0, position INTEGER,
   official_url TEXT NOT NULL DEFAULT '', apply_url TEXT NOT NULL DEFAULT '', emailed_at TEXT, design TEXT NOT NULL DEFAULT '',
   deadline_date TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '',
-  degree_level TEXT NOT NULL DEFAULT '', funding_type TEXT NOT NULL DEFAULT '', audience TEXT NOT NULL DEFAULT '');
+  degree_level TEXT NOT NULL DEFAULT '', funding_type TEXT NOT NULL DEFAULT '', audience TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS api_keys(
   id {PK}, label TEXT NOT NULL, api_key TEXT NOT NULL UNIQUE,
   accounts TEXT NOT NULL DEFAULT '[]', disabled TEXT NOT NULL DEFAULT '[]');
@@ -418,13 +419,15 @@ def migrate(con):
         con.rollback()
         con.execute("ALTER TABLE posts ADD COLUMN design TEXT NOT NULL DEFAULT ''")
         con.commit()
-    for col in ("deadline_date", "country", "degree_level", "funding_type", "audience"):  # structured fields / social audience
+    for col in ("deadline_date", "country", "degree_level", "funding_type", "audience", "updated_at"):  # structured fields / social audience
         try:
             con.execute(f"SELECT {col} FROM posts LIMIT 1")
         except Exception:
             con.rollback()
             con.execute(f"ALTER TABLE posts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             con.commit()
+    con.execute("UPDATE posts SET updated_at=COALESCE(NULLIF(published_at,''), created_at) WHERE updated_at=''")
+    con.commit()
     # backfill structured fields from the design card / title where they are still empty
     for r in con.execute("SELECT id, title, category, design, social_html, deadline_date, country, degree_level, funding_type "
                          "FROM posts WHERE deadline_date='' OR country='' OR degree_level='' OR funding_type=''").fetchall():
@@ -604,7 +607,7 @@ def robots_txt():
 def sitemap_xml():
     base = site_url()
     newest = {r["category"]: (r["d"] or "")[:10] for r in db().execute(
-        "SELECT category, MAX(published_at) AS d FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
+        "SELECT category, MAX(COALESCE(NULLIF(updated_at,''), published_at)) AS d FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
         "GROUP BY category").fetchall()}
     live_countries = {post_country(r) for r in db().execute(
         "SELECT title, design, country FROM posts WHERE status='published' AND category<>'jobs'"
@@ -616,9 +619,9 @@ def sitemap_xml():
         + [(f"{base}/category/{slug}", newest.get(slug) or None) for slug in CATEGORIES] \
         + [(base + "/guides", "2026-12-26")] + [(f"{base}/guides/{slug}", "2026-12-26") for slug in GUIDES] \
         + [(f"{base}/page/{slug}", "2026-12-24") for slug in PAGES]
-    for r in db().execute("SELECT slug, published_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
+    for r in db().execute("SELECT slug, COALESCE(NULLIF(updated_at,''), published_at) AS modified_at FROM posts WHERE status='published' AND slug NOT LIKE 'sample-%' "
                           "ORDER BY published_at DESC LIMIT 5000").fetchall():
-        urls.append((f"{base}/post/{r['slug']}", (r["published_at"] or "")[:10] or None))
+        urls.append((f"{base}/post/{r['slug']}", (r["modified_at"] or "")[:10] or None))
     rows = "".join(f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>" for u, d in urls)
     xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>'
     return Response(xml, mimetype="application/xml")
@@ -880,13 +883,25 @@ def article(slug):
     if not session.get("admin") and re.match(r"sample-\d$", post["slug"]) and samples_hidden():
         abort(404)
     recent, _ = published(limit=8)
-    related = db().execute("SELECT * FROM posts WHERE status='published' AND id<>? AND category=?" + hide_sql() +
-                           " ORDER BY published_at DESC, id DESC LIMIT 3", (post["id"], post["category"])).fetchall()
-    if len(related) < 3 and post["category"] != "jobs":  # fill up with the latest posts from other categories (never jobs)
-        have = [post["id"]] + [r["id"] for r in related]
-        more = db().execute(f"SELECT * FROM posts WHERE status='published' AND category<>'jobs'{hide_sql()} AND id NOT IN ({','.join('?' * len(have))}) "
-                            "ORDER BY published_at DESC, id DESC LIMIT ?", (*have, 3 - len(related))).fetchall()
-        related = list(related) + list(more)
+    # Distribute internal links beyond only the newest posts: same country/category first,
+    # open deadlines before passed ones, then a deterministic rotation by post id so older
+    # priority pages also receive links from across the site.
+    candidates = db().execute(
+        "SELECT * FROM posts WHERE status='published' AND id<>?" + hide_sql() +
+        (" AND category='jobs'" if post["category"] == "jobs" else " AND category<>'jobs'"),
+        (post["id"],)).fetchall()
+    today = datetime.now(BERLIN).date().isoformat()
+    def related_key(r):
+        deadline = r["deadline_date"] or ""
+        return (
+            0 if post["country"] and r["country"] == post["country"] else 1,
+            0 if r["category"] == post["category"] else 1,
+            0 if deadline >= today else (1 if not deadline else 2),
+            deadline if deadline >= today else "9999-12-31",
+            (r["id"] * 37 + post["id"] * 17) % 101,
+            -(r["id"]),
+        )
+    related = sorted(candidates, key=related_key)[:3]
     comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
     base = site_url()
     image = f"{base}/media/{post['thumb']}"
@@ -909,6 +924,7 @@ def article(slug):
     data = jsonld([{"@context": "https://schema.org", "@type": "Article", "headline": post["title"][:110],
                    "description": desc, "image": [image], "mainEntityOfPage": f"{base}/post/{post['slug']}",
                    "datePublished": post["published_at"] or post["created_at"],
+                   "dateModified": (post["updated_at"] if "updated_at" in post.keys() and post["updated_at"] else post["published_at"] or post["created_at"]),
                    "author": {"@type": "Person", "name": "Engr. Umair Hassan", "url": base + "/page/about-us"},
                    "publisher": {"@type": "Organization", "name": "ScholarHunt",
                                  "logo": {"@type": "ImageObject", "url": base + url_for("static", filename="logo-full.png")}}},
@@ -2154,7 +2170,8 @@ def insert_post(con, data, status="queued"):
     while con.execute("SELECT 1 FROM posts WHERE slug=?", (slug,)).fetchone():
         slug = f"{base}-{secrets.token_hex(2)}"
     position = con.execute("SELECT COALESCE(MAX(position),0)+1 AS n FROM posts").fetchone()["n"]
-    data = {**data, "slug": slug, "status": status, "created_at": now_utc().isoformat(), "position": position}
+    stamp = now_utc().isoformat()
+    data = {**data, "slug": slug, "status": status, "created_at": stamp, "updated_at": stamp, "position": position}
     data.setdefault("share_count", 0)
     data["country"] = country_slug(data.get("country")) or derive_country(data["title"], data.get("design", ""))
     data["deadline_date"] = parse_deadline(data.get("deadline_date")) or derive_deadline(
@@ -2209,6 +2226,7 @@ def editor(post_id=None):
             con.rollback()
             return jsonify(error=str(e)), 400
         if existing:
+            data["updated_at"] = now_utc().isoformat()
             con.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in data)} WHERE id=?", (*data.values(), post_id))
             drop_media(con, (existing["thumb"], existing["social_image"], *designer.design_image_names(existing["design"])),
                        keep=(data["thumb"], data["social_image"], *designer.design_image_names(data.get("design", existing["design"]))))
