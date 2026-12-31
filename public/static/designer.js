@@ -2,7 +2,7 @@
 (function () {
   var D = JSON.parse(document.getElementById('dzdata').textContent);
   var csrf = document.getElementById('csrf').value;
-  var S = {spec: D.spec, themes: D.themes, tpl: D.tpl, templates: D.templates, defaults: D.defaults, layout: 'thumb', svg: {}};
+  var S = {spec: D.spec, themes: D.themes, tpl: D.tpl, templates: D.templates, defaults: D.defaults, layout: 'thumb', svg: {}, extraBlob: null, extraUrl: ''};
   var $ = function (id) { return document.getElementById(id); };
   var LAYOUTS = ['thumb', 'social'];
 
@@ -140,7 +140,18 @@
     ['facts', 'key_details'].forEach(function (k) { spec[k] = (spec[k] || []).filter(function (r) { return r.label || r.value; }); });
     return {spec: spec, themes: S.themes};
   }
-  function show() { $('stage').innerHTML = S.svg[S.layout] || ''; $('stage').dataset.layout = S.layout; drag(); }
+  function show() {
+    var stage = $('stage');
+    stage.dataset.layout = S.layout;
+    if (S.layout === 'extra') {
+      $('previewHint').innerHTML = '<b>Extra Accounts Design:</b> the approved v10 flyer for the extra Facebook and Instagram accounts. It uses the words on the left and does not change the website thumbnail or main social design.';
+      stage.innerHTML = S.extraUrl ? '<img class="dz-extra" alt="Extra Accounts Design preview">' : '<p class="hint">Loading preview…</p>';
+      if (S.extraUrl) stage.querySelector('img').src = S.extraUrl;
+      return;
+    }
+    $('previewHint').innerHTML = '<b>Drag and drop:</b> click and drag any part of the preview (logo, flag, title, rows, deadline, headings) to move it. The move is saved with the look, so a saved template keeps your positions.';
+    stage.innerHTML = S.svg[S.layout] || ''; drag();
+  }
   // drag any part of the preview (logo, title, rows, flag ...) to move it; the move is kept in the look
   function drag() {
     var svg = $('stage').querySelector('svg'); if (!svg) return;
@@ -169,6 +180,18 @@
   });
   function refresh() {
     var mine = ++ticket;
+    if (S.layout === 'extra') {
+      var body = payload(); if (D.post) body.post = D.post.id;
+      api('/admin/designer/extra-preview', body).then(function (r) {
+        if (!r.ok) return json(r).then(function (e) { if (mine === ticket) say(e.error || 'Could not make the Extra Accounts Design preview.', true); });
+        return r.blob().then(function (blob) {
+          if (mine !== ticket) return;
+          if (S.extraUrl) URL.revokeObjectURL(S.extraUrl);
+          S.extraBlob = blob; S.extraUrl = URL.createObjectURL(blob); say(''); show();
+        });
+      });
+      return;
+    }
     api('/admin/designer/preview', payload()).then(json).then(function (r) {
       if (mine !== ticket) return; if (r.error) return say(r.error, true);
       S.svg = r; show();
@@ -177,12 +200,18 @@
   function changed() { clearTimeout(timer); timer = setTimeout(refresh, 220); }
   document.querySelectorAll('[data-tab]').forEach(function (b) {
     b.addEventListener('click', function () {
-      S.layout = b.dataset.tab; document.querySelectorAll('[data-tab]').forEach(function (x) { x.classList.toggle('on', x === b); }); show();
+      S.layout = b.dataset.tab; document.querySelectorAll('[data-tab]').forEach(function (x) { x.classList.toggle('on', x === b); }); show(); if (S.layout === 'extra') refresh();
     });
   });
 
   // ---- download / save to post
   $('dlBtn').addEventListener('click', function () {
+    if (S.layout === 'extra') {
+      if (!S.extraBlob) return say('Wait for the Extra Accounts Design preview first.', true);
+      var extraName = ((S.spec.title || 'extra-accounts-design').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'extra-accounts-design') + '-extra.png';
+      var extraLink = document.createElement('a'); extraLink.href = S.extraUrl; extraLink.download = extraName;
+      document.body.appendChild(extraLink); extraLink.click(); extraLink.remove(); say('Downloaded ' + extraName); return;
+    }
     var body = payload(); body.layout = S.layout; body.scale = $('hires').checked ? 2 : 1; say('Making the picture…');
     api('/admin/designer/render', body).then(function (r) {
       if (!r.ok) return json(r).then(function (e) { say(e.error || 'Could not make the picture.', true); });

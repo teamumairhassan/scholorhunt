@@ -281,11 +281,16 @@ tl, err = tool("list_design_templates")
 assert not err and tl["templates"] == []
 
 # admin designer page
-assert c.get("/admin/designer").status_code == 200 and c.get(f"/admin/designer?post={out['id']}").status_code == 200
+designer_page = c.get("/admin/designer")
+assert designer_page.status_code == 200 and b"Extra Accounts Design" in designer_page.data
+assert c.get(f"/admin/designer?post={out['id']}").status_code == 200
 H2 = {"X-CSRF": token()}
 spec_body = {"spec": FULL, "themes": {"thumb": {"title": "#ff0000"}}}
 pv = c.post("/admin/designer/preview", json=spec_body, headers=H2).get_json()
 assert pv["thumb"].startswith("<svg") and "#FF0000" in pv["thumb"] and pv["social"].startswith("<svg")
+extra = c.post("/admin/designer/extra-preview", json=spec_body, headers=H2)
+assert extra.status_code == 200 and extra.mimetype == "image/png"
+assert Image.open(io.BytesIO(extra.data)).size == (1240, 1620)
 dl = c.post("/admin/designer/render", json={**spec_body, "layout": "social", "scale": 2}, headers=H2)
 assert dl.status_code == 200 and Image.open(io.BytesIO(dl.data)).size == (2160, 2700)
 tpl = c.post("/admin/designer/template", json={"layout": "thumb", "name": "Red titles", "theme": {"title": "#ff0000"}}, headers=H2).get_json()

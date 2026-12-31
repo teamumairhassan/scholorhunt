@@ -1298,6 +1298,42 @@ def init(app_module):
         spec["title"] = spec_title
         return jsonify(thumb=svg(THUMB, spec, tt, editable=True), social=svg(SOCIAL, spec, st, editable=True))
 
+    @app.post("/admin/designer/extra-preview", endpoint="designer_extra_preview")
+    @A.admin_required
+    def designer_extra_preview():
+        """Preview the approved v10 flyer used only by the extra Facebook/Instagram accounts."""
+        import extra_flyer
+
+        data = body()
+        raw_spec = data.get("spec") if isinstance(data.get("spec"), dict) else {}
+        spec, _tt, _st = parse(data)
+        if not spec["title"]:
+            return jsonify(error="Write a title first."), 400
+        if not spec["country"]:
+            spec["country"] = _text(raw_spec.get("country_code") or raw_spec.get("flag")
+                                    or raw_spec.get("host_country"), 60)
+        if not spec["country"]:
+            for row in [*spec["facts"], *spec["key_details"]]:
+                if "country" in row["label"].lower() and row["value"]:
+                    spec["country"] = row["value"]
+                    break
+        if data.get("post") and site_base():
+            post = A.db().execute("SELECT slug FROM posts WHERE id=?",
+                                  (int(data.get("post") or 0),)).fetchone()
+            if post:
+                spec["qr_url"] = f"{site_base()}/post/{post['slug']}"
+
+        load = media_loader(A.db())
+        flag_image = load(spec["image"]) if spec["image"].startswith("flag-") else None
+        if not flag_image:
+            code = flag_code(spec["country"])
+            flag_image = load(f"flag-{code}.jpg") if code else None
+        try:
+            img = extra_flyer.extra_accounts_flyer(spec, flag_image=flag_image)
+        except DesignError as e:
+            return jsonify(error=str(e)), 400
+        return Response(to_png(img), mimetype="image/png")
+
     @app.post("/admin/designer/render", endpoint="designer_render")
     @A.admin_required
     def designer_render():
