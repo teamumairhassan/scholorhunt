@@ -103,8 +103,24 @@ def authorized():
 
 
 def base_url():
-    """Public address of the site. PUBLIC_URL (env) wins; otherwise what the proxy told us (needs BEHIND_PROXY=1)."""
-    return A.PUBLIC_URL or request.url_root.rstrip("/")
+    """Public address of the site.
+
+    PUBLIC_URL (env) wins, then the saved Admin public_url (so the pull-inbox
+    cron worker, which has no Flask request, can build links), then what the
+    proxy told us (needs BEHIND_PROXY=1).
+    """
+    if A.PUBLIC_URL:
+        return A.PUBLIC_URL
+    try:
+        saved = A.get_setting(A.db(), "public_url").rstrip("/")
+        if saved:
+            return saved
+    except Exception:
+        pass
+    try:
+        return request.url_root.rstrip("/")
+    except Exception:
+        return "https://scholarhunt.site"
 
 
 def unauthorized():

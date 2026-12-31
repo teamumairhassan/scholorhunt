@@ -317,6 +317,19 @@ CREATE TABLE IF NOT EXISTS users(
 CREATE TABLE IF NOT EXISTS saved_posts(
   user_id INTEGER NOT NULL, post_id INTEGER NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY(user_id, post_id));
+CREATE TABLE IF NOT EXISTS inbox_events(
+  event_id TEXT PRIMARY KEY,
+  payload_sha256 TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  official_url TEXT NOT NULL DEFAULT '',
+  apply_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  post_id INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  result_json TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL);
 """
 
 
@@ -381,7 +394,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "social_comments", "users", "saved_posts"):
+    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "social_comments", "users", "saved_posts", "inbox_events"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
