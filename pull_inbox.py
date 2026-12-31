@@ -2,7 +2,7 @@
 """ScholarHunt signed pull-inbox worker.
 
 Run from cPanel cron. The server makes only outbound HTTPS calls to GitHub,
-verifies HMAC-signed envelopes from the private scholarhunt-inbox repo, then
+verifies RS256-signed envelopes from the private scholarhunt-inbox repo, then
 calls the existing local connector create_post/update_post functions. No
 inbound automation request to /mcp is needed for routine publishing.
 """
@@ -27,7 +27,8 @@ from pull_core import (  # noqa: E402
     ImportRejected,
     Importer,
     ValidationError,
-    sign_status,
+    finalize_status,
+    parse_public_key,
     verify_envelope,
 )
 
@@ -268,7 +269,7 @@ def main(argv=None):
     parser.add_argument("--github-branch", default="main")
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--force-status", action="store_true",
-                        help="write signed status snapshot even when no envelope arrived")
+                        help="write status snapshot even when no envelope arrived")
     parser.add_argument("--verify-only", action="store_true",
                         help="verify envelopes without importing or writing status")
     args = parser.parse_args(argv)
@@ -276,9 +277,11 @@ def main(argv=None):
     load_env_file(args.env_file)
     os.environ.setdefault("RUN_SCHEDULER", "0")
     os.environ.setdefault("PUBLIC_URL", "https://scholarhunt.site")
-    secret = os.environ.get("SCHOLARHUNT_INBOX_HMAC_SECRET", "").strip()
-    if len(secret) < 32:
-        parser.error("SCHOLARHUNT_INBOX_HMAC_SECRET is missing or too short")
+    public_key = os.environ.get("SCHOLARHUNT_INBOX_PUBLIC_KEY", "").strip()
+    try:
+        public_key = parse_public_key(public_key)
+    except ValidationError as exc:
+        parser.error(f"SCHOLARHUNT_INBOX_PUBLIC_KEY is invalid: {exc}")
     owner = args.github_owner or os.environ.get("SCHOLARHUNT_INBOX_GITHUB_OWNER", "").strip()
     repo = args.github_repo or os.environ.get("SCHOLARHUNT_INBOX_GITHUB_REPO", "").strip()
     token = os.environ.get("SCHOLARHUNT_INBOX_GITHUB_TOKEN", "").strip()
@@ -304,7 +307,7 @@ def main(argv=None):
         results = []
         for name, raw in items:
             try:
-                envelope = verify_envelope(json.loads(raw.decode("utf-8")), secret, raw_size=len(raw))
+                envelope = verify_envelope(json.loads(raw.decode("utf-8")), public_key, raw_size=len(raw))
                 results.append({"file": name, "event_id": envelope["event_id"],
                                 "action": envelope["action"], "status": "verified_only"})
             except Exception as exc:
@@ -341,7 +344,7 @@ def main(argv=None):
     results = []
     for name, raw in items:
         try:
-            result = importer.process(json.loads(raw.decode("utf-8")), secret, raw_size=len(raw))
+            result = importer.process(json.loads(raw.decode("utf-8")), public_key, raw_size=len(raw))
             results.append({"file": name, **result})
         except Exception as exc:
             results.append({"file": name, "status": "rejected", "error": str(exc)})
@@ -358,7 +361,7 @@ def main(argv=None):
         except OSError:
             status_due = True
     if status_due:
-        github.write_status(sign_status(build_status(A, store), secret))
+        github.write_status(finalize_status(build_status(A, store)))
         with open(state_path, "w", encoding="utf-8") as fh:
             fh.write(_now_iso() + "\n")
 

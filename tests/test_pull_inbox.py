@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -12,15 +13,17 @@ from pull_core import (  # noqa: E402
     Importer,
     SqliteEventStore,
     ValidationError,
+    finalize_status,
+    format_public_key,
+    load_private_key,
+    parse_public_key,
     sign_envelope,
-    sign_status,
     validate_payload,
     verify_envelope,
     verify_status,
 )
 from pull_inbox import AppEventStore, GitHubInbox  # noqa: E402
 
-SECRET = "x" * 48
 
 
 def create_payload(**over):
@@ -40,6 +43,23 @@ def create_payload(**over):
 
 
 class PullInboxTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.key_tmp = tempfile.TemporaryDirectory()
+        cls.private_key_path = os.path.join(cls.key_tmp.name, "private-key.pem")
+        subprocess.run(
+            ["openssl", "genpkey", "-algorithm", "RSA",
+             "-pkeyopt", "rsa_keygen_bits:2048", "-out", cls.private_key_path],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(cls.private_key_path, "r", encoding="utf-8") as fh:
+            cls.private_key = load_private_key(fh.read())
+        cls.public_key = parse_public_key(
+            format_public_key(cls.private_key[:2]))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.key_tmp.cleanup()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = SqliteEventStore(os.path.join(self.tmp.name, "events.db"))
@@ -60,14 +80,14 @@ class PullInboxTests(unittest.TestCase):
     def test_signed_create_replay_and_tamper(self):
         calls = []
         importer = Importer(self.store, lambda p: calls.append(p) or {"id": 42})
-        envelope = sign_envelope(create_payload(), SECRET)
-        self.assertEqual(importer.process(envelope, SECRET)["status"], "completed")
-        self.assertEqual(importer.process(envelope, SECRET)["status"], "already_completed")
+        envelope = sign_envelope(create_payload(), self.private_key)
+        self.assertEqual(importer.process(envelope, self.public_key)["status"], "completed")
+        self.assertEqual(importer.process(envelope, self.public_key)["status"], "already_completed")
         self.assertEqual(len(calls), 1)
         tampered = json.loads(json.dumps(envelope))
         tampered["payload"]["title"] = "Changed"
         with self.assertRaises(ValidationError):
-            verify_envelope(tampered, SECRET)
+            verify_envelope(tampered, self.public_key)
 
     def test_signed_update_by_slug(self):
         seen = []
@@ -79,8 +99,8 @@ class PullInboxTests(unittest.TestCase):
         importer = Importer(self.store, None, execute_fn=execute)
         payload = {"slug": "kaust-phd-fellowship-2027", "title": "KAUST PhD Fellowship 2027",
                    "content_html": "<p>updated</p>", "audience": "main"}
-        envelope = sign_envelope(payload, SECRET, action="update_post")
-        result = importer.process(envelope, SECRET)
+        envelope = sign_envelope(payload, self.private_key, action="update_post")
+        result = importer.process(envelope, self.public_key)
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["post_id"], 7)
         self.assertEqual(seen[0][0], "update_post")
@@ -89,10 +109,14 @@ class PullInboxTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate_payload({"slug": "x", "allow_duplicate": True}, "update_post")
 
-    def test_status_signing(self):
-        status = sign_status({"generated_at": "2999-01-01T00:00:00Z", "posts": []}, SECRET)
+    def test_status_integrity_and_freshness(self):
+        status = finalize_status(
+            {"generated_at": "2999-01-01T00:00:00Z", "posts": [], "queued": [], "events": []})
         with self.assertRaises(ValidationError):
-            verify_status(status, SECRET)
+            verify_status(status)
+        tampered = dict(status, posts=[{"id": 1}])
+        with self.assertRaises(ValidationError):
+            verify_status(tampered)
 
     def test_github_empty_inbox_and_status_write(self):
         calls = []
@@ -145,7 +169,7 @@ class PullInboxTests(unittest.TestCase):
         con.close()
 
         store = AppEventStore(FakeApp)
-        envelope = sign_envelope(create_payload(), SECRET)
+        envelope = sign_envelope(create_payload(), self.private_key)
         self.assertEqual(store.claim(envelope)[0], "new")
         self.assertEqual(store.claim(envelope)[0], "processing")
         store.complete(envelope["event_id"], 99, {"id": 99})
