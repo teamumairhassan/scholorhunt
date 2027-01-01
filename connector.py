@@ -788,8 +788,13 @@ def _social_copies(con, post_id, platform):
     """Copies of one post on one platform that were sent through Zernio and not removed yet."""
     out = []
     keys = {k["id"]: k for k in con.execute("SELECT * FROM api_keys").fetchall()}
-    for table in ("deliveries", "video_deliveries"):
-        for d in con.execute(f"SELECT * FROM {table} WHERE post_id=?", (post_id,)).fetchall():
+    for table in ("deliveries", "video_deliveries", "telegram_deliveries"):
+        try:
+            rows = con.execute(f"SELECT * FROM {table} WHERE post_id=?", (post_id,)).fetchall()
+        except Exception:
+            con.rollback()
+            continue
+        for d in rows:
             k = keys.get(d["key_id"])
             if not (k and d["zernio_post_id"] and d["payload"]):
                 continue
@@ -873,6 +878,13 @@ def t_retry(a):
     if r["status"] != "published":
         raise ToolError("Only published posts can be retried on social media.")
     return {"id": r["id"], "result": A.post_to_social(A.db(), r["id"])}
+
+
+def t_send_telegram(a):
+    r = _get(a)
+    if r["status"] != "published":
+        raise ToolError("Only published posts can be sent to Telegram.")
+    return {"id": r["id"], "result": A.post_to_telegram(A.db(), r["id"], force=a.get("force") is True)}
 
 
 def _comment_targets(con, post_id, platform=""):
@@ -1159,6 +1171,10 @@ TOOLS = [
           "confirm": {"type": "boolean"}}), t_remove_social),
     ("publish_post_now", "Publish a queued post immediately on the website and all connected social accounts.", obj(ID, ["id"]), t_publish),
     ("retry_social", "Retry social media sending for a published post whose delivery failed.", obj(ID, ["id"]), t_retry),
+    ("send_telegram", "Send ONE published main scholarship post to Telegram only (wide thumbnail + long caption), "
+     "without re-sending any other platform. Skips if already on Telegram unless force=true (use force only after "
+     "removing the old Telegram copy). Jobs and extra-account posts are refused.",
+     obj({**ID, "force": {"type": "boolean"}}, ["id"]), t_send_telegram),
     ("post_first_comment", "Post the first comment (the link to the article on the website) under a published post's social copies. "
      "This already happens automatically when a post is published; use this for older posts. Safe to call again "
      "(idempotent) unless force=true.",

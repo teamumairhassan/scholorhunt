@@ -311,6 +311,10 @@ CREATE TABLE IF NOT EXISTS story_deliveries(
   post_id INTEGER NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
   zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
   PRIMARY KEY(post_id, key_id));
+CREATE TABLE IF NOT EXISTS telegram_deliveries(
+  post_id INTEGER NOT NULL, account_id TEXT NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
+  zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
+  PRIMARY KEY(post_id, account_id));
 CREATE TABLE IF NOT EXISTS users(
   id {PK}, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -394,7 +398,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "social_comments", "users", "saved_posts", "inbox_events"):
+    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "telegram_deliveries", "social_comments", "users", "saved_posts", "inbox_events"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
@@ -1499,6 +1503,80 @@ def extra_reel_frame(flyer_jpeg):
     return extra_flyer.extra_reel_frame_jpeg(flyer)
 
 
+def telegram_sent_accounts(con, post_id):
+    try:
+        return {r["account_id"] for r in con.execute(
+            "SELECT account_id FROM telegram_deliveries WHERE post_id=? AND status IN ('sent','partial')",
+            (post_id,)).fetchall()}
+    except Exception:
+        con.rollback()
+        return set()
+
+
+def post_to_telegram(con, post_id, force=False):
+    """Send one main scholarship post to Telegram only: wide thumbnail + long caption.
+
+    Tracked in telegram_deliveries per account, separate from the per-key
+    deliveries table, so backfilling old posts never re-sends Facebook/
+    Instagram/etc. and an old 'removed'/'sent' row for a shared key (api5
+    also holds the jobs LinkedIn) cannot block Telegram. Jobs and
+    extra-audience posts never go to Telegram."""
+    post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
+    if not post:
+        return "Post not found; nothing sent to Telegram."
+    if post["category"] == "jobs":
+        return "Jobs do not go to Telegram; nothing sent."
+    audience = post["audience"] if "audience" in post.keys() else ""
+    if audience in EXTRA_AUDIENCES:
+        return "Extra-account posts do not go to Telegram; nothing sent."
+    keys = con.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
+    for_jobs = jobs_accounts(con)
+    targets = []
+    for k in keys:
+        disabled = set(json.loads(k["disabled"] or "[]"))
+        for a in json.loads(k["accounts"] or "[]"):
+            if (a["platform"] == "telegram" and a["id"] not in disabled
+                    and a["id"] not in for_jobs and not _extra_account_match(k, a)):
+                targets.append((k, a))
+    if not targets:
+        return "No enabled Telegram account; nothing sent to Telegram."
+    # already on Telegram via the old per-key route?
+    legacy = set()
+    for d in con.execute("SELECT * FROM deliveries WHERE post_id=? AND status IN ('sent','partial')",
+                         (post_id,)).fetchall():
+        if d["payload"] and f"removed:" not in (d["detail"] or ""):
+            legacy.update(p["accountId"] for p in json.loads(d["payload"])["platforms"]
+                          if p["platform"] == "telegram")
+    public_url = get_setting(con, "public_url").rstrip("/")
+    link = f"{public_url}/post/{post['slug']}?utm_source=telegram&utm_medium=post" if public_url else ""
+    text = richtext.to_plain(post["social_html"], bool(post["fancy"]))
+    thumb = con.execute("SELECT data FROM media WHERE name=?", (post["thumb"],)).fetchone()
+    if not thumb:
+        return "The thumbnail image is missing; nothing sent to Telegram."
+    results = []
+    for k, account in targets:
+        old = con.execute("SELECT * FROM telegram_deliveries WHERE post_id=? AND account_id=?",
+                          (post_id, account["id"])).fetchone()
+        if not force and ((old and old["status"] in ("sent", "partial")) or account["id"] in legacy):
+            results.append(f"telegram {account.get('name','')}: already sent, skipped")
+            continue
+        idem, payload, zid = str(uuid.uuid4()), None, ""
+        try:
+            media_url = zernio.upload_media(k["api_key"], post["thumb"], bytes(thumb["data"]))
+            payload = json.dumps(zernio.build_payload([account], text, link, post["title"], media_url, ""))
+            status, detail, zid = zernio.create_post(k["api_key"], json.loads(payload), idem)
+        except Exception as e:
+            status, detail = "failed", str(e)[:400]
+        con.execute("INSERT INTO telegram_deliveries(post_id,account_id,key_id,status,detail,zernio_post_id,idem,payload,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(post_id,account_id) DO UPDATE SET key_id=excluded.key_id, "
+                    "status=excluded.status, detail=excluded.detail, zernio_post_id=excluded.zernio_post_id, "
+                    "idem=excluded.idem, payload=excluded.payload, updated_at=excluded.updated_at",
+                    (post_id, account["id"], k["id"], status, detail, zid, idem, payload, now_utc().isoformat()))
+        con.commit()
+        results.append(f"telegram {account.get('name','')}: {status}" + (f" ({detail})" if status != "sent" else ""))
+    return "; ".join(results)
+
+
 def post_to_social(con, post_id):
     """Send one post to every enabled account of every Zernio key, all at the same time.
 
@@ -1559,6 +1637,7 @@ def post_to_social(con, post_id):
             target_ids = {a["id"] for a in extra_targets.get(k["id"], [])}
             accounts = [a for a in json.loads(k["accounts"])
                         if a["id"] not in disabled and a["id"] not in seen
+                        and not (a["platform"] == "telegram" and a["id"] in telegram_sent_accounts(con, post_id))
                         and (a["id"] in target_ids if extra else
                              not _extra_account_match(k, a) and (a["id"] in for_jobs) == is_job)
                         and (a["platform"] in allowed if allowed is not None else a["platform"] not in zernio.UNSUPPORTED)
@@ -1594,7 +1673,7 @@ def post_to_social(con, post_id):
     # the video: main posts follow Admin > Reels video; extra_reel always makes
     # one Reel for its two target accounts and never falls back to an image post.
     sound, vjobs, vnote = video.active_sound(con), [], ""
-    wanted = video.platforms(con)
+    wanted = set(video.platforms(con)) - {"telegram"}  # Telegram: thumbnail image only, no video copy
     if audience == "extra_reel":
         seen, vjobs = plan("video_deliveries", {"facebook", "instagram"})
         if vjobs and not sound:
@@ -1656,6 +1735,12 @@ def post_to_social(con, post_id):
                         if kind == "story":  # 9:16 padded copy, so the card is never cropped
                             media_url = zernio.upload_media(k["api_key"], f"{post['slug']}-story.jpg",
                                                             story_pic or image)
+                        elif accounts and all(a["platform"] == "telegram" for a in accounts):
+                            # Telegram gets the wide website thumbnail, not the social flyer
+                            trow = con.execute("SELECT data FROM media WHERE name=?", (post["thumb"],)).fetchone()
+                            if not trow:
+                                raise zernio.ZernioError("The thumbnail image is missing.")
+                            media_url = zernio.upload_media(k["api_key"], post["thumb"], bytes(trow["data"]))
                         else:
                             media_url = zernio.upload_media(k["api_key"], post["social_image"], image)
                     payload = json.dumps(zernio.build_payload(accounts, text, link, post["title"], media_url, tiktok,

@@ -1373,6 +1373,30 @@ assert not [x for x in CALLS if x[0] == "create"]  # a removed post is never sen
 assert tool("remove_from_social", {"id": jid, "confirm": True})[1]
 assert tool("remove_from_social", {"id": jid, "platform": "instagram"})[1]
 
+# Telegram only: wide thumbnail, no other platform, tracked separately, no duplicate on repeat
+_con.execute("INSERT INTO api_keys(label, api_key, accounts) VALUES(?,?,?)",
+             ("api5", "k5", json.dumps([{"id": "tg", "platform": "telegram", "name": "scholarhunt"},
+                                        {"id": "li-job2", "platform": "linkedin", "name": "Jobs America"}])))
+_con.commit()
+_tpid = one("SELECT id FROM posts WHERE category<>'jobs' AND slug NOT LIKE 'sample-%' ORDER BY id LIMIT 1")["id"]
+_con.execute("DELETE FROM telegram_deliveries WHERE post_id=?", (_tpid,))
+_con.execute("DELETE FROM deliveries WHERE post_id=?", (_tpid,))
+_con.commit()
+del CALLS[:]
+out, err = tool("send_telegram", {"id": _tpid})
+assert not err and "telegram scholarhunt: sent" in out["result"], out
+_creates = [x for x in CALLS if x[0] == "create"]
+assert len(_creates) == 1 and [p["platform"] for p in _creates[0][2]["platforms"]] == ["telegram"], _creates
+assert one("SELECT status FROM telegram_deliveries WHERE post_id=?", _tpid)["status"] == "sent"
+del CALLS[:]
+out, err = tool("send_telegram", {"id": _tpid})
+assert not err and "already sent" in out["result"] and not [x for x in CALLS if x[0] == "create"], out
+out, err = tool("send_telegram", {"id": jid})
+assert not err and "Jobs do not go to Telegram" in out["result"], out
+_con.execute("DELETE FROM telegram_deliveries WHERE post_id=?", (_tpid,))
+_con.execute("DELETE FROM api_keys WHERE label='api5'")
+_con.commit()
+
 # extra audiences: exact key/platform/name targets only; main posts never hit them
 for _t in ("deliveries", "video_deliveries", "story_deliveries"):
     _con.execute(f"DELETE FROM {_t}")
