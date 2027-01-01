@@ -3,6 +3,7 @@
 Runs on Vercel (serverless) with a Postgres database (set DATABASE_URL), and locally with SQLite.
 """
 import base64
+import html as html_lib
 import io
 import json
 import os
@@ -322,6 +323,10 @@ CREATE TABLE IF NOT EXISTS telegram_deliveries(
   post_id INTEGER NOT NULL, account_id TEXT NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
   zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
   PRIMARY KEY(post_id, account_id));
+CREATE TABLE IF NOT EXISTS extra_reel_deliveries(
+  post_id INTEGER NOT NULL, account_id TEXT NOT NULL, key_id INTEGER NOT NULL, status TEXT NOT NULL, detail TEXT,
+  zernio_post_id TEXT, idem TEXT NOT NULL, payload TEXT, updated_at TEXT,
+  PRIMARY KEY(post_id, account_id));
 CREATE TABLE IF NOT EXISTS users(
   id {PK}, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -405,7 +410,7 @@ def set_setting(con, key, value):
 
 def migrate(con):
     """Older databases: add the two button-link columns to posts and the image library table."""
-    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "telegram_deliveries", "social_comments", "users", "saved_posts", "inbox_events"):
+    for table in ("library", "comments", "email_log", "design_templates", "visits", "sounds", "video_deliveries", "story_deliveries", "telegram_deliveries", "extra_reel_deliveries", "social_comments", "users", "saved_posts", "inbox_events"):
         con.execute(next(st for st in schema_statements() if f"TABLE IF NOT EXISTS {table}(" in st))
     con.execute(next(st for st in schema_statements() if "INDEX IF NOT EXISTS visits_day_idx" in st))
     con.commit()
@@ -575,6 +580,31 @@ def site_url():
 def jsonld(data):
     """JSON for a <script type=application/ld+json> tag (safe to print as it is)."""
     return Markup(json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
+
+
+def faq_schema(content_html):
+    """FAQPage structured data from a post's own visible FAQ section, or None.
+
+    Only real on-page Q&A is used: a heading mentioning FAQ, followed by
+    <strong>Question?</strong> Answer pairs. Nothing is invented; posts
+    without at least two such pairs get no FAQ schema.
+    """
+    section = re.search(r"<h[23][^>]*>[^<]*\bFAQs?\b[^<]*</h[23]>(.*?)(?:<h2\b|\Z)",
+                        content_html or "", re.I | re.S)
+    if not section:
+        return None
+    pairs = re.findall(r"<strong>(.*?\?)\s*</strong>(.*?)(?=<strong>.*?\?\s*</strong>|\Z)",
+                       section.group(1), re.S)
+    entities = []
+    for question, answer in pairs:
+        q = re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", question))).strip()
+        a = re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", answer))).strip()
+        if 10 <= len(q) <= 300 and 20 <= len(a) <= 1000:
+            entities.append({"@type": "Question", "name": q,
+                             "acceptedAnswer": {"@type": "Answer", "text": a}})
+    if len(entities) < 2:
+        return None
+    return {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": entities[:10]}
 
 
 @app.before_request
@@ -951,6 +981,7 @@ def article(slug):
     og_image = f"{base}/og/{post['thumb']}"  # 1200x630 JPEG under WhatsApp's preview size limit
     desc = mailer.excerpt(post["content_html"], 155).replace(" […]", "…")
     desc = re.sub(r"^(Overview|Introduction|About the [^:]{0,40})[:\s]+", "", desc)
+    desc = re.sub(r"\s+([,.;:!?])", r"\1", desc)  # no stray space before punctuation in snippets
     if len(desc) < 60:  # weak excerpt: describe the opportunity from its structured fields instead
         bits = [post["title"] + "."]
         if post["country"] in COUNTRIES:
@@ -965,6 +996,7 @@ def article(slug):
         bits.append("Eligibility, benefits and how to apply.")
         desc = " ".join(bits)[:300]
     crumbs = [(CATEGORIES[post["category"]], f"/category/{post['category']}")] if post["category"] in CATEGORIES else []
+    faq = faq_schema(post["content_html"])
     data = jsonld([{"@context": "https://schema.org", "@type": "Article", "headline": post["title"][:110],
                    "description": desc, "image": [image], "mainEntityOfPage": f"{base}/post/{post['slug']}",
                    "datePublished": post["published_at"] or post["created_at"],
@@ -972,7 +1004,8 @@ def article(slug):
                    "author": {"@type": "Person", "name": "Engr. Umair Hassan", "url": base + "/page/about-us"},
                    "publisher": {"@type": "Organization", "name": "ScholarHunt",
                                  "logo": {"@type": "ImageObject", "url": base + url_for("static", filename="logo-full.png")}}},
-                   breadcrumbs(*crumbs, (post["title"], f"/post/{post['slug']}"))])
+                   breadcrumbs(*crumbs, (post["title"], f"/post/{post['slug']}"))]
+                  + ([faq] if faq else []))
     return render_template("article.html", post=post, recent=recent, related=related, active=post["category"],
                            socials=social_links()[:7], comments=comments, meta_description=desc, og_type="article",
                            og_title=post["title"], og_image=og_image, og_image_width=1200, og_image_height=630, jsonld=data,
@@ -1607,6 +1640,109 @@ def post_to_telegram(con, post_id, force=False):
         con.commit()
         results.append(f"telegram {account.get('name','')}: {status}" + (f" ({detail})" if status != "sent" else ""))
     return "; ".join(results)
+
+
+def post_extra_reel(con, post_id, force=False):
+    """Send ONE published extra_image post as a Reel to the extra reel pair only.
+
+    The same extra post goes static to the image pair at creation and as a Reel
+    to the reel pair later, without a second website post. Tracked per account
+    in extra_reel_deliveries, separate from the per-key deliveries table: api6
+    and api7 each hold BOTH extra pairs, so a per-key row cannot tell the image
+    copy from the reel copy and a plain retry would re-send the static copy.
+    If either reel account is not connected/enabled, nothing is sent anywhere.
+    Main, extra_reel and job posts are refused."""
+    post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
+    if not post:
+        return "Post not found; nothing sent to the extra reel accounts."
+    if post["category"] == "jobs":
+        return "Jobs do not go to the extra reel accounts; nothing sent."
+    audience = post["audience"] if "audience" in post.keys() else ""
+    if audience != "extra_image":
+        return ("Only an extra_image post can be sent on to the extra reel accounts; "
+                "nothing sent.")
+    keys = con.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
+    targets_by_key, missing = extra_target_accounts(keys, "extra_reel")
+    if missing:
+        return ("The extra reel was not sent because these target account(s) are not "
+                "connected/enabled: " + ", ".join(missing) +
+                ". Nothing was sent to another account.")
+    keys_by_id = {k["id"]: k for k in keys}
+    targets = [(keys_by_id[key_id], account)
+               for key_id, accounts in targets_by_key.items() for account in accounts]
+    # already on a reel account via the old per-key video route?
+    legacy = set()
+    for d in con.execute("SELECT * FROM video_deliveries WHERE post_id=? AND status IN ('sent','partial')",
+                         (post_id,)).fetchall():
+        if d["payload"] and "removed:" not in (d["detail"] or ""):
+            legacy.update(p["accountId"] for p in json.loads(d["payload"])["platforms"])
+    todo, results = [], []
+    for k, account in targets:
+        old = con.execute("SELECT * FROM extra_reel_deliveries WHERE post_id=? AND account_id=?",
+                          (post_id, account["id"])).fetchone()
+        label = f"{account['platform']} @{account.get('name') or account.get('username') or account['id']}"
+        if not force and ((old and old["status"] in ("sent", "partial", "removed"))
+                          or account["id"] in legacy):
+            results.append(f"{label}: already sent, skipped")
+        else:
+            todo.append((k, account, old, label))
+    if not todo:
+        return "; ".join(results)
+    sound = video.active_sound(con)
+    if not sound:
+        return ("The extra reel was not sent because no sound has been uploaded "
+                "(Admin > Reels video). Nothing was sent to another account.")
+    public_url = get_setting(con, "public_url").rstrip("/")
+    if not public_url and os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"):
+        public_url = "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
+    link = f"{public_url}/post/{post['slug']}?utm_source=social&utm_medium=post" if public_url else ""
+    comment_link = (f"{public_url}/post/{post['slug']}?utm_source=social&utm_medium=first_comment"
+                    if public_url else "")
+    text = richtext.to_plain(post["social_html"], bool(post["fancy"]))
+    try:
+        clip = video.make_video(extra_reel_frame(extra_flyer_image(con, post, public_url)),
+                                bytes(sound["data"]),
+                                os.path.splitext(sound["name"])[1].lower() or ".mp3")
+    except Exception as e:
+        app.logger.exception("Could not make the extra reel video")
+        return f"The extra reel video could not be made, so nothing was sent: {str(e)[:300]}"
+    sent = []
+    for k, account, old, label in todo:
+        idem = old["idem"] if old else str(uuid.uuid4())
+        payload = old["payload"] if old else None
+        zid = (old or {}).get("zernio_post_id") or ""
+        try:
+            if zid:  # already created at Zernio: retry only what failed
+                status, detail, new_id = zernio.retry_post(k["api_key"], zid)
+            else:
+                if old and old["status"] == "failed" and (old["detail"] or "")[:1] == "4":
+                    idem, payload = str(uuid.uuid4()), None  # rejected request: build a fresh one
+                if not payload:
+                    media_url = zernio.upload_media(k["api_key"], f"{post['slug']}-extra-reel.mp4", clip)
+                    payload = json.dumps(zernio.build_payload([account], text, link, post["title"],
+                                                              media_url, "", video=True))
+                status, detail, new_id = zernio.create_post(k["api_key"], json.loads(payload), idem)
+            zid = new_id or zid
+        except Exception as e:  # network problems must never stop the website post
+            status, detail = "failed", str(e)[:400]
+        con.execute("INSERT INTO extra_reel_deliveries(post_id,account_id,key_id,status,detail,zernio_post_id,idem,payload,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(post_id,account_id) DO UPDATE SET key_id=excluded.key_id, "
+                    "status=excluded.status, detail=excluded.detail, zernio_post_id=excluded.zernio_post_id, "
+                    "idem=excluded.idem, payload=excluded.payload, updated_at=excluded.updated_at",
+                    (post_id, account["id"], k["id"], status, detail, zid, idem, payload,
+                     now_utc().isoformat()))
+        con.commit()
+        if status in ("sent", "partial") and zid:
+            sent.append((k["api_key"], zid, [account], detail))
+        results.append(f"{label}: {status}" + (f" ({detail})" if detail else ""))
+    msg = "; ".join(results)
+    if comment_link and sent:
+        done, failed = post_first_comments(post_id, comment_link, sent)
+        if done:
+            msg += f" First comment with the link posted on: {', '.join(done)}."
+        if failed:
+            msg += " First comment failed on: " + " | ".join(failed) + "."
+    return msg
 
 
 def tiktok_gate(con, post, keys):
@@ -2295,7 +2431,7 @@ def render_dashboard(checks=None):
     deliveries = {}
     for d in con.execute("SELECT d.*, k.label FROM deliveries d LEFT JOIN api_keys k ON k.id=d.key_id"):
         deliveries.setdefault(d["post_id"], []).append(d)
-    for table, suffix in (("video_deliveries", "video"), ("story_deliveries", "story")):
+    for table, suffix in (("video_deliveries", "video"), ("story_deliveries", "story"), ("extra_reel_deliveries", "extra reel")):
         for d in con.execute(f"SELECT d.*, k.label FROM {table} d LEFT JOIN api_keys k ON k.id=d.key_id"):
             d = dict(d)
             d["label"] = f"{d['label'] or 'removed key'} ({suffix})"
@@ -2471,6 +2607,7 @@ def post_action(post_id, action):
         con.execute("DELETE FROM deliveries WHERE post_id=?", (post_id,))
         con.execute("DELETE FROM video_deliveries WHERE post_id=?", (post_id,))
         con.execute("DELETE FROM story_deliveries WHERE post_id=?", (post_id,))
+        con.execute("DELETE FROM extra_reel_deliveries WHERE post_id=?", (post_id,))
         drop_media(con, (post["thumb"], post["social_image"], *designer.design_image_names(post["design"])))
         flash("Deleted from the website. Anything already on social media stays there.")
     elif action == "now" and queued:

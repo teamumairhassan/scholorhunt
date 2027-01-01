@@ -568,6 +568,14 @@ def t_get(a):
         out["card"] = {k: v for k, v in got[0].items() if v and k not in ("image", "image_ar")}
     out["social_deliveries"] = [{"key": d["label"] or "removed key", "status": d["status"], "detail": d["detail"]} for d in con.execute(
         "SELECT d.*, k.label FROM deliveries d LEFT JOIN api_keys k ON k.id=d.key_id WHERE d.post_id=?", (r["id"],)).fetchall()]
+    try:
+        out["extra_reel_deliveries"] = [{"key": d["label"] or "removed key", "account_id": d["account_id"],
+                                         "status": d["status"], "detail": d["detail"]} for d in con.execute(
+            "SELECT d.*, k.label FROM extra_reel_deliveries d LEFT JOIN api_keys k ON k.id=d.key_id WHERE d.post_id=?",
+            (r["id"],)).fetchall()]
+    except Exception:
+        con.rollback()
+        out["extra_reel_deliveries"] = []
     return out
 
 
@@ -742,8 +750,9 @@ def t_update(a):
             raise ToolError("audience must be 'main', 'extra_image' or 'extra_reel'.")
         if audience and sets.get("category", r["category"]) == "jobs":
             raise ToolError("Extra-account audiences are for scholarships, not jobs.")
-        sent = con.execute("SELECT 1 FROM deliveries WHERE post_id=? UNION SELECT 1 FROM video_deliveries WHERE post_id=? LIMIT 1",
-                           (r["id"], r["id"])).fetchone()
+        sent = con.execute("SELECT 1 FROM deliveries WHERE post_id=? UNION SELECT 1 FROM video_deliveries WHERE post_id=? "
+                           "UNION SELECT 1 FROM extra_reel_deliveries WHERE post_id=? LIMIT 1",
+                           (r["id"], r["id"], r["id"])).fetchone()
         if sent and audience != (r["audience"] if "audience" in r.keys() else ""):
             raise ToolError("The audience cannot be changed after social delivery has started.")
         sets["audience"] = audience
@@ -779,6 +788,7 @@ def t_delete(a):
     con = A.db()
     con.execute("DELETE FROM posts WHERE id=?", (r["id"],))
     con.execute("DELETE FROM deliveries WHERE post_id=?", (r["id"],))
+    con.execute("DELETE FROM extra_reel_deliveries WHERE post_id=?", (r["id"],))
     A.drop_media(con, (r["thumb"], r["social_image"], *D.design_image_names(r["design"])))
     con.commit()
     return {"deleted": True, "id": r["id"], "title": r["title"], "note": "Anything already on social media stays there."}
@@ -788,7 +798,7 @@ def _social_copies(con, post_id, platform):
     """Copies of one post on one platform that were sent through Zernio and not removed yet."""
     out = []
     keys = {k["id"]: k for k in con.execute("SELECT * FROM api_keys").fetchall()}
-    for table in ("deliveries", "video_deliveries", "telegram_deliveries"):
+    for table in ("deliveries", "video_deliveries", "telegram_deliveries", "extra_reel_deliveries"):
         try:
             rows = con.execute(f"SELECT * FROM {table} WHERE post_id=?", (post_id,)).fetchall()
         except Exception:
@@ -803,7 +813,7 @@ def _social_copies(con, post_id, platform):
                 if p["platform"] == platform and f"removed:{p['accountId']}" not in (d["detail"] or ""):
                     out.append({"table": table, "key_id": k["id"], "api_key": k["api_key"], "zid": d["zernio_post_id"],
                                 "account_id": p["accountId"], "account": names.get(p["accountId"], p["accountId"]),
-                                "video": table == "video_deliveries"})
+                                "video": table in ("video_deliveries", "extra_reel_deliveries")})
     return out
 
 
@@ -880,6 +890,13 @@ def t_retry(a):
     return {"id": r["id"], "result": A.post_to_social(A.db(), r["id"])}
 
 
+def t_send_extra_reel(a):
+    r = _get(a)
+    if r["status"] != "published":
+        raise ToolError("Only published posts can be sent to the extra reel accounts.")
+    return {"id": r["id"], "result": A.post_extra_reel(A.db(), r["id"], force=a.get("force") is True)}
+
+
 def t_send_telegram(a):
     r = _get(a)
     if r["status"] != "published":
@@ -891,7 +908,7 @@ def _comment_targets(con, post_id, platform=""):
     """Every social copy of a post that can take a comment: (api_key, zernio_post_id, account dict, video)."""
     out = []
     keys = {k["id"]: k for k in con.execute("SELECT * FROM api_keys").fetchall()}
-    for table in ("deliveries", "video_deliveries"):
+    for table in ("deliveries", "video_deliveries", "extra_reel_deliveries"):
         for d in con.execute(f"SELECT * FROM {table} WHERE post_id=?", (post_id,)).fetchall():
             k = keys.get(d["key_id"])
             if not (k and d["zernio_post_id"] and d["payload"] and d["status"] in ("sent", "partial")):
@@ -909,7 +926,7 @@ def _comment_targets(con, post_id, platform=""):
                 out.append((k["api_key"], d["zernio_post_id"],
                             {"id": p["accountId"], "platform": p["platform"],
                              "name": names.get(p["accountId"], p["accountId"])},
-                            table == "video_deliveries"))
+                            table in ("video_deliveries", "extra_reel_deliveries")))
     return out
 
 
@@ -1175,6 +1192,13 @@ TOOLS = [
      "without re-sending any other platform. Skips if already on Telegram unless force=true (use force only after "
      "removing the old Telegram copy). Jobs and extra-account posts are refused.",
      obj({**ID, "force": {"type": "boolean"}}, ["id"]), t_send_telegram),
+    ("send_extra_reel", "Send ONE published extra_image post as a Reel to the extra reel pair only "
+     "(api6 StudyAbroadScholarshipsDaily Facebook + api7 @studyabroadscholarshipsdaily Instagram), "
+     "without creating a new website post and without re-sending the static image copy or any main/"
+     "WhatsApp/X/Telegram/story copy. If either reel account is not connected/enabled, nothing is sent "
+     "anywhere. Skips an account that already has the reel unless force=true (use force only after "
+     "removing the old reel copy). Main, extra_reel and job posts are refused.",
+     obj({**ID, "force": {"type": "boolean"}}, ["id"]), t_send_extra_reel),
     ("post_first_comment", "Post the first comment (the link to the article on the website) under a published post's social copies. "
      "This already happens automatically when a post is published; use this for older posts. Safe to call again "
      "(idempotent) unless force=true.",

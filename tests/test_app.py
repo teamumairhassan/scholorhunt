@@ -675,6 +675,11 @@ assert "https://" in _re.search(r'"sameAs": \[(.*?)\]', home).group(1)  # real s
 art = pc.get(f"/post/{slug}").get_data(as_text=True)
 assert 'property="og:type" content="article"' in art and '"@type": "Article"' in art and 'og:description' in art
 assert '"dateModified":' in art  # content updates signal freshness to Google
+_faq = A.faq_schema("<h2>FAQs</h2><p><strong>Is it fully funded?</strong> Yes, tuition and stipend are covered fully. "
+                    "<strong>Can I apply online?</strong> Yes, through the official portal before the deadline.</p>"
+                    "<h2>Also Check</h2><p>Other links</p>")
+assert _faq and _faq["@type"] == "FAQPage" and len(_faq["mainEntity"]) == 2
+assert A.faq_schema("<p>No questions here at all.</p>") is None  # no invented FAQ schema
 assert art.count('property="og:title"') == 1 and art.count('property="og:image"') == 1
 rb = pc.get("/robots.txt")
 assert rb.mimetype == "text/plain" and "Sitemap: https://example.test/sitemap.xml" in rb.get_data(as_text=True)
@@ -1470,6 +1475,7 @@ assert all(x[2]["mediaItems"][0]["type"] == "image" for x in _creates)
 assert not any(p.get("platformSpecificData", {}).get("contentType") == "story"
                for x in _creates for p in x[2]["platforms"])
 assert one("SELECT audience FROM posts WHERE id=?", out["id"])["audience"] == "extra_image"
+_extra_image_id = out["id"]
 # a main post still goes to the main accounts (plus its Facebook story), never to extra/wrong-key accounts
 del CALLS[:]
 out, err = tool("create_post", {"title": "Oxford Main Audience Award 2027", "category": "bs-ms-scholarships",
@@ -1479,6 +1485,7 @@ out, err = tool("create_post", {"title": "Oxford Main Audience Award 2027", "cat
 assert not err and out["audience"] == "main", out
 _creates = [x for x in CALLS if x[0] == "create"]
 assert sorted(p["accountId"] for x in _creates for p in x[2]["platforms"]) == ["main-fb", "main-fb", "main-ig", "main-ig"], _creates
+_main_id = out["id"]
 # extra_reel with its Instagram absent sends nowhere else, but the website post is live
 del CALLS[:]
 out, err = tool("create_post", {"title": "Cambridge Reel Audience Award 2027", "category": "bs-ms-scholarships",
@@ -1487,6 +1494,41 @@ out, err = tool("create_post", {"title": "Cambridge Reel Audience Award 2027", "
                                 "card": {**_extra_card, "heading": "Cambridge Reel Audience Award 2027"},
                                 "audience": "extra_reel", "action": "now"})
 assert not err and out["live"] and "not connected/enabled" in out["publishing"], out
+assert not [x for x in CALLS if x[0] == "create"], CALLS
+
+# send_extra_reel: same extra_image post on to the reel pair only, no new website post.
+# Reel Instagram absent -> sends nowhere (not even the reel Facebook page).
+del CALLS[:]
+out, err = tool("send_extra_reel", {"id": _extra_image_id})
+assert not err and "studyabroadscholarshipsdaily" in out["result"] and "Nothing was sent" in out["result"], out
+assert not [x for x in CALLS if x[0] == "create"], CALLS
+out, err = tool("send_extra_reel", {"id": _main_id})
+assert not err and "Only an extra_image post" in out["result"], out
+assert not [x for x in CALLS if x[0] == "create"], CALLS
+# connect the reel Instagram under api7 and give the reel a sound
+_con.execute("UPDATE api_keys SET accounts=? WHERE label='api7'", (json.dumps([
+    {"id": "extra-image-ig", "platform": "instagram", "name": "fullyfundedscholarshipsdaily"},
+    {"id": "extra-reel-ig", "platform": "instagram", "name": "studyabroadscholarshipsdaily"}]),))
+_con.execute("INSERT INTO sounds(name, data, seconds, created_at) VALUES(?,?,?,?)",
+             ("tone.mp3", open(_snd, "rb").read(), 6, A.now_utc().isoformat()))
+_con.commit()
+del CALLS[:]
+out, err = tool("send_extra_reel", {"id": _extra_image_id})
+assert not err and "StudyAbroadScholarshipsDaily: sent" in out["result"] \
+    and "studyabroadscholarshipsdaily: sent" in out["result"], out
+_creates = [x for x in CALLS if x[0] == "create"]
+assert sorted(p["accountId"] for x in _creates for p in x[2]["platforms"]) == ["extra-reel-fb", "extra-reel-ig"], _creates
+assert all(x[2]["mediaItems"][0]["type"] == "video" for x in _creates)
+assert any(p.get("platformSpecificData", {}).get("contentType") == "reel"
+           for x in _creates for p in x[2]["platforms"] if p["platform"] == "facebook")
+assert one("SELECT COUNT(*) n FROM extra_reel_deliveries WHERE post_id=? AND status='sent'",
+           _extra_image_id)["n"] == 2
+out, err = tool("get_post", {"id": _extra_image_id})
+assert not err and len(out["extra_reel_deliveries"]) == 2, out
+# repeat: already sent on both reel accounts, nothing re-sent (no static duplicate either)
+del CALLS[:]
+out, err = tool("send_extra_reel", {"id": _extra_image_id})
+assert not err and out["result"].count("already sent") == 2, out
 assert not [x for x in CALLS if x[0] == "create"], CALLS
 
 _today = A.now_utc().date()
