@@ -1779,6 +1779,95 @@ def _sample_guide_image(title):
     return out.getvalue()
 
 
+def _guide_document_images(slug):
+    """Render the guide's blockquote document as clean letter-page images (Scholar Fahad style:
+    the full finished document itself, no branded sample card). Returns [jpeg, ...] pages."""
+    import io as _io, re as _re, textwrap as _tw
+    from PIL import Image, ImageDraw, ImageFont
+    html = GUIDES[slug][2]
+    m = _re.search(r"<blockquote>(.*?)</blockquote>", html, _re.S)
+    body = m.group(1) if m else html
+    paras = []
+    for p in _re.findall(r"<p>(.*?)</p>", body, _re.S):
+        t = _re.sub(r"<br\s*/?>", "\n", p)
+        t = _re.sub(r"<[^>]+>", "", t).strip()
+        if t:
+            paras.append(t)
+    def font(size, bold=False, italic=False):
+        names = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf" if bold else
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf" if italic else
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+        for path in names:
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                pass
+        return ImageFont.load_default(size)
+    W, H, M = 1080, 1350, 85
+    pages, im, d, y = [], None, None, 0
+    def new_page():
+        nonlocal im, d, y
+        im = Image.new("RGB", (W, H), "white"); d = ImageDraw.Draw(im); y = 80
+        d.rectangle([0, 0, W, 14], fill="#0b2457")
+    def finish():
+        d.text((M, H - 62), "ScholarHunt  ·  scholarhunt.site/guides", font=font(24), fill="#8a94a6")
+        out = _io.BytesIO(); im.save(out, "JPEG", quality=90); pages.append(out.getvalue())
+    new_page()
+    for i, p in enumerate(paras):
+        bold = i == 0 or p.startswith("Subject:")
+        size = 38 if i == 0 else 27
+        f = font(size, bold=bold)
+        lines = []
+        for chunk in p.split("\n"):
+            lines += _tw.wrap(chunk, width=62 if size == 27 else 42) or [""]
+        for ln in lines:
+            if y > H - 150:
+                finish(); new_page()
+            d.text((M, y), ln, font=f, fill="#14213d"); y += int(size * 1.45)
+        y += 26
+    finish()
+    return pages
+
+
+def remove_sample_guide_social(con, slug):
+    """Remove the sample-guide social copies from every account they were sent to.
+    Instagram/TikTok cannot be removed through Zernio; those are reported exactly."""
+    con.execute("CREATE TABLE IF NOT EXISTS sample_guide_deliveries("
+                "slug TEXT NOT NULL, account_id TEXT NOT NULL, key_id INTEGER, status TEXT NOT NULL,"
+                "detail TEXT NOT NULL DEFAULT '', zernio_post_id TEXT NOT NULL DEFAULT '',"
+                "idem TEXT NOT NULL DEFAULT '', payload TEXT, updated_at TEXT NOT NULL,"
+                "PRIMARY KEY(slug, account_id))")
+    rows = con.execute("SELECT * FROM sample_guide_deliveries WHERE slug=?", (slug,)).fetchall()
+    if not rows:
+        return f"No social deliveries recorded for {slug}; nothing to remove."
+    keys = {k["id"]: k for k in con.execute("SELECT * FROM api_keys").fetchall()}
+    accounts = {}
+    for k in keys.values():
+        for a in json.loads(k["accounts"]):
+            accounts[a["id"]] = (k, a)
+    results = []
+    for row in rows:
+        k, account = accounts.get(row["account_id"], (keys.get(row["key_id"]), {"platform": "?", "name": row["account_id"]}))
+        label = f"{account.get('platform','?')} {account.get('name','')}".strip()
+        if row["status"] == "removed":
+            results.append(f"{label}: already removed"); continue
+        if row["status"] not in ("sent", "partial") or not row["zernio_post_id"]:
+            results.append(f"{label}: not sent ({row['status']}), nothing to remove"); continue
+        if account.get("platform") not in zernio.REMOVABLE:
+            results.append(f"{label}: CANNOT remove via Zernio ({account.get('platform')} not removable) - delete manually in the app")
+            continue
+        try:
+            zernio.unpublish_post(k["api_key"], row["zernio_post_id"], account["platform"], row["account_id"])
+            con.execute("UPDATE sample_guide_deliveries SET status='removed', updated_at=? WHERE slug=? AND account_id=?",
+                        (now_utc().isoformat(), slug, row["account_id"])); con.commit()
+            results.append(f"{label}: REMOVED")
+        except Exception as e:
+            results.append(f"{label}: removal FAILED ({str(e)[:200]})")
+    return f"Removal for {slug}: " + "; ".join(results)
+
+
 def send_sample_guide_social(con, slug, caption, force=False):
     """Send ONE sample-library guide to the MAIN social accounts only (image + hook caption
     linking to the guide page). Never jobs/extra/Telegram/TikTok/WhatsApp/X routes;
@@ -1799,7 +1888,7 @@ def send_sample_guide_social(con, slug, caption, force=False):
     if "{link}" not in text:
         text = text.rstrip() + "\n\n{link}"
     for_jobs = jobs_accounts(con)
-    image = _sample_guide_image(title)
+    images = _guide_document_images(slug)
     results, seen = [], set()
     for k in keys:
         disabled = set(json.loads(k["disabled"]))
@@ -1826,8 +1915,10 @@ def send_sample_guide_social(con, slug, caption, force=False):
                     if old and old["status"] == "failed" and (old["detail"] or "")[:1] == "4":
                         idem, payload = str(uuid.uuid4()), None
                     if not payload:
-                        media_url = zernio.upload_media(k["api_key"], f"{slug}.jpg", image)
-                        payload = json.dumps(zernio.build_payload([account], text, link, title, media_url, ""))
+                        media_urls = [zernio.upload_media(k["api_key"], f"{slug}-page{i+1}.jpg", img)
+                                      for i, img in enumerate(images)]
+                        payload = json.dumps(zernio.build_payload([account], text, link, title, media_urls[0], "",
+                                                                  media_urls=media_urls))
                     status, detail, new_id = zernio.create_post(k["api_key"], json.loads(payload), idem)
                 zid = new_id or zid
             except Exception as e:

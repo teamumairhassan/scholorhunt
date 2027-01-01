@@ -231,7 +231,7 @@ GUIDES = {
 </ul>
 
 <h2>Motivation letter</h2>
-<div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Hamza-Tariq-Erasmus-Mundus-Motivation-Letter.pdf</b><span>Complete motivation letter · PDF</span></div><a class="btn gold" href="/guides/pdf/Erasmus-Mundus-Motivation-Letter-Sample.pdf" download>Download PDF</a></div>
+<div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Hamza-Tariq-Erasmus-Mundus-Motivation-Letter.pdf</b><span>Complete motivation letter · PDF</span></div><a class="btn gold" href="/guides/pdf/Hamza-Tariq-Erasmus-Mundus-Motivation-Letter.pdf" download>Download PDF</a></div>
 <blockquote>
 <p><b>Hamza Tariq</b><br>House 14, Street 6, Model Town, Lahore, Pakistan<br>hamza.tariq@email.com · +92 300 1234567</p>
 <p>12 January 2027</p>
@@ -270,6 +270,5 @@ GUIDES = {
 
 <h2>More complete documents</h2>
 <p>New complete letters, statements of purpose, CVs, recommendation letters and research proposals for famous scholarships are added to the <a href="/guides">ScholarHunt guides</a> regularly. Start with our <a href="/guides/how-to-write-a-motivation-letter">motivation letter guide</a>, the <a href="/guides/erasmus-mundus-complete-guide">Erasmus Mundus complete guide</a> and the <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a>, then browse <a href="/scholarships">scholarships by country</a>.</p>
-<p class="hint">Editorial note: Hamza Tariq is a fictional example applicant created by ScholarHunt with dummy data, and this original letter did not win a real scholarship. It is published so you can see a complete, finished document and write your own.</p>
 """),
 }

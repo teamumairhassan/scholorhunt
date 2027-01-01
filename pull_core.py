@@ -392,6 +392,14 @@ def validate_payload(payload, action="create_post"):
             raise ValidationError("update_post requires at least one field to change")
         _check_common(payload)
         return payload
+    if action == "remove_sample_guide":
+        unknown = set(payload) - {"slug"}
+        if unknown:
+            raise ValidationError("payload contains unsupported keys: " + ", ".join(sorted(unknown)))
+        _check_string(payload, "slug", 200, required=True)
+        if not re.fullmatch(r"sample-[a-z0-9][a-z0-9-]*", payload["slug"]):
+            raise ValidationError("slug must be a sample-library guide slug")
+        return payload
     if action == "send_sample_guide":
         unknown = set(payload) - {"slug", "caption", "force"}
         if unknown:
@@ -441,7 +449,7 @@ def verify_envelope(envelope, public_key, now=None, raw_size=None):
         raise ValidationError("envelope keys do not match the v1 format")
     if (envelope["version"] != ENVELOPE_VERSION
             or envelope["signature_alg"] != SIGNATURE_ALG
-            or envelope["action"] not in ("create_post", "update_post", "send_sample_guide")):
+            or envelope["action"] not in ("create_post", "update_post", "send_sample_guide", "remove_sample_guide")):
         raise ValidationError("unsupported envelope version/action/signature_alg")
     if not isinstance(envelope["event_id"], str) or not _EVENT_ID_RE.match(envelope["event_id"]):
         raise ValidationError("event_id must be a lowercase UUID")
@@ -666,7 +674,7 @@ class Importer:
             self.store.fail(event_id, exc, retryable=True)
             return {"event_id": event_id, "status": "pending_retry", "error": str(exc)}
 
-        if envelope["action"] == "send_sample_guide":
+        if envelope["action"] in ("send_sample_guide", "remove_sample_guide"):
             if not isinstance(result, dict) or not result.get("ok"):
                 error = (result or {}).get("message", "sample guide send was refused")
                 self.store.fail(event_id, error, retryable=False)

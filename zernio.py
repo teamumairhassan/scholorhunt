@@ -86,7 +86,7 @@ def shorten(text, limit, link=""):
     return cut.rstrip() + "…" + tail
 
 
-def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False, pinterest_board="", story=False):
+def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=False, pinterest_board="", story=False, media_urls=None):
     """A caption may hold {link}: the website address of the post goes there (and is not added again at the end).
     Platforms with a short limit get the caption without it and the link at the end, as before."""
     short_text = text.replace("{link}", "").rstrip()
@@ -116,7 +116,7 @@ def build_payload(accounts, text, link, title, media_url, tiktok_privacy, video=
             p["platformSpecificData"] = {"contentType": "story"}
         platforms.append(p)
     payload = {"content": f"{text}\n\n{link}" if link else text, "platforms": platforms,
-               "mediaItems": [{"type": "video" if video else "image", "url": media_url}], "publishNow": True}
+               "mediaItems": [{"type": "video" if video else "image", "url": u} for u in (media_urls or [media_url])], "publishNow": True}
     if tiktok_privacy and any(a["platform"] == "tiktok" for a in accounts):
         payload["tiktokSettings"] = {"privacy_level": tiktok_privacy, "content_preview_confirmed": True,
                                      "express_consent_given": True}
