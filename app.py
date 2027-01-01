@@ -948,6 +948,7 @@ def article(slug):
     comments = db().execute("SELECT * FROM comments WHERE post_id=? ORDER BY id", (post["id"],)).fetchall()
     base = site_url()
     image = f"{base}/media/{post['thumb']}"
+    og_image = f"{base}/og/{post['thumb']}"  # 1200x630 JPEG under WhatsApp's preview size limit
     desc = mailer.excerpt(post["content_html"], 155).replace(" […]", "…")
     desc = re.sub(r"^(Overview|Introduction|About the [^:]{0,40})[:\s]+", "", desc)
     if len(desc) < 60:  # weak excerpt: describe the opportunity from its structured fields instead
@@ -974,7 +975,7 @@ def article(slug):
                    breadcrumbs(*crumbs, (post["title"], f"/post/{post['slug']}"))])
     return render_template("article.html", post=post, recent=recent, related=related, active=post["category"],
                            socials=social_links()[:7], comments=comments, meta_description=desc, og_type="article",
-                           og_title=post["title"], og_image=image, jsonld=data,
+                           og_title=post["title"], og_image=og_image, og_image_width=1200, og_image_height=630, jsonld=data,
                            published_time=post["published_at"])
 
 
@@ -1334,6 +1335,30 @@ def media(name):
             app.logger.exception("Could not resize image %s", name)
     resp = Response(data, mimetype="image/jpeg")
     # file names are random and never reused, so browsers and the Vercel CDN can keep them for good
+    resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return resp
+
+
+@app.get("/og/<name>")
+def og_image(name):
+    """Link-preview copy of a thumbnail: exactly 1200x630, compressed JPEG.
+
+    WhatsApp (and other preview crawlers) silently drop the thumbnail when
+    the og:image is too large or has no declared size, so previews point
+    here instead of at the full-size original. Centre-cropped to 1200x630,
+    quality 78 keeps it well under WhatsApp's ~300 KB preview limit.
+    """
+    row = db().execute("SELECT data FROM media WHERE name=?", (name,)).fetchone() or abort(404)
+    try:
+        img = Image.open(io.BytesIO(bytes(row["data"]))).convert("RGB")
+        img = ImageOps.fit(img, (1200, 630), Image.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=78, optimize=True, progressive=True)
+        data = out.getvalue()
+    except Exception:
+        app.logger.exception("Could not make OG image %s", name)
+        data = bytes(row["data"])
+    resp = Response(data, mimetype="image/jpeg")
     resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
     return resp
 

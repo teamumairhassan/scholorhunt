@@ -70,6 +70,7 @@ HOSTS = [  # (pattern for the referrer host, label); the first match wins
     (r"(^|\.)snapchat\.com$", "Snapchat"), (r"(^|\.)threads\.(net|com)$", "Threads"),
     (r"(^|\.)(chatgpt\.com|openai\.com)$", "ChatGPT"), (r"(^|\.)perplexity\.ai$", "Perplexity"),
 ]
+SOURCE_LABELS = {"Direct": "Direct / App clicks (WhatsApp, Telegram)"}  # display name only; stored value stays "Direct"
 SOURCE_COLORS = {"Direct": "#64748b", "Google": "#ea4335", "Facebook": "#1877f2", "Instagram": "#e1306c",
                  "LinkedIn": "#0a66c2", "X (Twitter)": "#111827", "Threads": "#111827", "WhatsApp": "#25d366",
                  "Telegram": "#229ed9", "YouTube": "#ff0000", "TikTok": "#111827", "Bing": "#0c8484",
@@ -362,7 +363,7 @@ def report(con, days):
         "vs_label": "yesterday" if days == 1 else f"prev. {days} days",
         "countries": share_list(top("country", 10), visitors, COUNTRIES, chips=True),
         "cities": [{"label": f"{r['label']}", "n": r["n"]} for r in top("city", 8) if r["label"]],
-        "sources": [{"label": r["label"], "n": r["n"], "pct": round(100 * r["n"] / entry_all),
+        "sources": [{"label": SOURCE_LABELS.get(r["label"], r["label"]), "n": r["n"], "pct": round(100 * r["n"] / entry_all),
                      "color": SOURCE_COLORS.get(r["label"], "#0b2457")} for r in sources],
         "devices": share_list(top("device"), visitors), "systems": share_list(top("os"), visitors),
         "browsers": share_list(top("browser"), visitors), "languages": share_list(top("lang", 6), visitors, LANGUAGES),
@@ -376,7 +377,7 @@ def report(con, days):
                     "action": f"Clicked {CLICKS[r['kind']]}" if r["kind"] in CLICKS else "Viewed",
                     "page": page_label(r["path"], titles), "path": r["path"],
                     "place": ", ".join(x for x in (r["city"], COUNTRIES.get(r["country"], r["country"])) if x) or "Unknown",
-                    "tech": f"{r['device']} · {r['os']} · {r['browser']}", "source": r["source"],
+                    "tech": f"{r['device']} · {r['os']} · {r['browser']}", "source": SOURCE_LABELS.get(r["source"], r["source"]),
                     "kind": r["kind"], "color": SOURCE_COLORS.get(r["source"], "#0b2457")} for r in recent],
         "total_rows": one("SELECT COUNT(*) AS n FROM visits"),
         "geo_known": one("SELECT COUNT(*) AS n FROM visits WHERE kind='view' AND day>=? AND country<>''", start),
