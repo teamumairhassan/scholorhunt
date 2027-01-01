@@ -169,7 +169,8 @@ NEW_COLUMNS = (("body_html", "TEXT NOT NULL DEFAULT ''"), ("note", "TEXT NOT NUL
                ("daily_limit", "INTEGER NOT NULL DEFAULT 30"), ("limit_day", "TEXT NOT NULL DEFAULT ''"),
                ("trouble", "INTEGER NOT NULL DEFAULT 0"), ("pace_log", "TEXT NOT NULL DEFAULT ''"),
                ("track_opens", "INTEGER NOT NULL DEFAULT 0"), ("invite", "INTEGER NOT NULL DEFAULT 0"),
-               ("seed_to", "TEXT NOT NULL DEFAULT ''"), ("seed_day", "TEXT NOT NULL DEFAULT ''"))
+               ("seed_to", "TEXT NOT NULL DEFAULT ''"), ("seed_day", "TEXT NOT NULL DEFAULT ''"),
+               ("manual_daily_limit", "INTEGER NOT NULL DEFAULT 0"), ("manual_until", "TEXT NOT NULL DEFAULT ''"))
 
 
 CLICK_COLUMNS = (("clicked_at", "TEXT"), ("clicks", "INTEGER NOT NULL DEFAULT 0"),
@@ -980,6 +981,9 @@ def iso_to_ts(iso):
 
 def day_cap(camp, now):
     """How many mails may go out on the day of 'now' (None = no daily limit). Day 1 = the day the campaign started."""
+    manual = autopace.val(camp, "manual_daily_limit", 0)
+    if manual and autopace.val(camp, "manual_until", "") >= now.astimezone(tz_of(camp["tz"])).date().isoformat():
+        return int(manual)  # owner-set pace for a fixed number of days; bounce/throttle guards still apply
     if autopace.val(camp, "auto_pace"):
         tz = tz_of(camp["tz"])
         since = datetime.fromisoformat(camp["limit_day"]).date() if camp["limit_day"] else A.now_utc().astimezone(tz).date()
@@ -1135,8 +1139,12 @@ def new_day(con, camp, c, now):
 
 def slow_down(con, camp, reason):
     limit = max(autopace.FLOOR, camp["daily_limit"] // 2)
-    set_campaign(con, camp["id"], daily_limit=limit, trouble=1,
-                 pace_log=autopace.add_log(camp, A.now_utc().date().isoformat(), limit, reason))
+    fields = {"daily_limit": limit, "trouble": 1,
+              "pace_log": autopace.add_log(camp, A.now_utc().date().isoformat(), limit, reason)}
+    manual = autopace.val(camp, "manual_daily_limit", 0)
+    if manual:  # the mail server asked to slow down: a manual pace must obey too
+        fields["manual_daily_limit"] = max(autopace.FLOOR, int(manual) // 2)
+    set_campaign(con, camp["id"], **fields)
 
 
 def send_seed(con, camp, c, smtp, now):
@@ -1174,6 +1182,14 @@ def _tick(con, cid, budget):
         set_campaign(con, cid, bounce_paused=1)
         pause_with(con, cid, f"{n['bounced']} of {out} mails bounced. Sending more to a bad list sends you to spam: check the list, then press Resume.")
         return "paused: too many bounces"
+    # daily guard (also under a manual pace): a bad day pauses instead of burning the domain
+    tz = tz_of(camp["tz"])
+    local = now.astimezone(tz)
+    start = datetime(local.year, local.month, local.day, tzinfo=tz).astimezone(timezone.utc)
+    sent_d, bounced_d, _u = autopace.day_stats(con, cid, start.isoformat(), (start + timedelta(days=1)).isoformat())
+    if bounced_d >= 5 and sent_d and bounced_d > sent_d * BOUNCE_LIMIT:
+        pause_with(con, cid, f"{bounced_d} of today's {sent_d} mails bounced. Paused to protect the domain: check the list, then press Resume.")
+        return "paused: too many bounces today"
     c = cfg(con)
     if not smtp_ready(c):
         set_campaign(con, cid, last_error="Email settings are not complete. Open Email > Settings.")

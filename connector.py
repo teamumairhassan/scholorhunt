@@ -1076,6 +1076,55 @@ def t_per_day(a):
     return {"posts_per_day": n, "daily_times_berlin": A.slot_label(n)}
 
 
+def t_email_campaigns(a):
+    """Email campaigns with pace settings and counts. No recipient addresses."""
+    con = A.db()
+    ec = A.emailcenter
+    ec.ensure_tables(con)
+    out = []
+    for camp in con.execute("SELECT * FROM email_campaigns ORDER BY id DESC LIMIT 20").fetchall():
+        d = dict(camp)
+        keep = ("id", "name", "status", "chunk_size", "wait_min", "wait_max", "send_delay", "win_on", "win_start",
+                "win_end", "tz", "warm_on", "warm_start", "warm_step", "auto_pace", "hour_cap", "daily_limit",
+                "limit_day", "manual_daily_limit", "manual_until", "next_run_at", "last_error", "note", "pace_log",
+                "created_at", "started_at", "bounce_paused", "track_opens")
+        out.append({**{k: d.get(k) for k in keep}, "counts": ec.counts_of(con, camp["id"]),
+                    "sent_today": ec.sent_today(con, camp, A.now_utc()), "day_cap": ec.day_cap(camp, A.now_utc())})
+    return {"campaigns": out}
+
+
+def t_set_campaign_pace(a):
+    """Set a fixed daily pace for N days plus batch rhythm. Bounce/throttle guards still apply."""
+    con = A.db()
+    ec = A.emailcenter
+    ec.ensure_tables(con)
+    camp = con.execute("SELECT * FROM email_campaigns WHERE id=?", (int(a.get("id") or 0),)).fetchone()
+    if not camp:
+        raise ToolError("No campaign with that id.")
+    def clamp(key, low, high, default):
+        try:
+            return max(low, min(high, int(a[key])))
+        except (KeyError, TypeError, ValueError):
+            return default
+    days = clamp("days", 1, 14, 3)
+    tz = ec.tz_of(camp["tz"])
+    until = (A.now_utc().astimezone(tz).date() + timedelta(days=days - 1)).isoformat()
+    fields = {"manual_daily_limit": clamp("daily_limit", 1, 1000, 0), "manual_until": until,
+              "hour_cap": clamp("hour_cap", 1, 200, camp["hour_cap"]),
+              "chunk_size": clamp("chunk_size", 1, 100, camp["chunk_size"]),
+              "wait_min": clamp("wait_min", 0, 240, camp["wait_min"]),
+              "wait_max": clamp("wait_max", 0, 240, camp["wait_max"]),
+              "send_delay": clamp("send_delay", 0, 60, camp["send_delay"]),
+              "win_on": 1, "win_start": clamp("win_start", 0, 23, camp["win_start"]),
+              "win_end": clamp("win_end", 1, 24, camp["win_end"]), "next_run_at": None}
+    if fields["wait_min"] > fields["wait_max"]:
+        fields["wait_min"], fields["wait_max"] = fields["wait_max"], fields["wait_min"]
+    if fields["win_start"] >= fields["win_end"]:
+        raise ToolError("win_start must be before win_end.")
+    ec.set_campaign(con, camp["id"], **fields)
+    return t_email_campaigns(a)
+
+
 def t_lib_list(a):
     con = A.db()
     status = (a.get("status") or "unused").lower()
@@ -1224,6 +1273,15 @@ TOOLS = [
      obj({**ID, "to": {"type": "string", "enum": ["top", "bottom", "up", "down"]}}, ["id", "to"]), t_move),
     ("set_posts_per_day", "Set how many queued posts go out each day (1-48, default 8). They are spread evenly from 00:00 German time "
      "(8 = every 3 hours, 12 = every 2 hours).", obj({"count": {"type": "integer"}}, ["count"]), t_per_day),
+    ("email_campaigns", "List Admin > Email campaigns with counts and pace settings (no recipient addresses).",
+     obj({}), t_email_campaigns),
+    ("set_email_campaign_pace", "Set a fixed daily sending pace for a campaign for N days (manual_daily_limit until a date), "
+     "plus hour cap, chunk size, wait minutes, send delay and sending window hours in the campaign timezone. "
+     "Bounce and mail-server throttle guards still pause/halve sending. Returns the campaign list.",
+     obj({**ID, "daily_limit": {"type": "integer"}, "days": {"type": "integer"}, "hour_cap": {"type": "integer"},
+          "chunk_size": {"type": "integer"}, "wait_min": {"type": "integer"}, "wait_max": {"type": "integer"},
+          "send_delay": {"type": "integer"}, "win_start": {"type": "integer"}, "win_end": {"type": "integer"}},
+         ["id", "daily_limit"]), t_set_campaign_pace),
 ]
 TOOL_MAP = {name: (desc, schema, fn) for name, desc, schema, fn in TOOLS}
 # the category help text needs the live category list, so it is filled in by init()
