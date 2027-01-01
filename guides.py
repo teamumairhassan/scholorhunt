@@ -232,6 +232,7 @@ GUIDES = {
 
 <h2>Motivation letter</h2>
 <div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Hamza-Tariq-Erasmus-Mundus-Motivation-Letter.pdf</b><span>Complete motivation letter · PDF</span></div><a class="btn gold" href="/guides/pdf/Hamza-Tariq-Erasmus-Mundus-Motivation-Letter.pdf" download>Download PDF</a></div>
+<iframe class="pdf-viewer" src="/guides/pdf/Hamza-Tariq-Erasmus-Mundus-Motivation-Letter.pdf" title="Hamza Tariq Erasmus Mundus Motivation Letter PDF" loading="lazy"></iframe>
 <blockquote>
 <p><b>Hamza Tariq</b><br>House 14, Street 6, Model Town, Lahore, Pakistan<br>hamza.tariq@email.com · +92 300 1234567</p>
 <p>12 January 2027</p>

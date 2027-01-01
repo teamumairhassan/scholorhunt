@@ -581,3 +581,4 @@ nav.country-chips{background:#f4f7fb;border:1px solid var(--line);border-radius:
 .pdf-box .btn{margin-top:0;white-space:nowrap}
 .legal blockquote{margin:1rem 0;padding:1.2rem 1.4rem;border:1px solid var(--line,#ddd);border-left:5px solid var(--navy,#0b2457);background:#fbfcfe;border-radius:.6rem}
 .legal blockquote p{line-height:1.85}
+.pdf-viewer{width:100%;height:42rem;max-height:85vh;border:1px solid var(--line,#ddd);border-radius:.6rem;background:#fff;margin:.4rem 0 1.2rem}
