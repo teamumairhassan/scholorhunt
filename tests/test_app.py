@@ -682,6 +682,16 @@ sm = pc.get("/sitemap.xml").get_data(as_text=True)
 assert "https://example.test/post/" in sm and "/category/internships" in sm and "sample-" not in sm and "/admin" not in sm
 assert "noindex" in pc.get("/subscribe").headers.get("X-Robots-Tag", "") and "noindex" in pc.get("/?q=abc").headers.get("X-Robots-Tag", "")
 assert "X-Robots-Tag" not in pc.get("/").headers
+# AdSense readiness: ad code only on content pages, never on forms/search/admin;
+# category pages carry a real intro, guides label the fictional example applicant.
+assert "adsbygoogle" in home and "adsbygoogle" in art
+assert "adsbygoogle" not in pc.get("/subscribe").get_data(as_text=True)
+assert "adsbygoogle" not in pc.get("/?q=abc").get_data(as_text=True)
+assert "adsbygoogle" not in pc.get("/no-such-page-xyz").get_data(as_text=True)
+cat = pc.get("/category/internships").get_data(as_text=True)
+assert "checked against the official source" in cat
+assert "fictional example applicant" in pc.get("/guides/how-to-write-a-scholarship-cv").get_data(as_text=True)
+assert "Engr. Umair Hassan" in pc.get("/page/about-us").get_data(as_text=True)
 # GSC cleanup: utility endpoints must not surface as Other 4xx; truncated old
 # post slugs redirect only to an unambiguous live post.
 share_id = one("SELECT id FROM posts WHERE slug=?", slug)["id"]

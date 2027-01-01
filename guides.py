@@ -42,7 +42,7 @@ GUIDES = {
 <li>Save it with a clear file name, for example <i>YourName-Motivation-Letter.pdf</i>, if a PDF is asked for.</li>
 </ul>
 <h2>5. See a complete finished letter</h2>
-<p>Reading a real, complete letter teaches more than an outline. Download the full motivation letter of Ayesha Khan, a chemistry graduate from Faisalabad applying for a master's in environmental science — opening, her project story, why that programme, her honest grades paragraph, and her plan after graduating, all in one finished document.</p>
+<p>Reading a complete example letter teaches more than an outline. Download the full motivation letter of Ayesha Khan, our fictional example applicant — a chemistry graduate from Faisalabad applying for a master's in environmental science — opening, her project story, why that programme, her honest grades paragraph, and her plan after graduating, all in one finished document.</p>
 <div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Ayesha-Khan-Motivation-Letter.pdf</b><span>Complete 2-page motivation letter · PDF</span></div><a class="btn gold" href="/guides/pdf/Ayesha-Khan-Motivation-Letter.pdf" download>Download PDF</a></div>
 <p>Use it to see the structure and tone, then write your own story in your own words. Committees recognise copied letters quickly — yours must sound like you.</p>
 <p>Ready to find a scholarship to apply to? Browse <a href="/scholarships">scholarships by country</a> or see what is <a href="/deadline-soon">closing soon</a>. You can also read our <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a> so nothing is missing.</p>
@@ -94,7 +94,7 @@ GUIDES = {
 <li>Never pay anyone who promises you an Erasmus Mundus seat. Applying is free, and selection is done only by the universities.</li>
 </ul>
 <h2>See a complete Erasmus Mundus application file</h2>
-<p>Download Ayesha's full application file: her shortlist tracker with deadlines copied from the official programme pages, her tailored "why this programme" statement written for one specific joint master, and the exact list of documents she uploaded with their file names.</p>
+<p>Download the full application file of Ayesha, our fictional example applicant: her shortlist tracker with deadlines copied from the official programme pages, her tailored "why this programme" statement written for one specific joint master, and the exact list of documents she uploaded with their file names.</p>
 <div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Ayesha-Khan-Erasmus-Mundus-Application.pdf</b><span>Tracker + tailored statement + uploaded documents · PDF</span></div><a class="btn gold" href="/guides/pdf/Ayesha-Khan-Erasmus-Mundus-Application.pdf" download>Download PDF</a></div>
 <p>Make your own tracker the same way from day one — it stops the most common mistake, mixing up deadlines and documents between programmes.</p>
 <p>New Erasmus Mundus and other European opportunities are posted on ScholarHunt as they open. Browse <a href="/scholarships">all scholarships</a>, check <a href="/deadline-soon">deadlines closing soon</a>, and tap the bookmark icon to save the ones you like — no sign-in needed.</p>
@@ -146,9 +146,9 @@ GUIDES = {
 <li>Paying an agent who promises a guaranteed scholarship. Real scholarships do not work that way.</li>
 </ul>
 <h2>Download a filled-in checklist and a recommendation letter</h2>
-<p>Here is Ayesha's own documents folder, filled in: every document, its file name, what is done, what she is still waiting for, her pre-submit rules, and the exact email she sent her professor asking for a recommendation letter.</p>
+<p>Here is the documents folder of Ayesha, our fictional example applicant, filled in: every document, its file name, what is done, what she is still waiting for, her pre-submit rules, and the exact email she sent her professor asking for a recommendation letter.</p>
 <div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Ayesha-Khan-Documents-Checklist.pdf</b><span>Filled checklist + referee-request email · PDF</span></div><a class="btn gold" href="/guides/pdf/Ayesha-Khan-Documents-Checklist.pdf" download>Download PDF</a></div>
-<p>And this is the recommendation letter her supervisor wrote for her — notice how it gives real examples from her project instead of only praise. That is what a strong letter looks like.</p>
+<p>And this is the example recommendation letter written for her — notice how it gives specific examples from her project instead of only praise. That is what a strong letter looks like.</p>
 <div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Recommendation-Letter-Ayesha-Khan.pdf</b><span>Complete recommendation letter from her supervisor · PDF</span></div><a class="btn gold" href="/guides/pdf/Recommendation-Letter-Ayesha-Khan.pdf" download>Download PDF</a></div>
 <p>Documents ready? Find your next opportunity in <a href="/scholarships">scholarships by country</a> or see <a href="/deadline-soon">what closes soon</a>, and tap the bookmark icon to save the ones you like — no sign-in needed.</p>
 """),
@@ -179,7 +179,7 @@ GUIDES = {
 </ul>
 
 <h2>Download the complete CV</h2>
-<p>Here is Ayesha Khan's finished scholarship CV as a PDF — profile, education with results, laboratory internship, volunteer teaching, skills with honest language levels, awards and references, laid out exactly as she would upload it.</p>
+<p>Here is the finished scholarship CV of Ayesha Khan, our fictional example applicant, as a PDF — profile, education with results, laboratory internship, volunteer teaching, skills with honest language levels, awards and references, laid out exactly as she would upload it.</p>
 <div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Ayesha-Khan-CV.pdf</b><span>Complete scholarship CV · PDF</span></div><a class="btn gold" href="/guides/pdf/Ayesha-Khan-CV.pdf" download>Download PDF</a></div>
 <p>Copy the structure and order, replace every detail with your own, and keep it to the same clean length.</p>
 <p>CV ready? Pair it with a strong <a href="/guides/how-to-write-a-motivation-letter">motivation letter</a>, check the <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a>, then browse <a href="/scholarships">scholarships by country</a>.</p>
@@ -200,7 +200,7 @@ GUIDES = {
 </ul>
 
 <h2>Download the complete emails</h2>
-<p>Here are both emails Ayesha sent to a professor whose paper she had actually read — the full first email with subject line and attachments, and the one polite follow-up she sent twelve days later.</p>
+<p>Here are both example emails from Ayesha, our fictional example applicant, to a professor whose paper she had read — the full first email with subject line and attachments, and the one polite follow-up she sent twelve days later.</p>
 <div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Email-to-Professor-Ayesha-Khan.pdf</b><span>First email + follow-up email · PDF</span></div><a class="btn gold" href="/guides/pdf/Email-to-Professor-Ayesha-Khan.pdf" download>Download PDF</a></div>
 <p>Notice what makes it work: she names the professor's exact research, connects it to her own project in two sentences, asks one clear question, and attaches a CV with a proper file name.</p>
 

@@ -3,8 +3,9 @@
 {% block body %}
 {% include "_social.html" %}
 <h1 class="section-title">{{ heading }}</h1>
+{% if filters is not defined and meta_description and not q %}<p class="page-intro">{{ meta_description }} Every listing is checked against the official source and links to it, so you can confirm eligibility and the deadline before you apply.</p>{% endif %}
 {% if filters is defined %}
-{% if meta_description and show_intro is not defined or meta_description and show_intro %}<p class="page-intro">{{ meta_description }}</p>{% endif %}
+{% if meta_description and show_intro is not defined or meta_description and show_intro %}<p class="page-intro">{{ meta_description }} Open a listing to see who can apply, what the funding covers, the documents needed and the official application link. Deadlines can move, so always confirm the final date on the official page.</p>{% endif %}
 {% if not country_locked %}
 <nav class="country-chips" aria-label="Scholarships by country">
   <span>Popular countries:</span>

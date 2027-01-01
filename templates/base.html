@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="p:domain_verify" content="b0f5def46ce7c6c286d78be1140f09b3"/>
 <meta name="google-adsense-account" content="ca-pub-5374189109113161">
-<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5374189109113161" crossorigin="anonymous"></script>
+{% if request.endpoint in ("home","category","scholarships","country_page","deadline_soon","article","page","guides","guide") and not request.args.get("q") %}<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5374189109113161" crossorigin="anonymous"></script>{% endif %}
 <title>{% block title %}ScholarHunt{% endblock %}</title>
 <meta name="description" content="{{ meta_description or DEFAULT_DESC }}">
 <link rel="canonical" href="{{ CANONICAL }}">

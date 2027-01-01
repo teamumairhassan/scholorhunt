@@ -1,7 +1,7 @@
 """Text of the public pages (/page/<slug>). Written in plain English.
 {email} is replaced by the contact email from Admin > Settings."""
 
-UPDATED = "December 27, 2026"
+UPDATED = "January 1, 2027"
 
 PAGES = {
 "about-us": ("About Us", """
@@ -9,7 +9,7 @@ PAGES = {
 <p>Finding funding should not mean opening forty tabs and still missing the deadline. ScholarHunt brings scholarships, fellowships, internships, jobs, summer schools and conferences together, then explains each one in plain words — who it is for, what it pays, and when you have to apply.</p>
 
 <h2>Who We Are</h2>
-<p>We follow calls from universities, governments, employers and funders around the world and pick out the ones worth your time. A lot of good opportunities are buried in long official pages; our job is to dig out the useful parts without changing what they actually say.</p>
+<p>ScholarHunt was founded by Engr. Umair Hassan, a Computer Engineering graduate of Air University, Islamabad, who is pursuing an MS in Artificial Intelligence at FAU Erlangen-Nürnberg, Germany. We follow calls from universities, governments, employers and funders around the world and pick out the ones worth your time. A lot of good opportunities are buried in long official pages; our job is to dig out the useful parts without changing what they actually say.</p>
 
 <h2>What You Will Find Here</h2>
 <ul>
@@ -102,7 +102,7 @@ PAGES = {
 <p>When you comment on our social media accounts, the platform's own privacy policy applies too. Our pages have share buttons and links to social media and to official scholarship websites. These sites are not ours. They have their own privacy policies and may collect data about you when you use them. We are not responsible for what they do.</p>
 
 <h2>4a. Advertising (Google AdSense)</h2>
-<p>We show ads through Google AdSense to help pay for running ScholarHunt. Google and its partners may use cookies or similar technology to show ads based on your visits to this and other websites, and to measure how ads perform. Google explains how it uses this data at <a href="https://policies.google.com/technologies/partner-sites" rel="noopener noreferrer" target="_blank">policies.google.com/technologies/partner-sites</a>. You can turn off personalised ads in your <a href="https://adssettings.google.com" rel="noopener noreferrer" target="_blank">Google Ads Settings</a>, or block cookies in your browser. Turning ads off does not stop you reading ScholarHunt.</p>
+<p>We show ads through Google AdSense to help pay for running ScholarHunt. Google and its partners may use cookies or similar technology to show ads based on your visits to this and other websites, and to measure how ads perform. Google explains how it uses this data at <a href="https://policies.google.com/technologies/partner-sites" rel="noopener noreferrer" target="_blank">policies.google.com/technologies/partner-sites</a>. You can turn off personalised ads in your <a href="https://adssettings.google.com" rel="noopener noreferrer" target="_blank">Google Ads Settings</a>, or block cookies in your browser. Turning ads off does not stop you reading ScholarHunt. Where consent is required, for example in the EEA and the UK, a consent message lets you choose whether personalised ads may be used; you can change that choice through the privacy options shown with the ads.</p>
 
 <h2>5. Cookies</h2>
 <p>Please read our <a href="/page/cookie-policy">Cookie Policy</a> to learn how we use cookies.</p>
