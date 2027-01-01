@@ -702,6 +702,20 @@ assert "G-WL4WJGTWCW" not in pc.get("/?q=abc").get_data(as_text=True)
 assert "G-WL4WJGTWCW" not in pc.get("/no-such-page-xyz").get_data(as_text=True)
 assert "G-WL4WJGTWCW" not in pc.get("/admin/login").get_data(as_text=True)
 assert "Google Analytics" in pc.get("/page/privacy-policy").get_data(as_text=True)
+
+# Admin > Google dashboard: admin-only, noindex, honest setup-pending state
+# (no service-account key in tests -> no invented Google numbers).
+assert pc.get("/admin/google").status_code == 302
+google_page = c.get("/admin/google")
+assert google_page.status_code == 200
+assert "noindex" in google_page.headers.get("X-Robots-Tag", "")
+google_html = google_page.get_data(as_text=True)
+assert "G-WL4WJGTWCW" in google_html and "Not connected yet" in google_html
+assert "sc-domain:scholarhunt.site" in google_html
+assert "Active users now" not in google_html  # nothing faked before setup
+c.post("/admin/google/settings", data={"csrf": token(), "what": "save_key",
+                                       "service_account_json": "{not a key"})
+assert "Not connected yet" in c.get("/admin/google").get_data(as_text=True)
 cat = pc.get("/category/internships").get_data(as_text=True)
 assert "checked against the official source" in cat
 assert "fictional example applicant" in pc.get("/guides/how-to-write-a-scholarship-cv").get_data(as_text=True)

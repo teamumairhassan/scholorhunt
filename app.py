@@ -2769,6 +2769,8 @@ import social_insights  # noqa: E402  (platform insights from Zernio; adds the a
 social_insights.init(sys.modules[__name__])
 import emailcenter  # noqa: E402  (Admin > Email: mailbox settings, inbox, compose, bulk campaigns)
 emailcenter.init(sys.modules[__name__])
+import google_dashboard  # noqa: E402  (Admin > Google: GA4 + Search Console via official APIs)
+google_dashboard.init(sys.modules[__name__])
 
 
 if os.environ.get("RUN_SCHEDULER", "").strip().lower() in ("1", "true", "yes", "on") and not ON_VERCEL:

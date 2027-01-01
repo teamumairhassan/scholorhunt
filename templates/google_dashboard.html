@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Google Analytics &amp; Search Console - ScholarHunt{% endblock %}
+{% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% macro bars(rows, unit) %}
+  {% set top = rows[0].n if rows else 1 %}
+  {% for r in rows %}
+  <div class="an-bar" title="{{ r.label }}: {{ r.n }} {{ unit }}">
+    <span class="an-l"><span>{{ r.label }}</span></span>
+    <span class="an-t"><i class="t-blue" style="width:{{ [100 * r.n // top, 2]|max if r.n else 0 }}%"></i></span>
+    <span class="an-v">{{ '{:,}'.format(r.n) }}</span>
+  </div>
+  {% else %}<p class="empty">No data yet.</p>{% endfor %}
+{% endmacro %}
+{% block body %}
+{% include "_adminbar.html" %}
+<div class="panel an">
+  <header class="an-hero">
+    <div>
+      <h2>Google Analytics &amp; Search Console</h2>
+      <p>GA4 measurement ID {{ measurement_id }} · Search Console {{ gsc_site }} · checked {{ fetched }} (Berlin)</p>
+    </div>
+  </header>
+
+  {% if own %}
+  <section class="an-card">
+    <div class="an-card-h"><h3>ScholarHunt's own analytics — today (for comparison)</h3></div>
+    <p class="hint">{{ own.visitors }} visitors · {{ own.views }} page views · {{ own.active_now }} active in the last 30 min.
+    Full detail on the <a href="{{ url_for('analytics_page') }}">Analytics page</a>. Google's numbers below are counted
+    differently (consent, ad blockers), so small differences are normal.</p>
+  </section>
+  {% endif %}
+
+  <section class="an-card">
+    <div class="an-card-h"><h3>Google Analytics 4</h3></div>
+    {% if ga %}
+    <div class="an-kpis">
+      <div class="an-kpi k-green"><small>Active users now</small><b>{{ ga.active_now }}</b>
+        <div class="an-live">realtime, last 30 min</div></div>
+      <div class="an-kpi k-blue"><small>Users today</small><b>{{ '{:,}'.format(ga.today.users) }}</b>
+        <div class="an-live">{{ '{:,}'.format(ga.today.views) }} page views</div></div>
+      <div class="an-kpi k-navy"><small>Users, 28 days</small><b>{{ '{:,}'.format(ga.last28.users) }}</b>
+        <div class="an-live">{{ '{:,}'.format(ga.last28.views) }} page views · {{ '{:,}'.format(ga.last28.sessions) }} sessions</div></div>
+    </div>
+    <div class="an-grid">
+      <section class="an-card"><div class="an-card-h"><h3>Top pages (28 days, views)</h3></div>{{ bars(ga.pages, 'views') }}</section>
+      <section class="an-card"><div class="an-card-h"><h3>Top countries (28 days, users)</h3></div>{{ bars(ga.countries, 'users') }}</section>
+      <section class="an-card"><div class="an-card-h"><h3>Top sources (28 days, sessions)</h3></div>{{ bars(ga.sources, 'sessions') }}</section>
+    </div>
+    {% elif connected %}
+    <p class="empty">Connected as {{ service_email }}, but Google Analytics answered with an error:</p>
+    <p class="hint">{{ ga_error }}</p>
+    <p class="hint">Usually this means the service-account email still has to be added to the GA4 property
+    (Analytics &gt; Admin &gt; Property access management &gt; add {{ service_email }} as Viewer),
+    or the Analytics Data API is not enabled in the Google Cloud project yet.</p>
+    {% else %}
+    <p class="empty">Not connected yet — no Google numbers are shown until the one-time setup below is done.</p>
+    {% endif %}
+  </section>
+
+  <section class="an-card">
+    <div class="an-card-h"><h3>Google Search Console (28 days)</h3></div>
+    {% if gsc %}
+    <div class="an-kpis">
+      <div class="an-kpi k-blue"><small>Clicks</small><b>{{ '{:,}'.format(gsc.clicks) }}</b>
+        <div class="an-live">{{ gsc.start }} to {{ gsc.end }}</div></div>
+      <div class="an-kpi k-navy"><small>Impressions</small><b>{{ '{:,}'.format(gsc.impressions) }}</b>
+        <div class="an-live">times shown in Google</div></div>
+      <div class="an-kpi k-green"><small>CTR</small><b>{{ gsc.ctr }}%</b>
+        <div class="an-live">average position {{ gsc.position }}</div></div>
+      {% if gsc.indexed is not none %}
+      <div class="an-kpi k-gold"><small>Indexed (sitemap)</small><b>{{ '{:,}'.format(gsc.indexed) }}</b>
+        <div class="an-live">of {{ '{:,}'.format(gsc.submitted) }} submitted</div></div>
+      {% endif %}
+    </div>
+    <div class="a-scroll"><table class="an-table">
+      <tr><th>Top query</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr>
+      {% for r in gsc.queries %}<tr><td class="pg">{{ r.label }}</td><td><b>{{ r.clicks }}</b></td><td>{{ r.impressions }}</td><td>{{ r.ctr }}%</td><td>{{ r.position }}</td></tr>
+      {% else %}<tr><td colspan="5" class="empty">No query data yet.</td></tr>{% endfor %}
+    </table></div>
+    <div class="a-scroll"><table class="an-table">
+      <tr><th>Top page</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Position</th></tr>
+      {% for r in gsc.pages %}<tr><td class="pg">{{ r.label }}</td><td><b>{{ r.clicks }}</b></td><td>{{ r.impressions }}</td><td>{{ r.ctr }}%</td><td>{{ r.position }}</td></tr>
+      {% else %}<tr><td colspan="5" class="empty">No page data yet.</td></tr>{% endfor %}
+    </table></div>
+    {% elif connected %}
+    <p class="empty">Connected as {{ service_email }}, but Search Console answered with an error:</p>
+    <p class="hint">{{ gsc_error }}</p>
+    <p class="hint">Usually this means the service-account email still has to be added to the Search Console
+    property (Search Console &gt; Settings &gt; Users and permissions &gt; add {{ service_email }}, Restricted is enough),
+    or the Search Console API is not enabled in the Google Cloud project yet.</p>
+    {% else %}
+    <p class="empty">Not connected yet — no Google numbers are shown until the one-time setup below is done.</p>
+    {% endif %}
+  </section>
+
+  <section class="an-card">
+    <div class="an-card-h"><h3>One-time setup{% if connected %} (connected as {{ service_email }}){% endif %}</h3></div>
+    <ol class="hint">
+      <li>Google Cloud Console (console.cloud.google.com) → create or pick a project → enable three APIs:
+        <b>Google Analytics Data API</b>, <b>Google Analytics Admin API</b>, <b>Google Search Console API</b>.</li>
+      <li>Same project → IAM &amp; Admin → Service Accounts → create one (no roles needed) → Keys → Add key → JSON.
+        A file downloads.</li>
+      <li>Paste the whole contents of that JSON file into the box below and save. It is stored only on this
+        server and never shown again.</li>
+      <li>Add the service-account email (shown here after saving) in two places:
+        Analytics → Admin → Property access management → <b>Viewer</b>; and
+        Search Console → Settings → Users and permissions → <b>Restricted</b>.</li>
+      <li>Reload this page. Numbers appear above; they refresh at most every 10 minutes.</li>
+    </ol>
+    <form method="post" action="{{ url_for('google_dashboard_settings') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="what" value="save_key">
+      <label>Service-account JSON key
+        <textarea name="service_account_json" rows="4" autocomplete="off" spellcheck="false"
+          placeholder='{"type": "service_account", "client_email": "...", "private_key": "..."}'></textarea></label>
+      <button class="btn gold">Save key on server</button>
+    </form>
+    <form method="post" action="{{ url_for('google_dashboard_settings') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="what" value="save_ids">
+      <label>GA4 property ID (numbers only; leave empty to auto-detect)
+        <input name="ga_property_id" value="{{ ga_property_id }}" inputmode="numeric"></label>
+      <label>Search Console property
+        <input name="gsc_site" value="{{ gsc_site }}"></label>
+      <button class="btn ghost">Save IDs</button>
+    </form>
+    {% if connected %}
+    <form method="post" action="{{ url_for('google_dashboard_settings') }}"
+          onsubmit="return confirm('Remove the service-account key from this server?')">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="what" value="clear_key">
+      <button class="mini">Remove saved key</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
