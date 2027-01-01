@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="p:domain_verify" content="b0f5def46ce7c6c286d78be1140f09b3"/>
 <meta name="google-adsense-account" content="ca-pub-5374189109113161">
-{% if request.endpoint in ("home","category","scholarships","country_page","deadline_soon","article","page","guides","guide") and not request.args.get("q") %}<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5374189109113161" crossorigin="anonymous"></script>{% endif %}
+{% if request.endpoint in ("home","category","scholarships","country_page","deadline_soon","article","page","guides","guide") and not request.args.get("q") %}<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5374189109113161" crossorigin="anonymous"></script>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-WL4WJGTWCW"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('consent','default',{'ad_storage':'denied','ad_user_data':'denied','ad_personalization':'denied','analytics_storage':'denied','region':['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH']});gtag('consent','default',{'ad_storage':'granted','ad_user_data':'granted','ad_personalization':'granted','analytics_storage':'granted'});gtag('js',new Date());gtag('config','G-WL4WJGTWCW');</script>{% endif %}
 <title>{% block title %}ScholarHunt{% endblock %}</title>
 <meta name="description" content="{{ meta_description or DEFAULT_DESC }}">
 <link rel="canonical" href="{{ CANONICAL }}">

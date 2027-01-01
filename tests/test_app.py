@@ -693,6 +693,15 @@ assert "adsbygoogle" in home and "adsbygoogle" in art
 assert "adsbygoogle" not in pc.get("/subscribe").get_data(as_text=True)
 assert "adsbygoogle" not in pc.get("/?q=abc").get_data(as_text=True)
 assert "adsbygoogle" not in pc.get("/no-such-page-xyz").get_data(as_text=True)
+# Google Analytics 4 (G-WL4WJGTWCW) rides the same content-only placement as
+# AdSense, with Consent Mode defaults denied in the EEA/UK/CH.
+assert "G-WL4WJGTWCW" in home and "G-WL4WJGTWCW" in art
+assert "analytics_storage':'denied'" in home
+assert "G-WL4WJGTWCW" not in pc.get("/subscribe").get_data(as_text=True)
+assert "G-WL4WJGTWCW" not in pc.get("/?q=abc").get_data(as_text=True)
+assert "G-WL4WJGTWCW" not in pc.get("/no-such-page-xyz").get_data(as_text=True)
+assert "G-WL4WJGTWCW" not in pc.get("/admin/login").get_data(as_text=True)
+assert "Google Analytics" in pc.get("/page/privacy-policy").get_data(as_text=True)
 cat = pc.get("/category/internships").get_data(as_text=True)
 assert "checked against the official source" in cat
 assert "fictional example applicant" in pc.get("/guides/how-to-write-a-scholarship-cv").get_data(as_text=True)
