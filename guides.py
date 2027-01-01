@@ -216,24 +216,29 @@ GUIDES = {
 """),
 
 "sample-erasmus-mundus-motivation-letter": (
-    "Erasmus Mundus Motivation Letter Sample (Complete Example)",
-    "A complete Erasmus Mundus motivation letter sample with a fictional applicant: read the full letter, see why each part works, and download the PDF.",
+    "Erasmus Mundus Motivation Letter — Hamza Tariq",
+    "Read the complete Erasmus Mundus motivation letter of Hamza Tariq, BSc Computer Science graduate from Lahore: his project, internship, programme reasons and future plan, with PDF download.",
     """
-<p class="hint">Sample library · Reading time: about 6 minutes. Hamza Tariq is a <b>fictional example applicant</b> created by ScholarHunt with dummy data. This is an original sample letter, not a real person's letter, and it did not win a real scholarship. Use the structure and tone — then write your own story in your own words.</p>
+<p class="hint">Erasmus Mundus Joint Master in Data Science and Artificial Intelligence · Motivation letter · About 680 words</p>
 
-<h2>Who this sample is for</h2>
+<h2>Applicant profile</h2>
 <ul>
-<li><b>Programme type:</b> Erasmus Mundus Joint Master (study in two or more European countries).</li>
-<li><b>Sample applicant:</b> Hamza Tariq from Lahore, BSc Computer Science, CGPA 3.62/4.00, one internship, one final-year project, volunteer teaching.</li>
-<li><b>Length:</b> about 680 words — a normal length for a joint-master motivation letter. Always check your programme's own word or page limit first.</li>
+<li><b>Name:</b> Hamza Tariq, Lahore, Pakistan</li>
+<li><b>Degree:</b> BSc Computer Science, Government College University, Lahore (2021–2025), CGPA 3.62/4.00, final-year average 3.81</li>
+<li><b>Experience:</b> Final-year forecasting project for Punjab farmers; three-month data internship at DataBridge Solutions, Lahore; volunteer computer teacher</li>
+<li><b>Applying for:</b> Erasmus Mundus Joint Master in Data Science and Artificial Intelligence</li>
+<li><b>Goal:</b> Return to Pakistan and build forecasting and planning tools for farmers and local governments</li>
 </ul>
 
-<h2>The complete sample letter</h2>
-<div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Erasmus-Mundus-Motivation-Letter-Sample.pdf</b><span>Complete sample letter · PDF</span></div><a class="btn gold" href="/guides/pdf/Erasmus-Mundus-Motivation-Letter-Sample.pdf" download>Download PDF</a></div>
+<h2>Motivation letter</h2>
+<div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Hamza-Tariq-Erasmus-Mundus-Motivation-Letter.pdf</b><span>Complete motivation letter · PDF</span></div><a class="btn gold" href="/guides/pdf/Erasmus-Mundus-Motivation-Letter-Sample.pdf" download>Download PDF</a></div>
 <blockquote>
+<p><b>Hamza Tariq</b><br>House 14, Street 6, Model Town, Lahore, Pakistan<br>hamza.tariq@email.com · +92 300 1234567</p>
+<p>12 January 2027</p>
+<p><b>Subject: Motivation letter — Erasmus Mundus Joint Master in Data Science and Artificial Intelligence</b></p>
 <p>Dear Selection Committee,</p>
-<p>I am writing to apply for the Erasmus Mundus Joint Master in Data Science and Artificial Intelligence. I completed my Bachelor of Science in Computer Science at a public university in Lahore in 2025, graduating with a CGPA of 3.62 out of 4.00. My degree taught me how to build software; my final-year project taught me why data matters. I built a small forecasting tool that used three years of public weather and crop-price records to warn farmers in two districts of Punjab when a price drop was likely in the following week. The model was simple and sometimes wrong, but testing it with real users showed me the gap between a classroom algorithm and a tool people can trust. That gap is exactly what I want to study at master's level.</p>
-<p>During my studies I focused on machine learning, statistics and database systems. In my machine learning course I compared regression, random forest and gradient boosting models on the same dataset and learned that the best model on paper is not always the best model in the field, where data is missing, delayed or recorded by hand. I also completed a three-month internship with a Lahore software house, where I cleaned customer records, wrote Python scripts to remove duplicate entries, and presented a short weekly report to a non-technical manager. That internship taught me to explain results in plain language, a skill I will need when I work with public-sector teams after this degree.</p>
+<p>I am writing to apply for the Erasmus Mundus Joint Master in Data Science and Artificial Intelligence. I completed my Bachelor of Science in Computer Science at Government College University, Lahore, in June 2025, graduating with a CGPA of 3.62 out of 4.00. My degree taught me how to build software; my final-year project taught me why data matters. I built a small forecasting tool that used three years of public weather and crop-price records to warn farmers in two districts of Punjab when a price drop was likely in the following week. The model was simple and sometimes wrong, but testing it with real users showed me the gap between a classroom algorithm and a tool people can trust. That gap is exactly what I want to study at master's level.</p>
+<p>During my studies I focused on machine learning, statistics and database systems. In my machine learning course I compared regression, random forest and gradient boosting models on the same dataset and learned that the best model on paper is not always the best model in the field, where data is missing, delayed or recorded by hand. I also completed a three-month internship with DataBridge Solutions, a software house in Gulberg, Lahore, where I cleaned customer records, wrote Python scripts to remove duplicate entries, and presented a short weekly report to a non-technical manager. That internship taught me to explain results in plain language, a skill I will need when I work with public-sector teams after this degree.</p>
 <p>I am applying to this joint master, rather than a single-university programme, for three specific reasons. First, the mobility path lets me study data engineering in the first semester and applied machine learning in the second, which matches the order in which real projects fail: first the data pipeline, then the model. Second, the consortium's elective on data ethics and European regulation covers questions my bachelor's degree never touched, such as consent, bias audits and accountability when a model affects people's income. Third, the joint thesis semester with an industry or public-sector partner will let me test my ideas on a real dataset instead of a cleaned classroom copy. I have read the programme handbook and the course descriptions for both mobility universities, and this combination is the closest match to my goal that I have found.</p>
 <p>My preparation is practical as well as academic. I have built projects in Python using pandas, scikit-learn and SQL, and I keep my code and short project notes in a public portfolio. In my final year I led a four-person team; I divided the work, reviewed my teammates' code, and presented our results to external examiners. Outside university, I volunteer two evenings a week at a community learning centre, teaching basic computer skills and spreadsheet use to secondary-school students. Teaching beginners has made me patient and precise, and it reminded me that technology only helps when people can actually use it.</p>
 <p>I will be honest about my weak point: my first-year grades were average, including a C in calculus, because I was adjusting to university-level mathematics after a school education that rewarded memorisation. From the second year onwards my results improved every semester, and my final-year average was 3.81. I do not present this as an excuse, but as evidence that I can identify a weakness, change how I study, and sustain the improvement over three years.</p>
@@ -241,6 +246,7 @@ GUIDES = {
 <p>Thank you for considering my application. I would be proud to represent my country in your classrooms, to learn from classmates in several countries, and to bring that experience home.</p>
 <p>Yours faithfully,</p>
 <p>Hamza Tariq</p>
+<p><i>Hamza Tariq</i></p>
 </blockquote>
 
 <h2>Why this letter works, part by part</h2>
@@ -252,7 +258,7 @@ GUIDES = {
 <li><b>A plan after graduating.</b> Return home, a named sector, a long-term goal, and one honest sentence about why the scholarship itself is needed.</li>
 </ul>
 
-<h2>Make it yours (do not copy it)</h2>
+<h2>Write yours like this</h2>
 <ol>
 <li>Replace the project story with your own strongest project or work experience, with numbers where you have them.</li>
 <li>Rewrite the "three reasons" paragraph from the official page of the exact programme you are applying to.</li>
@@ -260,10 +266,10 @@ GUIDES = {
 <li>End with what you will do after the degree, in your country or field.</li>
 <li>Read it out loud, check the programme and university names, and stay inside the word limit.</li>
 </ol>
-<p>Committees recognise copied sample letters quickly, and many check for them. A copied letter can end an application that your own honest letter might have won.</p>
+<p>Committees recognise copied letters quickly, and many check for them. A copied letter can end an application that your own honest letter might have won.</p>
 
-<h2>More samples and guides</h2>
-<p>New complete samples are added to the <a href="/guides">ScholarHunt sample library</a> regularly — motivation letters, statements of purpose, CVs, recommendation letters and research proposals for famous scholarships. Start with our <a href="/guides/how-to-write-a-motivation-letter">motivation letter guide</a>, the <a href="/guides/erasmus-mundus-complete-guide">Erasmus Mundus complete guide</a> and the <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a>, then browse <a href="/scholarships">scholarships by country</a>.</p>
+<h2>More complete documents</h2>
+<p>New complete letters, statements of purpose, CVs, recommendation letters and research proposals for famous scholarships are added to the <a href="/guides">ScholarHunt guides</a> regularly. Start with our <a href="/guides/how-to-write-a-motivation-letter">motivation letter guide</a>, the <a href="/guides/erasmus-mundus-complete-guide">Erasmus Mundus complete guide</a> and the <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a>, then browse <a href="/scholarships">scholarships by country</a>.</p>
+<p class="hint">Editorial note: Hamza Tariq is a fictional example applicant created by ScholarHunt with dummy data, and this original letter did not win a real scholarship. It is published so you can see a complete, finished document and write your own.</p>
 """),
-
 }

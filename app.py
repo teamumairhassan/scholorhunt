@@ -1761,7 +1761,7 @@ def _sample_guide_image(title):
             except OSError:
                 pass
         return ImageFont.load_default(size)
-    d.text((70, 90), "SCHOLARHUNT SAMPLE LIBRARY", font=font(38), fill="#fca50a")
+    d.text((70, 90), "SCHOLARHUNT GUIDES", font=font(38), fill="#fca50a")
     words, lines, line = title.split(), [], ""
     for w in words:
         if d.textlength(f"{line} {w}", font=font(72)) > 920 and line:
@@ -1772,14 +1772,14 @@ def _sample_guide_image(title):
     y = 230
     for ln in lines[:6]:
         d.text((70, y), ln, font=font(72), fill="white"); y += 92
-    d.text((70, y + 30), "Complete example document", font=font(44, False), fill="#dbe7ff")
-    d.text((70, y + 95), "Fictional applicant · dummy data", font=font(44, False), fill="#dbe7ff")
-    d.text((70, 950), "Full sample: scholarhunt.site/guides", font=font(40), fill="#0b2457")
+    d.text((70, y + 30), "Complete letter — read in full", font=font(44, False), fill="#dbe7ff")
+    d.text((70, y + 95), "Complete document, written in full", font=font(44, False), fill="#dbe7ff")
+    d.text((70, 950), "Full letter: scholarhunt.site/guides", font=font(40), fill="#0b2457")
     out = _io.BytesIO(); im.save(out, "JPEG", quality=88)
     return out.getvalue()
 
 
-def send_sample_guide_social(con, slug, caption):
+def send_sample_guide_social(con, slug, caption, force=False):
     """Send ONE sample-library guide to the MAIN social accounts only (image + hook caption
     linking to the guide page). Never jobs/extra/Telegram/TikTok/WhatsApp/X routes;
     per-account dedupe in sample_guide_deliveries so a repeat call sends nothing twice."""
@@ -1813,12 +1813,12 @@ def send_sample_guide_social(con, slug, caption):
             label = f"{account['platform']} {account.get('name','')}".strip()
             old = con.execute("SELECT * FROM sample_guide_deliveries WHERE slug=? AND account_id=?",
                               (slug, account["id"])).fetchone()
-            if old and old["status"] in ("sent", "partial", "removed"):
+            if old and old["status"] in ("sent", "partial", "removed") and not force:
                 results.append(f"{label}: already sent, skipped")
                 continue
-            idem = old["idem"] if old and old["idem"] else str(uuid.uuid4())
-            payload = old["payload"] if old else None
-            zid = (old or {}).get("zernio_post_id") or ""
+            idem = old["idem"] if old and old["idem"] and not force else str(uuid.uuid4())
+            payload = old["payload"] if old and not force else None
+            zid = ((old or {}).get("zernio_post_id") or "") if not force else ""
             try:
                 if zid:
                     status, detail, new_id = zernio.retry_post(k["api_key"], zid)

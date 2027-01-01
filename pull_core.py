@@ -393,13 +393,15 @@ def validate_payload(payload, action="create_post"):
         _check_common(payload)
         return payload
     if action == "send_sample_guide":
-        unknown = set(payload) - {"slug", "caption"}
+        unknown = set(payload) - {"slug", "caption", "force"}
         if unknown:
             raise ValidationError("payload contains unsupported keys: " + ", ".join(sorted(unknown)))
         _check_string(payload, "slug", 200, required=True)
         if not re.fullmatch(r"sample-[a-z0-9][a-z0-9-]*", payload["slug"]):
             raise ValidationError("slug must be a sample-library guide slug")
-        _check_string(payload, "caption", 4000, required=True)
+        _check_string(payload, "caption", 9000, required=True)
+        if "force" in payload and not isinstance(payload["force"], bool):
+            raise ValidationError("force must be a boolean")
         return payload
     raise ValidationError("unsupported envelope action")
 

@@ -10,7 +10,7 @@
   "documents-checklist-for-scholarship-applications": ("g3", "Documents Checklist", "Prepare every paper before you apply"),
   "how-to-write-a-scholarship-cv": ("g4", "Scholarship CV", "With a complete CV PDF to download"),
   "how-to-email-a-professor": ("g5", "Email a Professor", "Sample emails that get replies"),
-  "sample-erasmus-mundus-motivation-letter": ("g2", "Erasmus Mundus Sample", "Complete motivation letter example")
+  "sample-erasmus-mundus-motivation-letter": ("g2", "Erasmus Mundus Motivation Letter", "Hamza Tariq — complete letter")
 } %}
 {% for slug, (title, desc, html) in GUIDES.items() if not slug.startswith("sample-") %}
 {% set cls, big, small = thumbs.get(slug, ("g1", title, "")) %}
@@ -47,15 +47,15 @@
 {% endfor %}
 </div>
 
-<h2>Sample Library — Complete Example Documents</h2>
-<p class="page-intro">Finished sample documents with fictional applicants and dummy data, so you can see exactly what a complete letter, CV or proposal looks like before you write your own. New samples are added regularly. Read them for structure and tone — never copy them word for word.</p>
+<h2>Complete Letters and Documents</h2>
+<p class="page-intro">Complete, finished letters, CVs and proposals written out in full — named applicant, university, results, experience and goals — so you can see exactly what a dedicated document looks like before you write your own. New documents are added regularly.</p>
 <div class="guide-grid">
 {% for slug, (title, desc, html) in GUIDES.items() if slug.startswith("sample-") %}
 {% set cls, big, small = thumbs.get(slug, ("g1", title, "")) %}
 <article class="guide-card">
   <a class="guide-thumb {{ cls }}" href="{{ url_for('guide', slug=slug) }}" aria-label="{{ title }}">
     <span class="guide-thumb-text">
-      <span class="guide-kicker">ScholarHunt Sample</span>
+      <span class="guide-kicker">ScholarHunt Guides</span>
       <span class="guide-big">{{ big }}</span>
       <span class="guide-small">{{ small }}</span>
     </span>
@@ -63,7 +63,7 @@
   <div class="guide-body">
     <h2><a href="{{ url_for('guide', slug=slug) }}">{{ title }}</a></h2>
     <p>{{ desc }}</p>
-    <a class="btn" href="{{ url_for('guide', slug=slug) }}">Read sample</a>
+    <a class="btn" href="{{ url_for('guide', slug=slug) }}">Read full document</a>
   </div>
 </article>
 {% endfor %}

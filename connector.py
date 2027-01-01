@@ -1181,7 +1181,7 @@ ID = {"id": {"type": "integer", "description": "Post id (from list_posts or get_
 def t_send_sample_guide(a):
     con = A.db()
     try:
-        msg = A.send_sample_guide_social(con, (a.get("slug") or "").strip(), a.get("caption") or "")
+        msg = A.send_sample_guide_social(con, (a.get("slug") or "").strip(), a.get("caption") or "", bool(a.get("force")))
     finally:
         con.close()
     return {"id": 0, "slug": a.get("slug"), "message": msg, "ok": not msg.startswith("Refused")}
@@ -1286,7 +1286,7 @@ TOOLS = [
      "(Facebook/Instagram/LinkedIn/Pinterest/Threads as connected), image + hook caption linking to the guide page. "
      "Never jobs/extra/Telegram/TikTok/WhatsApp/X. Per-account dedupe: a repeat call skips accounts already sent. "
      "Caption must stay truthful: sample/fictional applicant, never claim it won a real scholarship. Use {link} for the guide URL.",
-     obj({"slug": {"type": "string"}, "caption": {"type": "string"}}, ["slug", "caption"]), t_send_sample_guide),
+     obj({"slug": {"type": "string"}, "caption": {"type": "string"}, "force": {"type": "boolean"}}, ["slug", "caption"]), t_send_sample_guide),
     ("email_campaigns", "List Admin > Email campaigns with counts and pace settings (no recipient addresses).",
      obj({}), t_email_campaigns),
     ("set_email_campaign_pace", "Set a fixed daily sending pace for a campaign for N days (manual_daily_limit until a date), "
