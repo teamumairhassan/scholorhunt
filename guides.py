@@ -214,4 +214,56 @@ GUIDES = {
 </ul>
 <p>Looking for funded positions to apply to? Browse <a href="/category/phd-scholarships">PhD scholarships</a> and <a href="/category/postdoc-fellowships">postdoc fellowships</a> on ScholarHunt, and keep your <a href="/guides/documents-checklist-for-scholarship-applications">documents ready</a>.</p>
 """),
+
+"sample-erasmus-mundus-motivation-letter": (
+    "Erasmus Mundus Motivation Letter Sample (Complete Example)",
+    "A complete Erasmus Mundus motivation letter sample with a fictional applicant: read the full letter, see why each part works, and download the PDF.",
+    """
+<p class="hint">Sample library · Reading time: about 6 minutes. Hamza Tariq is a <b>fictional example applicant</b> created by ScholarHunt with dummy data. This is an original sample letter, not a real person's letter, and it did not win a real scholarship. Use the structure and tone — then write your own story in your own words.</p>
+
+<h2>Who this sample is for</h2>
+<ul>
+<li><b>Programme type:</b> Erasmus Mundus Joint Master (study in two or more European countries).</li>
+<li><b>Sample applicant:</b> Hamza Tariq from Lahore, BSc Computer Science, CGPA 3.62/4.00, one internship, one final-year project, volunteer teaching.</li>
+<li><b>Length:</b> about 680 words — a normal length for a joint-master motivation letter. Always check your programme's own word or page limit first.</li>
+</ul>
+
+<h2>The complete sample letter</h2>
+<div class="pdf-box"><div class="pdf-icon">PDF</div><div class="pdf-meta"><b>Erasmus-Mundus-Motivation-Letter-Sample.pdf</b><span>Complete sample letter · PDF</span></div><a class="btn gold" href="/guides/pdf/Erasmus-Mundus-Motivation-Letter-Sample.pdf" download>Download PDF</a></div>
+<blockquote>
+<p>Dear Selection Committee,</p>
+<p>I am writing to apply for the Erasmus Mundus Joint Master in Data Science and Artificial Intelligence. I completed my Bachelor of Science in Computer Science at a public university in Lahore in 2025, graduating with a CGPA of 3.62 out of 4.00. My degree taught me how to build software; my final-year project taught me why data matters. I built a small forecasting tool that used three years of public weather and crop-price records to warn farmers in two districts of Punjab when a price drop was likely in the following week. The model was simple and sometimes wrong, but testing it with real users showed me the gap between a classroom algorithm and a tool people can trust. That gap is exactly what I want to study at master's level.</p>
+<p>During my studies I focused on machine learning, statistics and database systems. In my machine learning course I compared regression, random forest and gradient boosting models on the same dataset and learned that the best model on paper is not always the best model in the field, where data is missing, delayed or recorded by hand. I also completed a three-month internship with a Lahore software house, where I cleaned customer records, wrote Python scripts to remove duplicate entries, and presented a short weekly report to a non-technical manager. That internship taught me to explain results in plain language, a skill I will need when I work with public-sector teams after this degree.</p>
+<p>I am applying to this joint master, rather than a single-university programme, for three specific reasons. First, the mobility path lets me study data engineering in the first semester and applied machine learning in the second, which matches the order in which real projects fail: first the data pipeline, then the model. Second, the consortium's elective on data ethics and European regulation covers questions my bachelor's degree never touched, such as consent, bias audits and accountability when a model affects people's income. Third, the joint thesis semester with an industry or public-sector partner will let me test my ideas on a real dataset instead of a cleaned classroom copy. I have read the programme handbook and the course descriptions for both mobility universities, and this combination is the closest match to my goal that I have found.</p>
+<p>My preparation is practical as well as academic. I have built projects in Python using pandas, scikit-learn and SQL, and I keep my code and short project notes in a public portfolio. In my final year I led a four-person team; I divided the work, reviewed my teammates' code, and presented our results to external examiners. Outside university, I volunteer two evenings a week at a community learning centre, teaching basic computer skills and spreadsheet use to secondary-school students. Teaching beginners has made me patient and precise, and it reminded me that technology only helps when people can actually use it.</p>
+<p>I will be honest about my weak point: my first-year grades were average, including a C in calculus, because I was adjusting to university-level mathematics after a school education that rewarded memorisation. From the second year onwards my results improved every semester, and my final-year average was 3.81. I do not present this as an excuse, but as evidence that I can identify a weakness, change how I study, and sustain the improvement over three years.</p>
+<p>After graduating, I plan to return to Pakistan and work with agricultural and public-service organisations that hold useful data but lack trained analysts. My long-term goal is to help build small, honest forecasting and planning tools for farmers and local governments, and to train junior analysts the way my own teachers trained me. The Erasmus Mundus scholarship would make this possible: without it, a two-year European master is beyond my family's means, and I would have to limit myself to short online courses while working full time.</p>
+<p>Thank you for considering my application. I would be proud to represent my country in your classrooms, to learn from classmates in several countries, and to bring that experience home.</p>
+<p>Yours faithfully,</p>
+<p>Hamza Tariq</p>
+</blockquote>
+
+<h2>Why this letter works, part by part</h2>
+<ul>
+<li><b>Opening with a project, not a quote.</b> The first paragraph names the degree, the result, and one concrete project with real users. A committee learns who he is in four lines.</li>
+<li><b>Proof, not adjectives.</b> Internship tasks, tools he actually used, a team he led, students he teaches. Every claim could be checked against his CV.</li>
+<li><b>Three specific reasons for this programme.</b> Mobility order, a named elective area, and the joint thesis semester. This paragraph cannot be sent to another scholarship unchanged — that is the point. Name your programme's real courses and structure from its official handbook.</li>
+<li><b>An honest weak point.</b> Average first-year grades are explained briefly, with the improvement shown in numbers. Hiding a weak transcript never works; the committee can see it.</li>
+<li><b>A plan after graduating.</b> Return home, a named sector, a long-term goal, and one honest sentence about why the scholarship itself is needed.</li>
+</ul>
+
+<h2>Make it yours (do not copy it)</h2>
+<ol>
+<li>Replace the project story with your own strongest project or work experience, with numbers where you have them.</li>
+<li>Rewrite the "three reasons" paragraph from the official page of the exact programme you are applying to.</li>
+<li>Keep your grades paragraph honest and short, and show what improved.</li>
+<li>End with what you will do after the degree, in your country or field.</li>
+<li>Read it out loud, check the programme and university names, and stay inside the word limit.</li>
+</ol>
+<p>Committees recognise copied sample letters quickly, and many check for them. A copied letter can end an application that your own honest letter might have won.</p>
+
+<h2>More samples and guides</h2>
+<p>New complete samples are added to the <a href="/guides">ScholarHunt sample library</a> regularly — motivation letters, statements of purpose, CVs, recommendation letters and research proposals for famous scholarships. Start with our <a href="/guides/how-to-write-a-motivation-letter">motivation letter guide</a>, the <a href="/guides/erasmus-mundus-complete-guide">Erasmus Mundus complete guide</a> and the <a href="/guides/documents-checklist-for-scholarship-applications">documents checklist</a>, then browse <a href="/scholarships">scholarships by country</a>.</p>
+"""),
+
 }

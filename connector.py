@@ -1178,6 +1178,15 @@ def obj(props, required=()):
 
 
 ID = {"id": {"type": "integer", "description": "Post id (from list_posts or get_queue)."}}
+def t_send_sample_guide(a):
+    con = A.db()
+    try:
+        msg = A.send_sample_guide_social(con, (a.get("slug") or "").strip(), a.get("caption") or "")
+    finally:
+        con.close()
+    return {"id": 0, "slug": a.get("slug"), "message": msg, "ok": not msg.startswith("Refused")}
+
+
 TOOLS = [
     ("site_overview", "Start here. Shows the categories, how many posts exist, the queue settings, the 15 newest posts and how to work.",
      obj({}), t_overview),
@@ -1273,6 +1282,11 @@ TOOLS = [
      obj({**ID, "to": {"type": "string", "enum": ["top", "bottom", "up", "down"]}}, ["id", "to"]), t_move),
     ("set_posts_per_day", "Set how many queued posts go out each day (1-48, default 8). They are spread evenly from 00:00 German time "
      "(8 = every 3 hours, 12 = every 2 hours).", obj({"count": {"type": "integer"}}, ["count"]), t_per_day),
+    ("send_sample_guide", "Send ONE sample-library guide (slug starting 'sample-') to the MAIN social accounts only "
+     "(Facebook/Instagram/LinkedIn/Pinterest/Threads as connected), image + hook caption linking to the guide page. "
+     "Never jobs/extra/Telegram/TikTok/WhatsApp/X. Per-account dedupe: a repeat call skips accounts already sent. "
+     "Caption must stay truthful: sample/fictional applicant, never claim it won a real scholarship. Use {link} for the guide URL.",
+     obj({"slug": {"type": "string"}, "caption": {"type": "string"}}, ["slug", "caption"]), t_send_sample_guide),
     ("email_campaigns", "List Admin > Email campaigns with counts and pace settings (no recipient addresses).",
      obj({}), t_email_campaigns),
     ("set_email_campaign_pace", "Set a fixed daily sending pace for a campaign for N days (manual_daily_limit until a date), "

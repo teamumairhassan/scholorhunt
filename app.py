@@ -1745,6 +1745,105 @@ def post_extra_reel(con, post_id, force=False):
     return msg
 
 
+def _sample_guide_image(title):
+    """Branded square card for a sample-library social post (server-rendered, no AI)."""
+    import io as _io
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGB", (1080, 1080), "#0b2457")
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 880, 1080, 1080], fill="#fca50a")
+    d.ellipse([760, -220, 1220, 240], fill="#123a7a")
+    def font(size, bold=True):
+        for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+                     else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",):
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                pass
+        return ImageFont.load_default(size)
+    d.text((70, 90), "SCHOLARHUNT SAMPLE LIBRARY", font=font(38), fill="#fca50a")
+    words, lines, line = title.split(), [], ""
+    for w in words:
+        if d.textlength(f"{line} {w}", font=font(72)) > 920 and line:
+            lines.append(line); line = w
+        else:
+            line = f"{line} {w}".strip()
+    lines.append(line)
+    y = 230
+    for ln in lines[:6]:
+        d.text((70, y), ln, font=font(72), fill="white"); y += 92
+    d.text((70, y + 30), "Complete example document", font=font(44, False), fill="#dbe7ff")
+    d.text((70, y + 95), "Fictional applicant · dummy data", font=font(44, False), fill="#dbe7ff")
+    d.text((70, 950), "Full sample: scholarhunt.site/guides", font=font(40), fill="#0b2457")
+    out = _io.BytesIO(); im.save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
+def send_sample_guide_social(con, slug, caption):
+    """Send ONE sample-library guide to the MAIN social accounts only (image + hook caption
+    linking to the guide page). Never jobs/extra/Telegram/TikTok/WhatsApp/X routes;
+    per-account dedupe in sample_guide_deliveries so a repeat call sends nothing twice."""
+    if slug not in GUIDES or not slug.startswith("sample-"):
+        return f"Refused: {slug!r} is not a sample-library guide. Nothing was sent."
+    title = GUIDES[slug][0]
+    con.execute("CREATE TABLE IF NOT EXISTS sample_guide_deliveries("
+                "slug TEXT NOT NULL, account_id TEXT NOT NULL, key_id INTEGER, status TEXT NOT NULL,"
+                "detail TEXT NOT NULL DEFAULT '', zernio_post_id TEXT NOT NULL DEFAULT '',"
+                "idem TEXT NOT NULL DEFAULT '', payload TEXT, updated_at TEXT NOT NULL,"
+                "PRIMARY KEY(slug, account_id))")
+    con.commit()
+    keys = con.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
+    public_url = (get_setting(con, "public_url") or "https://scholarhunt.site").rstrip("/")
+    link = f"{public_url}/guides/{slug}?utm_source=social&utm_medium=sample_post"
+    text = (caption or "").strip()
+    if "{link}" not in text:
+        text = text.rstrip() + "\n\n{link}"
+    for_jobs = jobs_accounts(con)
+    image = _sample_guide_image(title)
+    results, seen = [], set()
+    for k in keys:
+        disabled = set(json.loads(k["disabled"]))
+        accounts = [a for a in json.loads(k["accounts"])
+                    if a["id"] not in disabled and a["id"] not in seen
+                    and a["id"] not in for_jobs and not _extra_account_match(k, a)
+                    and a["platform"] not in zernio.UNSUPPORTED
+                    and a["platform"] not in ("telegram", "tiktok")]
+        seen.update(a["id"] for a in accounts)
+        for account in accounts:
+            label = f"{account['platform']} {account.get('name','')}".strip()
+            old = con.execute("SELECT * FROM sample_guide_deliveries WHERE slug=? AND account_id=?",
+                              (slug, account["id"])).fetchone()
+            if old and old["status"] in ("sent", "partial", "removed"):
+                results.append(f"{label}: already sent, skipped")
+                continue
+            idem = old["idem"] if old and old["idem"] else str(uuid.uuid4())
+            payload = old["payload"] if old else None
+            zid = (old or {}).get("zernio_post_id") or ""
+            try:
+                if zid:
+                    status, detail, new_id = zernio.retry_post(k["api_key"], zid)
+                else:
+                    if old and old["status"] == "failed" and (old["detail"] or "")[:1] == "4":
+                        idem, payload = str(uuid.uuid4()), None
+                    if not payload:
+                        media_url = zernio.upload_media(k["api_key"], f"{slug}.jpg", image)
+                        payload = json.dumps(zernio.build_payload([account], text, link, title, media_url, ""))
+                    status, detail, new_id = zernio.create_post(k["api_key"], json.loads(payload), idem)
+                zid = new_id or zid
+            except Exception as e:
+                status, detail = "failed", str(e)[:400]
+            con.execute("INSERT INTO sample_guide_deliveries(slug,account_id,key_id,status,detail,zernio_post_id,idem,payload,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(slug,account_id) DO UPDATE SET key_id=excluded.key_id, "
+                        "status=excluded.status, detail=excluded.detail, zernio_post_id=excluded.zernio_post_id, "
+                        "idem=excluded.idem, payload=excluded.payload, updated_at=excluded.updated_at",
+                        (slug, account["id"], k["id"], status, detail, zid, idem, payload, now_utc().isoformat()))
+            con.commit()
+            results.append(f"{label}: {status}" + (f" ({detail})" if detail else ""))
+    if not results:
+        return "Sample guide is live on the website, but no main social account is enabled, so nothing was sent."
+    return f"Sample guide {link} social: " + "; ".join(results)
+
+
 def tiktok_gate(con, post, keys):
     """(allowed, reason): may this post go to TikTok (video copy only) right now?"""
     today = now_utc().astimezone(BERLIN).date()

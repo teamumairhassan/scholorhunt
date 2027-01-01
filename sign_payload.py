@@ -28,7 +28,7 @@ def read_private_key(path=None):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("payload", help="JSON file containing create_post/update_post arguments")
-    parser.add_argument("--action", choices=("create_post", "update_post"), default="create_post")
+    parser.add_argument("--action", choices=("create_post", "update_post", "send_sample_guide"), default="create_post")
     parser.add_argument("--out", required=True, help="where to write the signed envelope")
     parser.add_argument("--private-key-file",
                         help="RSA private key PEM (default: SCHOLARHUNT_INBOX_PRIVATE_KEY_FILE "
