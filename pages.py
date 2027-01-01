@@ -27,6 +27,9 @@ PAGES = {
 <p>Before we publish, we look for the opportunity on the official website of the university, government, funder or employer behind it. We check the deadline, who can apply, what the funding covers and where the application has to be sent. If the official page does not confirm a detail, we leave it out instead of guessing. When a deadline passes, we mark the article as expired and point you to opportunities that are still open. If you spot something we got wrong, tell us through the contact page and we will correct it.</p>
 <p>ScholarHunt is free to read. The site is supported by advertising, which is why you may see ads on our pages. Advertisers do not decide which scholarships we publish, and an ad appearing on ScholarHunt is not a recommendation from us.</p>
 
+<h2>Editorial Policy and Corrections</h2>
+<p>We publish only opportunities we can trace to an official university, government, funder or employer page, and every article links to that source. We do not invent deadlines, funding amounts or eligibility rules, and we do not accept payment to list a scholarship. When an official page changes, we update the article and its date; when a deadline passes, we mark it expired instead of presenting it as open. Corrections are welcome through the <a href="/page/contact-us">contact page</a> — include the article link and the official source, and we will check and fix it.</p>
+
 <h2>Join Our Community</h2>
 <p>Deadlines have a habit of arriving quietly. Follow us on social media or <a href="/subscribe">subscribe</a> and new opportunities will reach you while there is still time to prepare. If you ask a question in the comments of one of our social media posts, you may get a quick reply from our team or from our automatic assistant. The assistant only uses the information in our article and points you to the official source when it is not sure.</p>
 
