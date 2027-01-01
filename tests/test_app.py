@@ -1397,6 +1397,37 @@ _con.execute("DELETE FROM telegram_deliveries WHERE post_id=?", (_tpid,))
 _con.execute("DELETE FROM api_keys WHERE label='api5'")
 _con.commit()
 
+# TikTok: never a photo copy, video only through the pause/cadence gate (max 2/day)
+_con.execute("DELETE FROM api_keys")
+_con.execute("INSERT INTO api_keys(label, api_key, accounts) VALUES(?,?,?)",
+             ("tt", "ktt", json.dumps([{"id": "tt1", "platform": "tiktok", "name": "scholar_hunt"},
+                                        {"id": "fb1", "platform": "facebook", "name": "u"}])))
+_con.commit()
+A.set_setting(_con, "tiktok_privacy", "PUBLIC_TO_EVERYONE")
+_con.commit()
+_tt = one("SELECT * FROM posts WHERE category<>'jobs' AND slug NOT LIKE 'sample-%' ORDER BY id LIMIT 1")
+_keys = _con.execute("SELECT * FROM api_keys").fetchall()
+assert A.tiktok_gate(_con, {**dict(_tt), "deadline_date": "2027-01-10"}, _keys)[0] is False  # paused
+_pause = A.TIKTOK_PAUSE_UNTIL
+A.TIKTOK_PAUSE_UNTIL = "2020-01-01"
+try:
+    _soon = (A.now_utc().astimezone(A.BERLIN).date() + A.timedelta(days=5)).isoformat()
+    assert A.tiktok_gate(_con, {**dict(_tt), "deadline_date": _soon}, _keys)[0] is True
+    assert A.tiktok_gate(_con, {**dict(_tt), "deadline_date": ""}, _keys)[0] is False
+    _far = (A.now_utc().astimezone(A.BERLIN).date() + A.timedelta(days=90)).isoformat()
+    assert A.tiktok_gate(_con, {**dict(_tt), "deadline_date": _far}, _keys)[0] is False
+finally:
+    A.TIKTOK_PAUSE_UNTIL = _pause
+for _t in ("deliveries", "video_deliveries", "story_deliveries"):
+    _con.execute(f"DELETE FROM {_t} WHERE post_id=?", (_tt["id"],))
+_con.commit()
+del CALLS[:]
+with A.app.test_request_context():
+    A.post_to_social(_con, _tt["id"])
+assert "tt1" not in [p["accountId"] for x in CALLS if x[0] == "create" for p in x[2]["platforms"]], CALLS
+_con.execute("DELETE FROM api_keys")
+_con.commit()
+
 # extra audiences: exact key/platform/name targets only; main posts never hit them
 for _t in ("deliveries", "video_deliveries", "story_deliveries"):
     _con.execute(f"DELETE FROM {_t}")

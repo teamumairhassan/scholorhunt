@@ -57,6 +57,13 @@ MAX_PER_DAY = 48
 PER_PAGE = 12      # Latest Articles: 3 rows of 4
 PER_SECTION = 8    # each category block on the home page: 2 rows of 4
 TIKTOK_LEVELS = ("PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY")
+# TikTok recovery (2027-01-01): it was getting every main post twice (photo + static
+# video, ~16/day) and zero For You distribution. Pause a few days to let spam signals
+# decay, then at most 2 video copies a day, only for near-deadline posts. Never a
+# photo copy as well: one post, at most one TikTok copy.
+TIKTOK_PAUSE_UNTIL = "2027-01-04"  # Berlin date; no TikTok sends before this day
+TIKTOK_MAX_PER_DAY = 2
+TIKTOK_DEADLINE_WINDOW_DAYS = 30
 
 CATEGORIES = {
     "bs-ms-scholarships": "BS MS Scholarships",
@@ -1577,6 +1584,34 @@ def post_to_telegram(con, post_id, force=False):
     return "; ".join(results)
 
 
+def tiktok_gate(con, post, keys):
+    """(allowed, reason): may this post go to TikTok (video copy only) right now?"""
+    today = now_utc().astimezone(BERLIN).date()
+    if today.isoformat() < TIKTOK_PAUSE_UNTIL:
+        return False, f"TikTok paused until {TIKTOK_PAUSE_UNTIL} (duplicate/spam recovery)"
+    deadline = (post["deadline_date"] or "")[:10]
+    try:
+        days = (date.fromisoformat(deadline) - today).days
+    except ValueError:
+        return False, "TikTok skipped: no fixed deadline (only near-deadline posts, max 2/day)"
+    if not 0 <= days <= TIKTOK_DEADLINE_WINDOW_DAYS:
+        return False, f"TikTok skipped: deadline in {days} days (only within {TIKTOK_DEADLINE_WINDOW_DAYS} days, max 2/day)"
+    tiktok_ids = {a["id"] for k in keys for a in json.loads(k["accounts"]) if a["platform"] == "tiktok"}
+    sent_today = 0
+    for row in con.execute("SELECT payload, updated_at FROM video_deliveries "
+                           "WHERE status IN ('sent','partial') AND payload IS NOT NULL").fetchall():
+        try:
+            when = datetime.fromisoformat(row["updated_at"]).astimezone(BERLIN).date()
+            platforms = json.loads(row["payload"]).get("platforms", [])
+        except (ValueError, TypeError):
+            continue
+        if when == today and any(p.get("accountId") in tiktok_ids for p in platforms):
+            sent_today += 1
+    if sent_today >= TIKTOK_MAX_PER_DAY:
+        return False, f"TikTok skipped: daily limit of {TIKTOK_MAX_PER_DAY} already reached"
+    return True, ""
+
+
 def post_to_social(con, post_id):
     """Send one post to every enabled account of every Zernio key, all at the same time.
 
@@ -1629,7 +1664,7 @@ def post_to_social(con, post_id):
                     text = text.rstrip() + "\n\nRelevant experience may come from companies such as:\n" + line
                 break
 
-    def plan(table, allowed):
+    def plan(table, allowed, allow_tiktok=False):
         """[(key, accounts, old delivery row)] still to send, and every account id that was eligible."""
         seen, jobs = set(), []
         for k in keys:
@@ -1641,7 +1676,7 @@ def post_to_social(con, post_id):
                         and (a["id"] in target_ids if extra else
                              not _extra_account_match(k, a) and (a["id"] in for_jobs) == is_job)
                         and (a["platform"] in allowed if allowed is not None else a["platform"] not in zernio.UNSUPPORTED)
-                        and (a["platform"] != "tiktok" or tiktok)]
+                        and (a["platform"] != "tiktok" or (tiktok and allow_tiktok))]
             seen.update(a["id"] for a in accounts)
             old = con.execute(f"SELECT * FROM {table} WHERE post_id=? AND key_id=?", (post_id, k["id"])).fetchone()
             if old and old["payload"]:  # an earlier attempt must not reach an account that is no longer allowed
@@ -1680,7 +1715,10 @@ def post_to_social(con, post_id):
             return ("Published on the website. The extra-account Reel was not sent because no sound has been "
                     "uploaded (Admin > Reels video). Nothing was sent to another account.")
     elif not extra and wanted:
-        _, vjobs = plan("video_deliveries", wanted)
+        tt_ok, tt_reason = tiktok_gate(con, post, keys) if "tiktok" in wanted and not is_job else (False, "")
+        if "tiktok" in wanted and not tt_ok and tt_reason:
+            vnote = " " + tt_reason + "."
+        _, vjobs = plan("video_deliveries", wanted, allow_tiktok=tt_ok)
         if vjobs and not sound:
             vjobs, vnote = [], " No video was made because no sound has been uploaded (Admin > Reels video)."
     sjobs = []
